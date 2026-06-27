@@ -1,14 +1,58 @@
 import { useState, useEffect, useRef } from "react";
-import { useListAttendance, useClearAllAttendance, getListAttendanceQueryKey, useListMembers } from "@workspace/api-client-react";
+import {
+  useListAttendance,
+  useClearAllAttendance,
+  getListAttendanceQueryKey,
+  useListMembers,
+} from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Trash2, Activity, LogIn, LogOut, Search, UserCheck } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Trash2,
+  Activity,
+  LogIn,
+  LogOut,
+  Search,
+  UserCheck,
+  Calendar,
+  Clock,
+  TrendingUp,
+  ChevronRight,
+} from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+
+interface AttendanceRecord {
+  id: string;
+  timestamp: string;
+  employeeNo: string;
+  name: string;
+  direction: string;
+  deviceName?: string;
+  deviceId?: string;
+  credentialType?: string;
+  membershipStatus?: string;
+  allowed?: boolean;
+  memberName?: string;
+}
 
 interface MemberSuggestion {
   employeeNo: string;
@@ -16,6 +60,243 @@ interface MemberSuggestion {
   packageName?: string;
   memberStatus?: string;
 }
+
+/* ─── Member History Sheet ─────────────────────────────────────────────────── */
+
+function MemberHistorySheet({
+  record,
+  open,
+  onClose,
+}: {
+  record: AttendanceRecord | null;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [history, setHistory] = useState<AttendanceRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open || !record) return;
+    setLoading(true);
+    setHistory([]);
+    fetch(`/api/attendance/member/${encodeURIComponent(record.employeeNo)}`)
+      .then((r) => r.json())
+      .then((d: { records?: AttendanceRecord[] }) => setHistory(d.records ?? []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [open, record?.employeeNo]);
+
+  const name = record?.name || record?.memberName || record?.employeeNo || "Member";
+
+  /* derived stats */
+  const total = history.length;
+  const now = new Date();
+  const startOfWeek = new Date(now);
+  startOfWeek.setDate(now.getDate() - now.getDay());
+  startOfWeek.setHours(0, 0, 0, 0);
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const thisWeek = history.filter((r) => new Date(r.timestamp) >= startOfWeek).length;
+  const thisMonth = history.filter((r) => new Date(r.timestamp) >= startOfMonth).length;
+  const lastSeen = history[0]?.timestamp ?? null;
+
+  /* visits by hour (entries only) */
+  const byHour = Array.from({ length: 24 }, (_, h) => ({
+    hour: h,
+    count: history.filter(
+      (r) => r.direction === "entry" && new Date(r.timestamp).getHours() === h
+    ).length,
+  }));
+  const maxHourCount = Math.max(...byHour.map((b) => b.count), 1);
+  const peakHour = byHour.reduce((a, b) => (b.count > a.count ? b : a), byHour[0]);
+
+  return (
+    <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
+      <SheetContent
+        side="right"
+        className="w-full sm:max-w-lg bg-card border-border p-0 flex flex-col"
+      >
+        {/* Header */}
+        <SheetHeader className="px-6 pt-6 pb-4 border-b border-border">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-sm bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
+              <UserCheck className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <SheetTitle className="font-display font-bold text-white tracking-wide">
+                {name}
+              </SheetTitle>
+              <SheetDescription className="font-mono text-xs text-muted-foreground">
+                {record?.employeeNo} · Attendance History
+              </SheetDescription>
+            </div>
+          </div>
+        </SheetHeader>
+
+        <ScrollArea className="flex-1">
+          <div className="p-6 space-y-6">
+            {/* Stats grid */}
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { label: "Total Visits", value: loading ? "—" : total, Icon: TrendingUp },
+                { label: "This Month", value: loading ? "—" : thisMonth, Icon: Calendar },
+                { label: "This Week", value: loading ? "—" : thisWeek, Icon: Clock },
+                {
+                  label: "Last Seen",
+                  value: lastSeen
+                    ? new Date(lastSeen).toLocaleDateString([], { month: "short", day: "numeric" })
+                    : "—",
+                  Icon: Activity,
+                },
+              ].map(({ label, value, Icon }) => (
+                <div
+                  key={label}
+                  className="border border-border bg-black/40 rounded-sm p-3 space-y-1"
+                >
+                  <div className="flex items-center gap-1.5 text-muted-foreground">
+                    <Icon className="h-3 w-3" />
+                    <span className="font-mono text-[10px] uppercase tracking-wider">{label}</span>
+                  </div>
+                  <div className="text-2xl font-display font-bold text-primary">{value}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Peak hour bar chart */}
+            {!loading && total > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Visits by Hour (entries)
+                  </span>
+                  {peakHour.count > 0 && (
+                    <span className="font-mono text-[10px] text-primary">
+                      Peak {peakHour.hour.toString().padStart(2, "0")}:00
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-end gap-px h-12">
+                  {byHour.map(({ hour, count }) => (
+                    <div
+                      key={hour}
+                      title={`${hour.toString().padStart(2, "0")}:00 — ${count} visits`}
+                      className="flex-1 bg-primary/20 hover:bg-primary/50 transition-colors rounded-sm"
+                      style={{
+                        height: count > 0 ? `${Math.max(8, (count / maxHourCount) * 48)}px` : "2px",
+                        opacity: count > 0 ? 1 : 0.3,
+                        backgroundColor: count === peakHour.count && count > 0
+                          ? "hsl(var(--primary) / 0.8)"
+                          : undefined,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex justify-between font-mono text-[9px] text-muted-foreground/50">
+                  <span>12am</span>
+                  <span>6am</span>
+                  <span>12pm</span>
+                  <span>6pm</span>
+                  <span>11pm</span>
+                </div>
+              </div>
+            )}
+
+            {/* Visit timeline */}
+            <div className="space-y-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                Recent Visits
+              </span>
+
+              {loading ? (
+                <div className="space-y-2">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full rounded-sm" />
+                  ))}
+                </div>
+              ) : history.length === 0 ? (
+                <div className="text-center font-mono text-xs text-muted-foreground py-8">
+                  No records found
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {history.slice(0, 50).map((r) => {
+                    const isEntry = r.direction === "entry";
+                    const isExpired = r.membershipStatus === "expired";
+                    const dt = new Date(r.timestamp);
+                    return (
+                      <div
+                        key={r.id}
+                        className="flex items-center gap-3 border border-border bg-black/30 rounded-sm px-3 py-2"
+                      >
+                        <div
+                          className={`w-7 h-7 rounded-sm flex items-center justify-center flex-shrink-0 ${
+                            isExpired
+                              ? "bg-destructive/10 border border-destructive/30"
+                              : isEntry
+                              ? "bg-primary/10 border border-primary/30"
+                              : "bg-muted/20 border border-border"
+                          }`}
+                        >
+                          {isEntry ? (
+                            <LogIn
+                              className={`h-3.5 w-3.5 ${isExpired ? "text-destructive" : "text-primary"}`}
+                            />
+                          ) : (
+                            <LogOut className="h-3.5 w-3.5 text-muted-foreground" />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-mono text-xs text-white">
+                            {dt.toLocaleDateString([], {
+                              weekday: "short",
+                              month: "short",
+                              day: "numeric",
+                            })}
+                          </div>
+                          <div className="font-mono text-[10px] text-muted-foreground">
+                            {dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                            {r.deviceName ? ` · ${r.deviceName}` : ""}
+                          </div>
+                        </div>
+                        <div className="flex-shrink-0 flex items-center gap-1.5">
+                          {isExpired && (
+                            <Badge
+                              variant="outline"
+                              className="text-[9px] border-destructive/50 text-destructive bg-destructive/10 px-1 py-0"
+                            >
+                              EXPIRED
+                            </Badge>
+                          )}
+                          <Badge
+                            variant="outline"
+                            className={`text-[9px] px-1 py-0 ${
+                              isEntry
+                                ? "border-primary/40 text-primary bg-primary/5"
+                                : "border-border text-muted-foreground"
+                            }`}
+                          >
+                            {isEntry ? "IN" : "OUT"}
+                          </Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {history.length > 50 && (
+                    <p className="text-center font-mono text-[10px] text-muted-foreground py-2">
+                      Showing 50 of {history.length} records
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </ScrollArea>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/* ─── Manual Check-In Form ─────────────────────────────────────────────────── */
 
 function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
   const [query, setQuery] = useState("");
@@ -29,12 +310,16 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
   const { data: membersData } = useListMembers();
   const members: MemberSuggestion[] = (membersData?.members ?? []) as MemberSuggestion[];
 
-  const filtered = query.length >= 1
-    ? members.filter((m) =>
-        m.name?.toLowerCase().includes(query.toLowerCase()) ||
-        m.employeeNo?.toLowerCase().includes(query.toLowerCase())
-      ).slice(0, 8)
-    : [];
+  const filtered =
+    query.length >= 1
+      ? members
+          .filter(
+            (m) =>
+              m.name?.toLowerCase().includes(query.toLowerCase()) ||
+              m.employeeNo?.toLowerCase().includes(query.toLowerCase())
+          )
+          .slice(0, 8)
+      : [];
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -91,7 +376,7 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error("Failed");
-      const data = await res.json() as { record?: { membershipStatus?: string } };
+      const data = (await res.json()) as { record?: { membershipStatus?: string } };
       const isExpired = data.record?.membershipStatus === "expired";
       if (isExpired) {
         toast.error(`Expired membership — ${payload.name}`, {
@@ -129,7 +414,6 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">
-        {/* Member search */}
         <div className="relative flex-1">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
@@ -169,7 +453,6 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
           )}
         </div>
 
-        {/* Direction toggle */}
         <div className="flex rounded-sm overflow-hidden border border-border flex-shrink-0">
           <button
             type="button"
@@ -209,29 +492,40 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
+/* ─── Main Tab ─────────────────────────────────────────────────────────────── */
+
 export default function AttendanceTab() {
   const queryClient = useQueryClient();
   const { data, isLoading } = useListAttendance();
   const clearAttendance = useClearAllAttendance();
-  const [liveEvents, setLiveEvents] = useState<any[]>([]);
+  const [liveEvents, setLiveEvents] = useState<AttendanceRecord[]>([]);
+  const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
-    const sse = new EventSource('/api/attendance/stream');
+    const sse = new EventSource("/api/attendance/stream");
     sse.onmessage = (e) => {
       try {
-        const event = JSON.parse(e.data);
-        setLiveEvents(prev => [event, ...prev].slice(0, 50));
-      } catch (err) {}
+        const event = JSON.parse(e.data as string) as { record?: AttendanceRecord };
+        if (event.record) {
+          setLiveEvents((prev) => [event.record!, ...prev].slice(0, 50));
+        }
+      } catch {}
     };
     return () => sse.close();
   }, []);
+
+  function openHistory(record: AttendanceRecord) {
+    setSelectedRecord(record);
+    setSheetOpen(true);
+  }
 
   const handleClear = () => {
     if (confirm("Clear all attendance records? This cannot be undone.")) {
       clearAttendance.mutate(undefined, {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
-        }
+        },
       });
     }
   };
@@ -240,17 +534,19 @@ export default function AttendanceTab() {
     queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
   }
 
-  const records = data?.records || [];
+  const records = (data?.records ?? []) as AttendanceRecord[];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-2xl font-display font-bold text-white">ATTENDANCE LOG</h2>
-          <p className="text-muted-foreground font-mono text-sm">Real-time access events</p>
+          <p className="text-muted-foreground font-mono text-sm">
+            Real-time access events · click any row for history
+          </p>
         </div>
-        <Button 
-          variant="destructive" 
+        <Button
+          variant="destructive"
           onClick={handleClear}
           disabled={clearAttendance.isPending || records.length === 0}
           className="font-mono text-xs uppercase"
@@ -262,6 +558,7 @@ export default function AttendanceTab() {
       <ManualCheckInForm onSuccess={refreshAttendance} />
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+        {/* Table */}
         <div className="lg:col-span-3 border border-border bg-card/50 rounded-md backdrop-blur">
           <Table>
             <TableHeader className="bg-black/40">
@@ -272,37 +569,68 @@ export default function AttendanceTab() {
                 <TableHead className="font-mono text-xs uppercase text-muted-foreground">Device</TableHead>
                 <TableHead className="font-mono text-xs uppercase text-muted-foreground">Type</TableHead>
                 <TableHead className="font-mono text-xs uppercase text-muted-foreground">Status</TableHead>
+                <TableHead className="w-6" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <TableRow key={i} className="border-border">
-                    <TableCell colSpan={6}><Skeleton className="h-6 w-full" /></TableCell>
+                    <TableCell colSpan={7}>
+                      <Skeleton className="h-6 w-full" />
+                    </TableCell>
                   </TableRow>
                 ))
               ) : records.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="h-24 text-center font-mono text-muted-foreground">
+                  <TableCell
+                    colSpan={7}
+                    className="h-24 text-center font-mono text-muted-foreground"
+                  >
                     No records found
                   </TableCell>
                 </TableRow>
               ) : (
                 records.map((record) => (
-                  <TableRow key={record.id} className="border-border border-b hover:bg-primary/5">
-                    <TableCell className="font-mono text-xs">{new Date(record.timestamp).toLocaleString()}</TableCell>
+                  <TableRow
+                    key={record.id}
+                    className="border-border border-b hover:bg-primary/5 cursor-pointer group"
+                    onClick={() => openHistory(record)}
+                  >
+                    <TableCell className="font-mono text-xs">
+                      {new Date(record.timestamp).toLocaleString()}
+                    </TableCell>
                     <TableCell className="font-mono">{record.employeeNo}</TableCell>
-                    <TableCell className="font-medium text-white">{record.memberName || 'Unknown'}</TableCell>
-                    <TableCell className="text-muted-foreground">{record.deviceName || record.deviceId || 'N/A'}</TableCell>
+                    <TableCell className="font-medium text-white">
+                      {record.memberName || record.name || "Unknown"}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {record.deviceName || record.deviceId || "N/A"}
+                    </TableCell>
                     <TableCell>
-                      <Badge variant="outline" className="text-[10px] uppercase">{(record as unknown as Record<string, unknown>)['credentialType'] as string || 'Card'}</Badge>
+                      <Badge variant="outline" className="text-[10px] uppercase">
+                        {record.credentialType || "Card"}
+                      </Badge>
                     </TableCell>
                     <TableCell>
                       {record.allowed ? (
-                        <Badge variant="outline" className="border-primary text-primary bg-primary/10">ALLOWED</Badge>
+                        <Badge
+                          variant="outline"
+                          className="border-primary text-primary bg-primary/10"
+                        >
+                          ALLOWED
+                        </Badge>
                       ) : (
-                        <Badge variant="outline" className="border-destructive text-destructive bg-destructive/10">DENIED</Badge>
+                        <Badge
+                          variant="outline"
+                          className="border-destructive text-destructive bg-destructive/10"
+                        >
+                          DENIED
+                        </Badge>
                       )}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity pr-3">
+                      <ChevronRight className="h-3.5 w-3.5" />
                     </TableCell>
                   </TableRow>
                 ))
@@ -311,27 +639,44 @@ export default function AttendanceTab() {
           </Table>
         </div>
 
+        {/* Live Feed */}
         <div className="flex flex-col h-[500px] border border-primary/30 bg-black/60 rounded-md relative overflow-hidden">
           <div className="p-3 border-b border-primary/30 flex items-center gap-2 bg-primary/10">
             <Activity className="h-4 w-4 text-primary animate-pulse" />
-            <span className="font-display font-bold text-primary tracking-widest text-sm">LIVE FEED</span>
+            <span className="font-display font-bold text-primary tracking-widest text-sm">
+              LIVE FEED
+            </span>
           </div>
           <ScrollArea className="flex-1 p-4">
             <div className="space-y-3">
               {liveEvents.length === 0 ? (
-                <div className="text-center font-mono text-xs text-primary/50 py-10">AWAITING SIGNAL...</div>
+                <div className="text-center font-mono text-xs text-primary/50 py-10">
+                  AWAITING SIGNAL...
+                </div>
               ) : (
-                liveEvents.map((evt, i) => {
-                  const rec = evt.record ?? evt;
-                  const name = rec.name || rec.employeeNo || "UNK";
-                  const dir = rec.direction;
-                  const isEntry = dir === "entry";
+                liveEvents.map((rec, i) => {
+                  const isEntry = rec.direction === "entry";
                   const isExpired = rec.membershipStatus === "expired";
+                  const nm = rec.name || rec.employeeNo || "UNK";
                   return (
-                    <div key={i} className="text-xs font-mono border-l-2 border-primary pl-2 py-1 animate-in slide-in-from-left-2">
-                      <div className="text-primary/70">{new Date(rec.timestamp || Date.now()).toLocaleTimeString()}</div>
-                      <div className="text-white">{name}</div>
-                      <div className={isExpired ? "text-destructive" : isEntry ? "text-primary" : "text-muted-foreground"}>
+                    <div
+                      key={i}
+                      className="text-xs font-mono border-l-2 border-primary pl-2 py-1 animate-in slide-in-from-left-2 cursor-pointer hover:bg-primary/5 rounded-sm"
+                      onClick={() => openHistory(rec)}
+                    >
+                      <div className="text-primary/70">
+                        {new Date(rec.timestamp).toLocaleTimeString()}
+                      </div>
+                      <div className="text-white">{nm}</div>
+                      <div
+                        className={
+                          isExpired
+                            ? "text-destructive"
+                            : isEntry
+                            ? "text-primary"
+                            : "text-muted-foreground"
+                        }
+                      >
                         {isExpired ? "EXPIRED" : isEntry ? "ENTRY" : "EXIT"}
                       </div>
                     </div>
@@ -342,6 +687,13 @@ export default function AttendanceTab() {
           </ScrollArea>
         </div>
       </div>
+
+      {/* History Sheet */}
+      <MemberHistorySheet
+        record={selectedRecord}
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+      />
     </div>
   );
 }
