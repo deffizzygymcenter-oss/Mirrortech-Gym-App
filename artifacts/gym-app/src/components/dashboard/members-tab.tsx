@@ -1,0 +1,728 @@
+import { useState, useRef, useCallback } from "react";
+import {
+  useListMembers,
+  useUpsertMember,
+  useDeleteMember,
+  useImportMembers,
+  getListMembersQueryKey,
+} from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Search,
+  Plus,
+  Trash2,
+  Save,
+  Upload,
+  Download,
+  FileText,
+  AlertTriangle,
+  CheckCircle,
+  X,
+  ChevronDown,
+  Users,
+} from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface Member {
+  id: string;
+  employeeNo: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  packageName?: string;
+  startDate?: string;
+  endDate?: string;
+  computedStatus?: string;
+}
+
+interface CsvRow {
+  [key: string]: string;
+}
+
+type FieldKey = "employeeNo" | "name" | "phone" | "email" | "packageName" | "startDate" | "endDate";
+
+const FIELDS: { key: FieldKey; label: string; required: boolean }[] = [
+  { key: "employeeNo", label: "Employee No. / ID", required: true },
+  { key: "name", label: "Full Name", required: true },
+  { key: "phone", label: "Phone", required: false },
+  { key: "email", label: "Email", required: false },
+  { key: "packageName", label: "Package", required: false },
+  { key: "startDate", label: "Start Date", required: false },
+  { key: "endDate", label: "Expiry Date", required: false },
+];
+
+// ─── CSV Parsing ──────────────────────────────────────────────────────────────
+
+function parseCsv(text: string): { headers: string[]; rows: CsvRow[] } {
+  const lines = text.trim().split(/\r?\n/).filter(Boolean);
+  if (!lines.length) return { headers: [], rows: [] };
+  const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
+  const rows = lines.slice(1).map((line) => {
+    const vals = line.split(",").map((v) => v.trim().replace(/^"|"$/g, ""));
+    const row: CsvRow = {};
+    headers.forEach((h, i) => { row[h] = vals[i] ?? ""; });
+    return row;
+  });
+  return { headers, rows };
+}
+
+function autoMap(headers: string[]): Partial<Record<FieldKey, string>> {
+  const mapping: Partial<Record<FieldKey, string>> = {};
+  const lower = headers.map((h) => h.toLowerCase());
+  const guess = (candidates: string[]): string | undefined => {
+    for (const c of candidates) {
+      const idx = lower.findIndex((l) => l.includes(c));
+      if (idx !== -1) return headers[idx];
+    }
+    return undefined;
+  };
+  mapping.employeeNo = guess(["employee", "empno", "emp_no", "id", "member_id", "memberid", "no"]);
+  mapping.name = guess(["name", "fullname", "full_name", "member_name"]);
+  mapping.phone = guess(["phone", "mobile", "contact", "tel"]);
+  mapping.email = guess(["email", "e-mail", "mail"]);
+  mapping.packageName = guess(["package", "plan", "membership", "tier"]);
+  mapping.startDate = guess(["start", "from", "join", "enrolled"]);
+  mapping.endDate = guess(["end", "expir", "until", "to"]);
+  return mapping;
+}
+
+function exportCsv(members: Member[]) {
+  const headers = ["employeeNo", "name", "phone", "email", "packageName", "startDate", "endDate", "status"];
+  const rows = members.map((m) =>
+    [m.employeeNo, m.name, m.phone || "", m.email || "", m.packageName || "", m.startDate || "", m.endDate || "", m.computedStatus || ""]
+      .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+      .join(",")
+  );
+  const csv = [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ishield_members_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── Import Dialog ────────────────────────────────────────────────────────────
+
+interface ImportDialogProps {
+  open: boolean;
+  onClose: () => void;
+  existingNos: Set<string>;
+  onImported: () => void;
+}
+
+function ImportDialog({ open, onClose, existingNos, onImported }: ImportDialogProps) {
+  const [step, setStep] = useState<"upload" | "map" | "preview" | "done">("upload");
+  const [dragging, setDragging] = useState(false);
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rows, setRows] = useState<CsvRow[]>([]);
+  const [mapping, setMapping] = useState<Partial<Record<FieldKey, string>>>({});
+  const [result, setResult] = useState<{ added: number; skipped: number } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const importMembers = useImportMembers();
+
+  const reset = () => {
+    setStep("upload");
+    setHeaders([]);
+    setRows([]);
+    setMapping({});
+    setResult(null);
+  };
+
+  const handleClose = () => { reset(); onClose(); };
+
+  const loadFile = (file: File) => {
+    if (!file.name.endsWith(".csv")) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target?.result as string;
+      const { headers: h, rows: r } = parseCsv(text);
+      setHeaders(h);
+      setRows(r);
+      setMapping(autoMap(h));
+      setStep("map");
+    };
+    reader.readAsText(file);
+  };
+
+  const onDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files[0];
+    if (file) loadFile(file);
+  }, []);
+
+  // Build preview rows from mapping
+  const previewRows = rows.slice(0, 5).map((row) => {
+    const mapped: Partial<Record<FieldKey, string>> = {};
+    FIELDS.forEach(({ key }) => { if (mapping[key]) mapped[key] = row[mapping[key]!] ?? ""; });
+    return mapped;
+  });
+
+  const allRows = rows.map((row) => {
+    const mapped: Partial<Record<FieldKey, string>> = {};
+    FIELDS.forEach(({ key }) => { if (mapping[key]) mapped[key] = row[mapping[key]!] ?? ""; });
+    return mapped;
+  });
+
+  const duplicates = new Set(
+    allRows.filter((r) => r.employeeNo && existingNos.has(r.employeeNo)).map((r) => r.employeeNo!)
+  );
+  const missingRequired = allRows.filter((r) => !r.employeeNo || !r.name).length;
+  const validCount = allRows.filter((r) => r.employeeNo && r.name && !existingNos.has(r.employeeNo)).length;
+
+  const handleImport = () => {
+    const members = allRows
+      .filter((r) => r.employeeNo && r.name)
+      .map((r) => ({
+        employeeNo: r.employeeNo!,
+        name: r.name!,
+        phone: r.phone || "",
+        email: r.email || "",
+        packageName: r.packageName || "",
+        startDate: r.startDate || "",
+        endDate: r.endDate || "",
+      }));
+    importMembers.mutate(
+      { data: { members } },
+      {
+        onSuccess: (res) => {
+          const r = res as { imported?: number; errors?: number };
+          setResult({ added: r.imported ?? 0, skipped: r.errors ?? 0 });
+          setStep("done");
+          onImported();
+        },
+      }
+    );
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent className="bg-card border border-primary/40 text-foreground max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary flex items-center gap-2">
+            <Upload className="h-5 w-5" /> CSV MEMBER IMPORT
+          </DialogTitle>
+        </DialogHeader>
+
+        {/* Step indicator */}
+        <div className="flex items-center gap-2 py-1">
+          {(["upload", "map", "preview", "done"] as const).map((s, i) => (
+            <div key={s} className="flex items-center gap-2">
+              <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-mono font-bold border ${step === s ? "bg-primary text-black border-primary" : ["done", "preview", "map"].indexOf(s) < ["done", "preview", "map", "upload"].indexOf(step) ? "bg-primary/20 text-primary border-primary/30" : "border-border text-muted-foreground"}`}>
+                {i + 1}
+              </div>
+              <span className={`text-[10px] font-mono tracking-wider uppercase hidden sm:block ${step === s ? "text-primary" : "text-muted-foreground/40"}`}>
+                {s === "upload" ? "File" : s === "map" ? "Map" : s === "preview" ? "Review" : "Done"}
+              </span>
+              {i < 3 && <div className="w-6 h-px bg-border" />}
+            </div>
+          ))}
+        </div>
+
+        {/* ── Step 1: Upload ── */}
+        {step === "upload" && (
+          <div className="space-y-4 py-2">
+            <div
+              className={`border-2 border-dashed rounded-sm p-10 flex flex-col items-center gap-4 cursor-pointer transition-all ${dragging ? "border-primary bg-primary/10" : "border-border hover:border-primary/40 hover:bg-primary/5"}`}
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={onDrop}
+              data-testid="dropzone-csv"
+            >
+              <div className={`w-16 h-16 rounded-sm border flex items-center justify-center transition-all ${dragging ? "border-primary bg-primary/20" : "border-border bg-card"}`}>
+                <FileText className={`h-8 w-8 ${dragging ? "text-primary" : "text-muted-foreground"}`} />
+              </div>
+              <div className="text-center">
+                <div className="font-display font-bold text-foreground">Drop your CSV file here</div>
+                <div className="text-xs font-mono text-muted-foreground mt-1">or click to browse — .csv files only</div>
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".csv"
+                className="hidden"
+                onChange={(e) => { if (e.target.files?.[0]) loadFile(e.target.files[0]); }}
+                data-testid="input-file-csv"
+              />
+            </div>
+
+            {/* Template download */}
+            <div className="border border-border rounded-sm p-4 flex items-center justify-between bg-background/40">
+              <div>
+                <div className="text-sm font-mono font-bold text-foreground">Download Template</div>
+                <div className="text-xs font-mono text-muted-foreground mt-0.5">Start with the correct column headers</div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs"
+                onClick={() => {
+                  const template = "employeeNo,name,phone,email,packageName,startDate,endDate\nEMP001,Juan dela Cruz,09171234567,juan@email.com,Monthly Premium,2024-01-01,2025-01-01";
+                  const blob = new Blob([template], { type: "text/csv" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url; a.download = "ishield_import_template.csv"; a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                data-testid="button-download-template"
+              >
+                <Download className="h-3 w-3 mr-1.5" /> Template
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ── Step 2: Column Mapping ── */}
+        {step === "map" && (
+          <div className="space-y-4 py-2">
+            <div className="flex items-center gap-2 p-3 bg-primary/5 border border-primary/20 rounded-sm">
+              <FileText className="h-4 w-4 text-primary flex-shrink-0" />
+              <span className="text-xs font-mono text-muted-foreground">
+                Detected <span className="text-primary font-bold">{rows.length}</span> rows with <span className="text-primary font-bold">{headers.length}</span> columns. Map each field below:
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              {FIELDS.map(({ key, label, required }) => (
+                <div key={key} className="flex items-center gap-3">
+                  <div className="w-40 flex-shrink-0">
+                    <span className="text-xs font-mono text-foreground">{label}</span>
+                    {required && <span className="text-destructive text-xs ml-1">*</span>}
+                  </div>
+                  <div className="relative flex-1">
+                    <select
+                      value={mapping[key] ?? ""}
+                      onChange={(e) => setMapping((m) => ({ ...m, [key]: e.target.value || undefined }))}
+                      className="w-full bg-background border border-border rounded-sm px-3 py-2 text-sm font-mono text-foreground appearance-none pr-8 focus:border-primary outline-none"
+                      data-testid={`select-map-${key}`}
+                    >
+                      <option value="">— skip —</option>
+                      {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                    <ChevronDown className="absolute right-2 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+                  </div>
+                  {mapping[key] && (
+                    <div className="text-xs font-mono text-muted-foreground w-24 truncate">
+                      e.g. {rows[0]?.[mapping[key]!] ?? "—"}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setStep("upload")} className="rounded-none font-mono text-xs">Back</Button>
+              <Button
+                onClick={() => setStep("preview")}
+                disabled={!mapping.employeeNo || !mapping.name}
+                className="bg-primary text-black hover:bg-primary/90 rounded-none font-mono text-xs"
+                data-testid="button-preview"
+              >
+                Preview Data
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {/* ── Step 3: Preview ── */}
+        {step === "preview" && (
+          <div className="space-y-4 py-2">
+            {/* Summary badges */}
+            <div className="flex flex-wrap gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded-sm border bg-primary/10 text-primary border-primary/30">
+                <CheckCircle className="h-3 w-3" /> {validCount} will be imported
+              </span>
+              {duplicates.size > 0 && (
+                <span className="flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded-sm border bg-amber-400/10 text-amber-400 border-amber-400/30">
+                  <AlertTriangle className="h-3 w-3" /> {duplicates.size} duplicates (will skip)
+                </span>
+              )}
+              {missingRequired > 0 && (
+                <span className="flex items-center gap-1.5 text-xs font-mono px-2 py-1 rounded-sm border bg-destructive/10 text-destructive border-destructive/30">
+                  <X className="h-3 w-3" /> {missingRequired} missing required fields
+                </span>
+              )}
+            </div>
+
+            {/* Preview table */}
+            <div className="border border-border rounded-sm overflow-x-auto max-h-64 overflow-y-auto">
+              <table className="w-full text-xs font-mono">
+                <thead className="sticky top-0 bg-card z-10">
+                  <tr className="border-b border-border">
+                    <th className="p-2 text-left text-muted-foreground">#</th>
+                    {FIELDS.filter((f) => mapping[f.key]).map((f) => (
+                      <th key={f.key} className="p-2 text-left text-muted-foreground whitespace-nowrap">{f.label}</th>
+                    ))}
+                    <th className="p-2 text-left text-muted-foreground">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allRows.slice(0, 50).map((row, i) => {
+                    const isDup = row.employeeNo ? duplicates.has(row.employeeNo) : false;
+                    const isMissing = !row.employeeNo || !row.name;
+                    return (
+                      <tr key={i} className={`border-b border-border/50 ${isDup ? "bg-amber-400/5" : isMissing ? "bg-destructive/5" : "hover:bg-primary/5"}`}>
+                        <td className="p-2 text-muted-foreground/40">{i + 1}</td>
+                        {FIELDS.filter((f) => mapping[f.key]).map((f) => (
+                          <td key={f.key} className={`p-2 max-w-32 truncate ${f.required && !row[f.key] ? "text-destructive" : "text-foreground"}`}>
+                            {row[f.key] || <span className="text-muted-foreground/30">—</span>}
+                          </td>
+                        ))}
+                        <td className="p-2">
+                          {isDup ? (
+                            <span className="text-amber-400 flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> Duplicate</span>
+                          ) : isMissing ? (
+                            <span className="text-destructive flex items-center gap-1"><X className="h-3 w-3" /> Invalid</span>
+                          ) : (
+                            <span className="text-primary flex items-center gap-1"><CheckCircle className="h-3 w-3" /> Ready</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {allRows.length > 50 && (
+                <div className="p-3 text-center text-xs font-mono text-muted-foreground border-t border-border">
+                  Showing first 50 of {allRows.length} rows
+                </div>
+              )}
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setStep("map")} className="rounded-none font-mono text-xs">Back</Button>
+              <Button
+                onClick={handleImport}
+                disabled={importMembers.isPending || validCount === 0}
+                className="bg-primary text-black hover:bg-primary/90 rounded-none font-mono text-xs"
+                data-testid="button-confirm-import"
+              >
+                {importMembers.isPending ? (
+                  <span className="flex items-center gap-1.5"><Upload className="h-3 w-3 animate-pulse" /> Importing…</span>
+                ) : (
+                  <span className="flex items-center gap-1.5"><Upload className="h-3 w-3" /> Import {validCount} Members</span>
+                )}
+              </Button>
+            </DialogFooter>
+          </div>
+        )}
+
+        {/* ── Step 4: Done ── */}
+        {step === "done" && result && (
+          <div className="py-6 flex flex-col items-center gap-6 text-center">
+            <div className="w-20 h-20 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center">
+              <CheckCircle className="h-10 w-10 text-primary" />
+            </div>
+            <div>
+              <div className="text-2xl font-display font-bold text-foreground">Import Complete</div>
+              <div className="text-muted-foreground font-mono text-sm mt-1">Batch operation finished</div>
+            </div>
+            <div className="flex gap-4">
+              <div className="border border-primary/30 bg-primary/10 rounded-sm p-4 min-w-28">
+                <div className="text-3xl font-display font-bold text-primary">{result.added}</div>
+                <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider mt-1">Added</div>
+              </div>
+              <div className="border border-amber-400/30 bg-amber-400/10 rounded-sm p-4 min-w-28">
+                <div className="text-3xl font-display font-bold text-amber-400">{result.skipped}</div>
+                <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider mt-1">Skipped</div>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={reset} className="rounded-none font-mono text-xs" data-testid="button-import-again">
+                Import Another File
+              </Button>
+              <Button onClick={handleClose} className="bg-primary text-black hover:bg-primary/90 rounded-none font-mono text-xs" data-testid="button-done-import">
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Add Member Dialog ────────────────────────────────────────────────────────
+
+interface AddMemberDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+function AddMemberDialog({ open, onClose, onSaved }: AddMemberDialogProps) {
+  const upsertMember = useUpsertMember();
+  const [form, setForm] = useState({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "" });
+
+  const handleClose = () => { setForm({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "" }); onClose(); };
+
+  const handleSave = () => {
+    if (!form.employeeNo || !form.name) return;
+    upsertMember.mutate(
+      { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined } },
+      { onSuccess: () => { handleClose(); onSaved(); } }
+    );
+  };
+
+  const field = (key: keyof typeof form, label: string, type = "text", placeholder = "") => (
+    <div className="space-y-1.5">
+      <label className="text-[10px] font-mono tracking-widest uppercase text-muted-foreground">{label}</label>
+      <Input
+        type={type}
+        value={form[key]}
+        placeholder={placeholder}
+        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+        className="bg-background border-border font-mono text-sm [color-scheme:dark]"
+        data-testid={`input-${key}`}
+      />
+    </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
+        <DialogHeader>
+          <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary flex items-center gap-2">
+            <Plus className="h-5 w-5" /> NEW PERSONNEL
+          </DialogTitle>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3 py-2">
+          <div className="col-span-1">{field("employeeNo", "Employee No. *", "text", "EMP001")}</div>
+          <div className="col-span-1">{field("name", "Full Name *", "text", "Juan dela Cruz")}</div>
+          <div className="col-span-1">{field("phone", "Phone", "text", "09171234567")}</div>
+          <div className="col-span-1">{field("email", "Email", "email", "juan@email.com")}</div>
+          <div className="col-span-2">
+            <label className="text-[10px] font-mono tracking-widest uppercase text-muted-foreground block mb-1.5">Package</label>
+            <select
+              value={form.packageName}
+              onChange={(e) => setForm((f) => ({ ...f, packageName: e.target.value }))}
+              className="w-full bg-background border border-border rounded-sm px-3 py-2 text-sm font-mono text-foreground focus:border-primary outline-none"
+              data-testid="select-package"
+            >
+              <option value="">— select package —</option>
+              <option>Monthly Basic</option>
+              <option>Monthly Premium</option>
+              <option>Quarterly</option>
+              <option>Annual</option>
+            </select>
+          </div>
+          <div className="col-span-1">{field("startDate", "Start Date", "date")}</div>
+          <div className="col-span-1">{field("endDate", "Expiry Date", "date")}</div>
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={handleClose} className="rounded-none font-mono text-xs">Cancel</Button>
+          <Button
+            onClick={handleSave}
+            disabled={upsertMember.isPending || !form.employeeNo || !form.name}
+            className="bg-primary text-black hover:bg-primary/90 rounded-none font-mono text-xs"
+            data-testid="button-save-member"
+          >
+            <Save className="h-3 w-3 mr-1.5" />
+            {upsertMember.isPending ? "Saving…" : "Save Record"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── Main Tab ─────────────────────────────────────────────────────────────────
+
+export default function MembersTab() {
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
+  const [addOpen, setAddOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
+  const deleteMember = useDeleteMember();
+
+  const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
+  const existingNos = new Set(members.map((m) => m.employeeNo));
+
+  const filtered = members.filter((m) => {
+    const matchSearch = m.name.toLowerCase().includes(search.toLowerCase()) || m.employeeNo.includes(search);
+    const matchStatus = statusFilter === "all" || m.computedStatus === statusFilter;
+    return matchSearch && matchStatus;
+  });
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+
+  const handleDelete = (id: string) => {
+    if (!confirm("Remove this member from the roster?")) return;
+    deleteMember.mutate({ id }, { onSuccess: refresh });
+  };
+
+  const activeCount = members.filter((m) => m.computedStatus === "active").length;
+  const expiredCount = members.filter((m) => m.computedStatus === "expired").length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Member Management</h2>
+          <p className="text-muted-foreground font-mono text-sm">
+            {members.length} total &mdash; <span className="text-primary">{activeCount} active</span> &mdash; <span className="text-destructive">{expiredCount} expired</span>
+          </p>
+        </div>
+        <div className="flex gap-2 flex-wrap">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => exportCsv(members)}
+            className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary"
+            data-testid="button-export-members"
+            disabled={members.length === 0}
+          >
+            <Download className="h-3 w-3 mr-1.5" /> Export CSV
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setImportOpen(true)}
+            className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs"
+            data-testid="button-open-import"
+          >
+            <Upload className="h-3 w-3 mr-1.5" /> Import CSV
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setAddOpen(true)}
+            className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
+            data-testid="button-add-member"
+          >
+            <Plus className="h-3 w-3 mr-1.5" /> Add Member
+          </Button>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search name or employee no…"
+            className="pl-9 bg-card border-border font-mono text-sm focus-visible:border-primary"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            data-testid="input-search-members"
+          />
+        </div>
+        <div className="flex gap-1">
+          {(["all", "active", "expired"] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setStatusFilter(s)}
+              data-testid={`filter-${s}`}
+              className={`px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm border transition-all ${statusFilter === s ? s === "active" ? "bg-primary/10 text-primary border-primary/40" : s === "expired" ? "bg-destructive/10 text-destructive border-destructive/40" : "bg-foreground/10 text-foreground border-foreground/20" : "border-border text-muted-foreground hover:text-foreground"}`}
+            >
+              {s}
+              {s !== "all" && (
+                <span className="ml-1 opacity-60">{s === "active" ? activeCount : expiredCount}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Member grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-36 bg-card border border-border rounded-sm" />)}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="py-16 flex flex-col items-center gap-4 text-center border border-dashed border-border rounded-sm bg-card/30">
+          <Users className="h-12 w-12 text-muted-foreground/30" />
+          <div>
+            <div className="font-display font-bold text-foreground">No members found</div>
+            <div className="text-xs font-mono text-muted-foreground mt-1">
+              {members.length === 0 ? "Import a CSV or add members manually to get started" : "Try adjusting your search or filter"}
+            </div>
+          </div>
+          {members.length === 0 && (
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} className="rounded-none border-primary/40 text-primary font-mono text-xs">
+                <Upload className="h-3 w-3 mr-1.5" /> Import CSV
+              </Button>
+              <Button size="sm" onClick={() => setAddOpen(true)} className="rounded-none bg-primary text-black font-mono text-xs">
+                <Plus className="h-3 w-3 mr-1.5" /> Add Member
+              </Button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((m) => (
+            <div
+              key={m.id}
+              className="border border-border bg-card rounded-sm p-4 hover:border-primary/40 transition-colors relative group"
+              data-testid={`card-member-${m.id}`}
+            >
+              {/* Delete */}
+              <button
+                onClick={() => handleDelete(m.id)}
+                className="absolute top-3 right-3 w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-destructive hover:bg-destructive/10 flex items-center justify-center transition-all text-muted-foreground hover:text-destructive"
+                data-testid={`button-delete-${m.id}`}
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+
+              <div className="flex items-start gap-3 pr-8">
+                {/* Avatar */}
+                <div className={`w-10 h-10 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm ${m.computedStatus === "active" ? "bg-primary/10 text-primary border border-primary/30" : "bg-destructive/10 text-destructive border border-destructive/30"}`}>
+                  {(m.name || "?").slice(0, 2).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-display font-bold text-foreground truncate">{m.name}</div>
+                  <div className="font-mono text-xs text-primary/70 mt-0.5">{m.employeeNo}</div>
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 pt-3 border-t border-border">
+                <div>
+                  <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Package</div>
+                  <div className="text-xs font-mono text-foreground truncate mt-0.5">{m.packageName || "—"}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Expiry</div>
+                  <div className="text-xs font-mono text-foreground mt-0.5">
+                    {m.endDate ? new Date(m.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-3">
+                <Badge
+                  className={`text-[10px] font-mono tracking-widest rounded-sm border px-2 ${m.computedStatus === "active" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}
+                >
+                  {(m.computedStatus ?? "").toUpperCase()}
+                </Badge>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Dialogs */}
+      <AddMemberDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
+      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
+    </div>
+  );
+}

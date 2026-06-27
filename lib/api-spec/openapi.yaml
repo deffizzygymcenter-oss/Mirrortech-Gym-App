@@ -1,22 +1,26 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: iSHIELD Gym Management API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: members
+    description: Member management
+  - name: attendance
+    description: Attendance tracking
+  - name: devices
+    description: Hikvision device management
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +28,433 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /members:
+    get:
+      operationId: listMembers
+      tags: [members]
+      summary: List all members (accepts optional ?status=active|expired query param)
+      responses:
+        "200":
+          description: Members list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+    post:
+      operationId: upsertMember
+      tags: [members]
+      summary: Create or update member by employeeNo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberInput"
+      responses:
+        "200":
+          description: Member created or updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberResult"
+
+  /members/stats:
+    get:
+      operationId: getMemberStats
+      tags: [members]
+      summary: Get member statistics (total, active, expired, new this month)
+      responses:
+        "200":
+          description: Member stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberStats"
+
+  /members/expired:
+    get:
+      operationId: listExpiredMembers
+      tags: [members]
+      summary: List expired members
+      responses:
+        "200":
+          description: Expired members
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberList"
+
+  /members/import:
+    post:
+      operationId: importMembers
+      tags: [members]
+      summary: Bulk import members
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemberImport"
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+
+  /members/{id}:
+    get:
+      operationId: getMember
+      tags: [members]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Member detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberResult"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteMember
+      tags: [members]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /attendance:
+    get:
+      operationId: listAttendance
+      tags: [attendance]
+      summary: List attendance records (accepts optional ?limit, ?employeeNo, ?from, ?to)
+      responses:
+        "200":
+          description: Attendance records
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceList"
+    delete:
+      operationId: clearAllAttendance
+      tags: [attendance]
+      summary: Delete all attendance records
+      responses:
+        "200":
+          description: Cleared
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /attendance/stats:
+    get:
+      operationId: getAttendanceStats
+      tags: [attendance]
+      summary: Attendance statistics
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceStats"
+
+  /attendance/lock-settings:
+    get:
+      operationId: getLockSettings
+      tags: [attendance]
+      summary: Get auto-lock settings
+      responses:
+        "200":
+          description: Lock settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LockSettings"
+    post:
+      operationId: saveLockSettings
+      tags: [attendance]
+      summary: Save auto-lock settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LockSettings"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /attendance/member/{employeeNo}:
+    get:
+      operationId: getMemberAttendance
+      tags: [attendance]
+      parameters:
+        - in: path
+          name: employeeNo
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Member attendance history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceList"
+
+  /attendance/{id}:
+    delete:
+      operationId: deleteAttendanceRecord
+      tags: [attendance]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /hik/devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      summary: List Hikvision devices
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+    post:
+      operationId: addDevice
+      tags: [devices]
+      summary: Add a Hikvision device
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceInput"
+      responses:
+        "200":
+          description: Device added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceResult"
+
+  /hik/devices/{deviceId}:
+    delete:
+      operationId: removeDevice
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /hik/devices/{deviceId}/status:
+    get:
+      operationId: getDeviceStatus
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Device status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceStatus"
+
+  /hik/devices/{deviceId}/door/{doorNo}/unlock:
+    post:
+      operationId: unlockDoor
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: doorNo
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+
+  /hik/devices/{deviceId}/door/{doorNo}/lock:
+    post:
+      operationId: lockDoor
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: doorNo
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+
+  /hik/devices/{deviceId}/lockdown:
+    post:
+      operationId: lockdownDevice
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+
+  /hik/devices/{deviceId}/normalmode:
+    post:
+      operationId: normalModeDevice
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Command result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandResult"
+
+  /hik/devices/{deviceId}/cards:
+    get:
+      operationId: getDeviceCards
+      tags: [devices]
+      summary: List cards on device (accepts ?page, ?pageSize, ?employeeNo)
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cards
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardList"
+    post:
+      operationId: addCard
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardInput"
+      responses:
+        "200":
+          description: Card added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /hik/devices/{deviceId}/cards/{cardNo}:
+    delete:
+      operationId: deleteCard
+      tags: [devices]
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: cardNo
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
 components:
   schemas:
     HealthStatus:
@@ -31,6 +462,300 @@ components:
       properties:
         status:
           type: string
-      required:
-        - status
+      required: [status]
 
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+        employeeNo:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        packageName:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        computedStatus:
+          type: string
+          enum: [active, expired]
+        createdAt:
+          type: string
+        updatedAt:
+          type: ["string", "null"]
+      required: [id, employeeNo, name, computedStatus]
+
+    MemberInput:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        packageName:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+      required: [employeeNo]
+
+    MemberList:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        total:
+          type: integer
+      required: [members, total]
+
+    MemberResult:
+      type: object
+      properties:
+        member:
+          $ref: "#/components/schemas/Member"
+      required: [member]
+
+    MemberStats:
+      type: object
+      properties:
+        total:
+          type: integer
+        active:
+          type: integer
+        expired:
+          type: integer
+        newThisMonth:
+          type: integer
+      required: [total, active, expired, newThisMonth]
+
+    MemberImport:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberInput"
+      required: [members]
+
+    ImportResult:
+      type: object
+      properties:
+        imported:
+          type: integer
+        errors:
+          type: integer
+      required: [imported, errors]
+
+    AttendanceRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        employeeNo:
+          type: string
+        memberName:
+          type: ["string", "null"]
+        memberStatus:
+          type: string
+        deviceId:
+          type: ["string", "null"]
+        deviceName:
+          type: ["string", "null"]
+        doorNo:
+          type: ["integer", "null"]
+        eventType:
+          type: string
+        timestamp:
+          type: string
+        allowed:
+          type: boolean
+      required: [id, employeeNo, memberStatus, eventType, timestamp, allowed]
+
+    AttendanceList:
+      type: object
+      properties:
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendanceRecord"
+        total:
+          type: integer
+      required: [records, total]
+
+    AttendanceStats:
+      type: object
+      properties:
+        today:
+          type: integer
+        thisWeek:
+          type: integer
+        thisMonth:
+          type: integer
+        denied:
+          type: integer
+        totalRecords:
+          type: integer
+      required: [today, thisWeek, thisMonth, denied, totalRecords]
+
+    LockSettings:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+        restoreSecs:
+          type: integer
+        lockCmd:
+          type: string
+        restoreCmd:
+          type: string
+      required: [enabled, restoreSecs, lockCmd, restoreCmd]
+
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        username:
+          type: string
+        location:
+          type: string
+        protocol:
+          type: string
+        addedAt:
+          type: string
+      required: [id, name, host, port, username]
+
+    DeviceInput:
+      type: object
+      properties:
+        name:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        username:
+          type: string
+        password:
+          type: string
+        protocol:
+          type: string
+        location:
+          type: string
+      required: [host, username, password]
+
+    DeviceList:
+      type: object
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+      required: [devices]
+
+    DeviceResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        device:
+          $ref: "#/components/schemas/Device"
+      required: [success, device]
+
+    DeviceStatus:
+      type: object
+      properties:
+        online:
+          type: boolean
+        deviceName:
+          type: ["string", "null"]
+        model:
+          type: ["string", "null"]
+        firmware:
+          type: ["string", "null"]
+        serialNo:
+          type: ["string", "null"]
+        location:
+          type: ["string", "null"]
+        error:
+          type: ["string", "null"]
+      required: [online]
+
+    CommandResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        result:
+          type: object
+      required: [success]
+
+    Card:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        cardNo:
+          type: string
+        cardType:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+      required: [cardNo]
+
+    CardInput:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        cardNo:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+      required: [employeeNo, cardNo]
+
+    CardList:
+      type: object
+      properties:
+        cards:
+          type: array
+          items:
+            $ref: "#/components/schemas/Card"
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+      required: [cards, total]
+
+    SuccessResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+      required: [success]

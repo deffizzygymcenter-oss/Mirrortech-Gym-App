@@ -1,0 +1,235 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+import { fileURLToPath } from "url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = path.join(__dirname, "../../data");
+const FILE = path.join(DATA_DIR, "members.json");
+
+interface Member {
+  id: string;
+  employeeNo: string;
+  name: string;
+  phone: string;
+  email: string;
+  packageName: string;
+  startDate: string;
+  endDate: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+interface MemberWithStatus extends Member {
+  computedStatus: "active" | "expired";
+}
+
+function makeId(): string {
+  return crypto.randomUUID();
+}
+
+function ensureDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+function readMembers(): Member[] {
+  try {
+    ensureDataDir();
+    if (!fs.existsSync(FILE)) {
+      fs.writeFileSync(FILE, "[]");
+      return [];
+    }
+    const raw = fs.readFileSync(FILE, "utf8").trim();
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMembers(members: Member[]): void {
+  ensureDataDir();
+  fs.writeFileSync(FILE, JSON.stringify(members, null, 2));
+}
+
+function computeStatus(member: Member): "active" | "expired" {
+  if (!member.endDate) return "active";
+  return new Date(member.endDate) >= new Date() ? "active" : "expired";
+}
+
+export function checkSubscription(employeeNo: string): {
+  found: boolean;
+  status: string;
+  member: MemberWithStatus | null;
+} {
+  const members = readMembers();
+  const member = members.find((m) => m.employeeNo === employeeNo);
+  if (!member) return { found: false, status: "not_found", member: null };
+  const status = computeStatus(member);
+  return { found: true, status, member: { ...member, computedStatus: status } };
+}
+
+const router: IRouter = Router();
+
+router.get("/members/stats", (_req: Request, res: Response) => {
+  const members = readMembers();
+  const now = new Date();
+  const thisMonth = now.toISOString().slice(0, 7);
+  const withStatus = members.map((m) => ({
+    ...m,
+    computedStatus: computeStatus(m),
+  }));
+  res.json({
+    total: members.length,
+    active: withStatus.filter((m) => m.computedStatus === "active").length,
+    expired: withStatus.filter((m) => m.computedStatus === "expired").length,
+    newThisMonth: members.filter((m) => m.createdAt?.startsWith(thisMonth))
+      .length,
+  });
+});
+
+router.get("/members/expired", (_req: Request, res: Response) => {
+  const members = readMembers()
+    .map((m) => ({ ...m, computedStatus: computeStatus(m) }))
+    .filter((m) => m.computedStatus === "expired");
+  res.json({ members, total: members.length });
+});
+
+router.get("/members", (req: Request, res: Response) => {
+  let members: MemberWithStatus[] = readMembers().map((m) => ({
+    ...m,
+    computedStatus: computeStatus(m),
+  }));
+  if (req.query.status === "expired")
+    members = members.filter((m) => m.computedStatus === "expired");
+  if (req.query.status === "active")
+    members = members.filter((m) => m.computedStatus === "active");
+  res.json({ members, total: members.length });
+});
+
+router.get("/members/:id", (req: Request, res: Response) => {
+  const members = readMembers();
+  const member = members.find(
+    (m) => m.id === req.params.id || m.employeeNo === req.params.id,
+  );
+  if (!member) return void res.status(404).json({ error: "Not found" });
+  res.json({ member: { ...member, computedStatus: computeStatus(member) } });
+});
+
+router.post("/members/import", (req: Request, res: Response) => {
+  const existing = readMembers();
+  const incoming: Partial<Member>[] = req.body.members || [];
+  let added = 0;
+  let skipped = 0;
+  const existingNos = new Set(existing.map((m) => m.employeeNo));
+  incoming.forEach((m) => {
+    if (!m.employeeNo || existingNos.has(m.employeeNo)) {
+      skipped++;
+      return;
+    }
+    existing.push({
+      id: makeId(),
+      employeeNo: m.employeeNo,
+      name: m.name || "",
+      phone: m.phone || "",
+      email: m.email || "",
+      packageName: m.packageName || "",
+      startDate: m.startDate || "",
+      endDate: m.endDate || "",
+      createdAt: new Date().toISOString(),
+    });
+    existingNos.add(m.employeeNo);
+    added++;
+  });
+  writeMembers(existing);
+  res.json({ success: true, added, skipped });
+});
+
+router.post("/members", (req: Request, res: Response) => {
+  const members = readMembers();
+  const { employeeNo, name, phone, email, packageName, startDate, endDate } =
+    req.body;
+  if (!employeeNo)
+    return void res.status(400).json({ error: "employeeNo is required" });
+  const idx = members.findIndex((m) => m.employeeNo === employeeNo);
+  if (idx !== -1) {
+    const allowed: Partial<Member> = {
+      name,
+      phone,
+      email,
+      packageName,
+      startDate,
+      endDate,
+    };
+    (Object.entries(allowed) as [keyof Member, string | undefined][]).forEach(
+      ([k, v]) => {
+        if (v !== undefined)
+          (members[idx] as unknown as Record<string, unknown>)[k] = v;
+      },
+    );
+    members[idx].updatedAt = new Date().toISOString();
+    writeMembers(members);
+    return void res.json({
+      success: true,
+      created: false,
+      member: { ...members[idx], computedStatus: computeStatus(members[idx]) },
+    });
+  }
+  const member: Member = {
+    id: makeId(),
+    employeeNo,
+    name: name || "",
+    phone: phone || "",
+    email: email || "",
+    packageName: packageName || "",
+    startDate: startDate || "",
+    endDate: endDate || "",
+    createdAt: new Date().toISOString(),
+  };
+  members.push(member);
+  writeMembers(members);
+  res.json({
+    success: true,
+    created: true,
+    member: { ...member, computedStatus: computeStatus(member) },
+  });
+});
+
+router.put("/members/:id", (req: Request, res: Response) => {
+  const members = readMembers();
+  const idx = members.findIndex(
+    (m) => m.id === req.params.id || m.employeeNo === req.params.id,
+  );
+  if (idx === -1) return void res.status(404).json({ error: "Not found" });
+  const allowed: (keyof Member)[] = [
+    "name",
+    "phone",
+    "email",
+    "packageName",
+    "startDate",
+    "endDate",
+    "employeeNo",
+  ];
+  allowed.forEach((k) => {
+    if (req.body[k] !== undefined)
+      (members[idx] as unknown as Record<string, unknown>)[k] = req.body[k];
+  });
+  members[idx].updatedAt = new Date().toISOString();
+  writeMembers(members);
+  res.json({
+    success: true,
+    member: { ...members[idx], computedStatus: computeStatus(members[idx]) },
+  });
+});
+
+router.delete("/members/:id", (req: Request, res: Response) => {
+  let members = readMembers();
+  const before = members.length;
+  members = members.filter(
+    (m) => m.id !== req.params.id && m.employeeNo !== req.params.id,
+  );
+  writeMembers(members);
+  res.json({ success: members.length < before });
+});
+
+export default router;
