@@ -36,6 +36,7 @@ import {
   Clock,
   TrendingUp,
   ChevronRight,
+  Download,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -88,6 +89,25 @@ function MemberHistorySheet({
 
   const name = record?.name || record?.memberName || record?.employeeNo || "Member";
 
+  function downloadCSV() {
+    if (history.length === 0) return;
+    const header = "timestamp,employeeNo,name,direction,deviceName,credentialType,membershipStatus\n";
+    const rows = history
+      .map(
+        (r) =>
+          `${r.timestamp},${r.employeeNo},"${(r.name || "").replace(/"/g, "")}",${r.direction},"${(r.deviceName || "").replace(/"/g, "")}",${r.credentialType || ""},${r.membershipStatus || ""}`
+      )
+      .join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `attendance-${record?.employeeNo || "member"}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("CSV downloaded", { duration: 3000 });
+  }
+
   /* derived stats */
   const total = history.length;
   const now = new Date();
@@ -122,7 +142,7 @@ function MemberHistorySheet({
             <div className="w-10 h-10 rounded-sm bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
               <UserCheck className="h-5 w-5 text-primary" />
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <SheetTitle className="font-display font-bold text-white tracking-wide">
                 {name}
               </SheetTitle>
@@ -130,6 +150,17 @@ function MemberHistorySheet({
                 {record?.employeeNo} · Attendance History
               </SheetDescription>
             </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={downloadCSV}
+              disabled={loading || history.length === 0}
+              title="Export CSV"
+              className="flex-shrink-0 font-mono text-[10px] uppercase tracking-wider border-border hover:border-primary/50 hover:text-primary gap-1.5 h-8 px-3"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export
+            </Button>
           </div>
         </SheetHeader>
 
