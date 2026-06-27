@@ -37,6 +37,7 @@ import {
   TrendingUp,
   ChevronRight,
   Download,
+  FileText,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -525,6 +526,174 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
 
 /* ─── Main Tab ─────────────────────────────────────────────────────────────── */
 
+interface AttendanceStats {
+  checkInsToday: number;
+  uniqueMembersToday: number;
+  totalAllTime: number;
+  topCredential: string;
+  credBreakdown: Record<string, number>;
+  byHour: Record<string, number>;
+  expiredAlertsToday: number;
+  expiredUniqueMembersToday: number;
+  recentExpired: AttendanceRecord[];
+  lastEntry: AttendanceRecord | null;
+}
+
+async function generateDailyReport() {
+  const [statsRes, recordsRes] = await Promise.all([
+    fetch("/api/attendance/stats"),
+    fetch("/api/attendance?limit=30"),
+  ]);
+  const stats: AttendanceStats = await statsRes.json();
+  const { records }: { records: AttendanceRecord[] } = await recordsRes.json();
+  const today = new Date();
+  const dateStr = today.toLocaleDateString("en-US", {
+    weekday: "long", year: "numeric", month: "long", day: "numeric",
+  });
+  const timeStr = today.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+
+  const hours = Object.entries(stats.byHour).map(([h, c]) => ({ h: Number(h), c: Number(c) }));
+  const maxHour = Math.max(...hours.map((x) => x.c), 1);
+  const peakHour = hours.reduce((a, b) => (b.c > a.c ? b : a), hours[0]);
+
+  const barChart = hours
+    .map(({ h, c }) => {
+      const pct = Math.max(c > 0 ? 4 : 0, Math.round((c / maxHour) * 80));
+      const isPeak = c === peakHour.c && c > 0;
+      return `<div class="bar-wrap" title="${String(h).padStart(2,"0")}:00 — ${c}">
+        <div class="bar" style="height:${pct}px;background:${isPeak ? "#00ffff" : "rgba(0,255,255,0.3)"}"></div>
+        ${h % 6 === 0 ? `<div class="bar-label">${String(h).padStart(2,"0")}</div>` : ""}
+      </div>`;
+    })
+    .join("");
+
+  const credRows = Object.entries(stats.credBreakdown)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`)
+    .join("");
+
+  const recentRows = records.slice(0, 20).map((r) => {
+    const isExpired = r.membershipStatus === "expired";
+    return `<tr${isExpired ? ' class="expired-row"' : ""}>
+      <td>${new Date(r.timestamp).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}</td>
+      <td>${r.employeeNo || ""}</td>
+      <td>${r.name || r.memberName || "—"}</td>
+      <td>${r.direction || "—"}</td>
+      <td>${r.deviceName || "—"}</td>
+      <td>${isExpired ? "⚠ EXPIRED" : "Active"}</td>
+    </tr>`;
+  }).join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>iSHIELD Daily Attendance Report — ${dateStr}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Courier New',monospace;background:#0a0a0f;color:#e2e8f0;padding:40px;max-width:900px;margin:auto}
+  .print-bar{position:fixed;top:0;left:0;right:0;background:#111;border-bottom:1px solid #00ffff33;padding:10px 24px;display:flex;align-items:center;gap:12px;z-index:99}
+  .print-bar button{background:#00ffff;color:#000;border:none;padding:6px 18px;font-family:'Courier New',monospace;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+  .print-bar button.sec{background:transparent;color:#666;border:1px solid #333}
+  .print-bar .spacer{flex:1}
+  @media print{.print-bar{display:none}body{padding:20px}}
+  .logo-row{margin-top:52px;display:flex;align-items:center;gap:16px;border-bottom:2px solid #00ffff33;padding-bottom:20px;margin-bottom:28px}
+  .logo-row .brand{font-size:22px;font-weight:700;letter-spacing:.2em;color:#00ffff;text-transform:uppercase}
+  .logo-row .sub{font-size:11px;color:#64748b;margin-top:4px}
+  .meta{font-size:11px;color:#64748b;text-align:right;margin-left:auto}
+  h2{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#64748b;margin-bottom:12px;border-left:3px solid #00ffff;padding-left:8px}
+  .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:28px}
+  .stat{border:1px solid #1e293b;background:#0f172a;padding:16px;border-radius:2px}
+  .stat .num{font-size:32px;font-weight:700;color:#00ffff;line-height:1}
+  .stat.red .num{color:#f87171}
+  .stat .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;margin-top:6px}
+  .chart-wrap{margin-bottom:28px;background:#0f172a;border:1px solid #1e293b;padding:20px;border-radius:2px}
+  .bars{display:flex;align-items:flex-end;gap:3px;height:80px;margin-bottom:4px}
+  .bar-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+  .bar{width:100%;border-radius:1px 1px 0 0;min-height:2px;transition:none}
+  .bar-label{font-size:8px;color:#64748b}
+  table{width:100%;border-collapse:collapse;margin-bottom:28px;font-size:12px}
+  th{text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#64748b;border-bottom:1px solid #1e293b;padding:8px 6px}
+  td{padding:8px 6px;border-bottom:1px solid #0f172a;color:#cbd5e1}
+  tr:hover td{background:#0f172a}
+  .expired-row td{color:#f87171}
+  .footer{border-top:1px solid #1e293b;padding-top:16px;font-size:10px;color:#334155;text-align:center}
+</style>
+</head>
+<body>
+<div class="print-bar">
+  <span style="font-size:11px;color:#00ffff;letter-spacing:.15em;text-transform:uppercase">iSHIELD Daily Report</span>
+  <div class="spacer"></div>
+  <button class="sec" onclick="window.close()">Close</button>
+  <button onclick="window.print()">⇓ Print / Save PDF</button>
+</div>
+
+<div class="logo-row">
+  <div>
+    <div class="brand">iSHIELD Gym &amp; Fitness Center</div>
+    <div class="sub">Daily Attendance Report</div>
+  </div>
+  <div class="meta">
+    <div>${dateStr}</div>
+    <div>Generated at ${timeStr}</div>
+  </div>
+</div>
+
+<h2>Summary</h2>
+<div class="stats-grid">
+  <div class="stat"><div class="num">${stats.checkInsToday}</div><div class="lbl">Check-ins Today</div></div>
+  <div class="stat"><div class="num">${stats.uniqueMembersToday}</div><div class="lbl">Unique Members</div></div>
+  <div class="stat${stats.expiredAlertsToday > 0 ? " red" : ""}">
+    <div class="num">${stats.expiredAlertsToday}</div>
+    <div class="lbl">Expired Alerts</div>
+  </div>
+  <div class="stat"><div class="num">${stats.totalAllTime}</div><div class="lbl">All-time Records</div></div>
+</div>
+
+<div class="chart-wrap">
+  <h2 style="margin-bottom:16px">Check-ins by Hour${peakHour.c > 0 ? ` — Peak ${String(peakHour.h).padStart(2,"0")}:00 (${peakHour.c} visits)` : ""}</h2>
+  <div class="bars">${barChart}</div>
+</div>
+
+<h2>Credential Breakdown</h2>
+<table>
+  <thead><tr><th>Credential Type</th><th>Count</th></tr></thead>
+  <tbody>${credRows || "<tr><td colspan='2'>No data</td></tr>"}</tbody>
+</table>
+
+${stats.recentExpired.length > 0 ? `
+<h2>Expired Membership Alerts Today</h2>
+<table>
+  <thead><tr><th>Time</th><th>Member ID</th><th>Name</th><th>Device</th></tr></thead>
+  <tbody>${stats.recentExpired.map((r) =>
+    `<tr class="expired-row">
+      <td>${new Date(r.timestamp).toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit"})}</td>
+      <td>${r.employeeNo}</td>
+      <td>${r.name || "—"}</td>
+      <td>${r.deviceName || "—"}</td>
+    </tr>`
+  ).join("")}</tbody>
+</table>` : ""}
+
+<h2>Recent Check-ins (last 20)</h2>
+<table>
+  <thead><tr><th>Time</th><th>ID</th><th>Name</th><th>Direction</th><th>Device</th><th>Status</th></tr></thead>
+  <tbody>${recentRows || "<tr><td colspan='6'>No records today</td></tr>"}</tbody>
+</table>
+
+<div class="footer">iSHIELD Gym Management System · Confidential · ${dateStr}</div>
+</body>
+</html>`;
+
+  const w = window.open("", "_blank");
+  if (w) {
+    w.document.write(html);
+    w.document.close();
+  } else {
+    toast.error("Pop-up blocked — please allow pop-ups for this page");
+  }
+}
+
 export default function AttendanceTab() {
   const queryClient = useQueryClient();
   const { data, isLoading } = useListAttendance();
@@ -532,6 +701,7 @@ export default function AttendanceTab() {
   const [liveEvents, setLiveEvents] = useState<AttendanceRecord[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
     const sse = new EventSource("/api/attendance/stream");
@@ -576,14 +746,30 @@ export default function AttendanceTab() {
             Real-time access events · click any row for history
           </p>
         </div>
-        <Button
-          variant="destructive"
-          onClick={handleClear}
-          disabled={clearAttendance.isPending || records.length === 0}
-          className="font-mono text-xs uppercase"
-        >
-          <Trash2 className="mr-2 h-4 w-4" /> Purge Log
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              setReportLoading(true);
+              try { await generateDailyReport(); }
+              catch { toast.error("Failed to generate report"); }
+              finally { setReportLoading(false); }
+            }}
+            disabled={reportLoading}
+            className="font-mono text-xs uppercase tracking-wider border-border hover:border-primary/50 hover:text-primary"
+          >
+            <FileText className="mr-2 h-4 w-4" />
+            {reportLoading ? "Generating…" : "Daily Report"}
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={handleClear}
+            disabled={clearAttendance.isPending || records.length === 0}
+            className="font-mono text-xs uppercase"
+          >
+            <Trash2 className="mr-2 h-4 w-4" /> Purge Log
+          </Button>
+        </div>
       </div>
 
       <ManualCheckInForm onSuccess={refreshAttendance} />
