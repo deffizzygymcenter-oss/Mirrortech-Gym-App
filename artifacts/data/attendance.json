@@ -15,5 +15,22 @@
     "membershipExpiry": null,
     "memberPackage": null,
     "raw": {}
+  },
+  {
+    "id": "8b880e46-35d6-4799-80a8-bd8c18084c87",
+    "timestamp": "2026-06-27T23:34:04.898Z",
+    "employeeNo": "EMP042",
+    "name": "Sara Ahmed",
+    "cardNo": "",
+    "credentialType": "manual",
+    "doorNo": 0,
+    "deviceId": "",
+    "deviceName": "Manual Entry",
+    "direction": "entry",
+    "eventType": "",
+    "membershipStatus": "not_found",
+    "membershipExpiry": null,
+    "memberPackage": null,
+    "raw": {}
   }
 ]
