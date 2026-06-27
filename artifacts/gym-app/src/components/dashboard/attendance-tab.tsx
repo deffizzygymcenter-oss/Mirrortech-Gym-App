@@ -16,13 +16,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -32,13 +25,10 @@ import {
   LogOut,
   Search,
   UserCheck,
-  Calendar,
-  Clock,
-  TrendingUp,
   ChevronRight,
-  Download,
   FileText,
 } from "lucide-react";
+import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
