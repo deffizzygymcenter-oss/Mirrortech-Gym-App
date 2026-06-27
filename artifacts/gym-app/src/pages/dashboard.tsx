@@ -81,7 +81,7 @@ export default function Dashboard() {
   const [, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState("dashboard");
   const expiring = useExpiringMembers(7);
-  useAttendanceNotifications();
+  const { liveCount, resetCount } = useAttendanceNotifications();
   const expiringCount = expiring.length;
 
   useEffect(() => {
@@ -135,7 +135,7 @@ export default function Dashboard() {
                   return (
                     <button
                       key={value}
-                      onClick={() => setActiveTab(value)}
+                      onClick={() => { setActiveTab(value); if (value === "attendance") resetCount(); }}
                       data-testid={`nav-${value}`}
                       className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-sm text-sm transition-all group ${
                         isActive
@@ -152,7 +152,12 @@ export default function Dashboard() {
                           {expiringCount}
                         </span>
                       )}
-                      {isActive && expiringCount === 0 && <ChevronRight className="h-3 w-3 text-primary/60 flex-shrink-0" />}
+                      {value === "attendance" && liveCount > 0 && !isActive && (
+                        <span className="flex-shrink-0 min-w-[18px] h-[18px] px-1 rounded-sm bg-primary/20 border border-primary/50 text-primary text-[10px] font-mono font-bold flex items-center justify-center animate-pulse">
+                          {liveCount > 99 ? "99+" : liveCount}
+                        </span>
+                      )}
+                      {isActive && expiringCount === 0 && liveCount === 0 && <ChevronRight className="h-3 w-3 text-primary/60 flex-shrink-0" />}
                     </button>
                   );
                 })}

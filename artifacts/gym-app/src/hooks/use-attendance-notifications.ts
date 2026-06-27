@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getListAttendanceQueryKey } from "@workspace/api-client-react";
@@ -22,6 +22,9 @@ interface SSEEvent {
 export function useAttendanceNotifications() {
   const queryClient = useQueryClient();
   const readyRef = useRef(false);
+  const [liveCount, setLiveCount] = useState(0);
+
+  const resetCount = useCallback(() => setLiveCount(0), []);
 
   useEffect(() => {
     readyRef.current = false;
@@ -68,6 +71,8 @@ export function useAttendanceNotifications() {
             });
           }
 
+          setLiveCount((c) => c + 1);
+
           queryClient.invalidateQueries({
             queryKey: getListAttendanceQueryKey(),
           });
@@ -81,4 +86,6 @@ export function useAttendanceNotifications() {
       sse.close();
     };
   }, [queryClient]);
+
+  return { liveCount, resetCount };
 }
