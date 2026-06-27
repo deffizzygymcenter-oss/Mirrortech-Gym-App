@@ -1,1 +1,19 @@
-[]
+[
+  {
+    "id": "65c9305a-a287-4ceb-9f57-4a173a43f009",
+    "timestamp": "2026-06-27T23:30:00.000Z",
+    "employeeNo": "EMP001",
+    "name": "Ahmad Khalil",
+    "cardNo": "",
+    "credentialType": "card",
+    "doorNo": 1,
+    "deviceId": "",
+    "deviceName": "Main Entrance",
+    "direction": "entry",
+    "eventType": "",
+    "membershipStatus": "not_found",
+    "membershipExpiry": null,
+    "memberPackage": null,
+    "raw": {}
+  }
+]

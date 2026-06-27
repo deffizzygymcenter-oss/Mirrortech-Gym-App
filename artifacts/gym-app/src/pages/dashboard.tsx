@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
+import { useAttendanceNotifications } from "@/hooks/use-attendance-notifications";
 import { TabsContent } from "@/components/ui/tabs";
 import ExpiryAlertBanner, { useExpiringMembers } from "@/components/dashboard/expiry-alert-banner";
 import OverviewTab from "@/components/dashboard/overview-tab";
@@ -80,6 +81,7 @@ export default function Dashboard() {
   const [, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState("dashboard");
   const expiring = useExpiringMembers(7);
+  useAttendanceNotifications();
   const expiringCount = expiring.length;
 
   useEffect(() => {
