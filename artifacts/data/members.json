@@ -27,5 +27,23 @@
     "paymentRef": "",
     "paymentDate": "2026-06-28",
     "createdAt": "2026-06-28T02:27:47.333Z"
+  },
+  {
+    "id": "ab1253bb-964d-4814-9836-13910e5f692e",
+    "employeeNo": "MBR0003",
+    "name": "Test User",
+    "phone": "0241111111",
+    "email": "",
+    "emergencyName": "",
+    "emergencyPhone": "",
+    "packageName": "",
+    "startDate": "2026-06-28",
+    "endDate": "2026-07-28",
+    "credentialType": "face",
+    "paymentMethod": "cash",
+    "paymentAmount": 4000,
+    "paymentRef": "discount",
+    "paymentDate": "2026-06-28",
+    "createdAt": "2026-06-28T02:43:00.389Z"
   }
 ]

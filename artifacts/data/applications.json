@@ -21,7 +21,7 @@
   },
   {
     "id": "f861e485-4251-469d-a070-41b488b77f37",
-    "status": "pending",
+    "status": "approved",
     "submittedAt": "2026-06-28T02:32:05.630Z",
     "name": "Test User",
     "phone": "0241111111",
@@ -29,6 +29,14 @@
     "packagePreference": "",
     "preferredStartDate": "",
     "emergencyName": "",
-    "emergencyPhone": ""
+    "emergencyPhone": "",
+    "updatedAt": "2026-06-28T02:43:00.390Z",
+    "employeeNo": "MBR0003",
+    "credentialType": "face",
+    "startDate": "2026-06-28",
+    "endDate": "2026-07-28",
+    "paymentMethod": "cash",
+    "paymentAmount": 4000,
+    "paymentRef": "discount"
   }
 ]

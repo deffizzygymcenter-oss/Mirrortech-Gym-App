@@ -226,8 +226,8 @@ export default function MarketingTab() {
     setLoading(true);
     fetch(`/api/notifications/expiring?days=${days}`)
       .then((r) => r.json())
-      .then((d: { expiring: ExpiringMember[] }) => {
-        setExpiring(d.expiring);
+      .then((d: { expiring?: ExpiringMember[] }) => {
+        setExpiring(d.expiring ?? []);
         setSelectedIds(new Set());
         setResults(null);
       })

@@ -81,7 +81,7 @@ router.post("/users", requireAdmin, (req: Request, res: Response) => {
 
 /* PUT /api/users/:id — update user (admin only) */
 router.put("/users/:id", requireAdmin, (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = String(req.params.id);
   const { name, role, customPermissions, status } = req.body as {
     name?: string;
     role?: RoleName;
@@ -112,7 +112,7 @@ router.put("/users/:id", requireAdmin, (req: Request, res: Response) => {
 
 /* POST /api/users/:id/password — reset password (admin only) */
 router.post("/users/:id/password", requireAdmin, (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = String(req.params.id);
   const { password } = req.body as { password?: string };
 
   if (!password || password.length < 4) {
@@ -132,7 +132,7 @@ router.post("/users/:id/password", requireAdmin, (req: Request, res: Response) =
 
 /* DELETE /api/users/:id — delete user (admin only) */
 router.delete("/users/:id", requireAdmin, (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = String(req.params.id);
 
   /* prevent deleting the last admin */
   const admins = readUsers().filter((u) => u.role === "admin" && u.status === "active");

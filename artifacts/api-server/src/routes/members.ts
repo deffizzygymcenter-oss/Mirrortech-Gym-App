@@ -143,9 +143,16 @@ router.post("/members/import", (req: Request, res: Response) => {
       name: m.name || "",
       phone: m.phone || "",
       email: m.email || "",
+      emergencyName: m.emergencyName || "",
+      emergencyPhone: m.emergencyPhone || "",
       packageName: m.packageName || "",
       startDate: m.startDate || "",
       endDate: m.endDate || "",
+      credentialType: m.credentialType || "none",
+      paymentMethod: m.paymentMethod || "",
+      paymentAmount: m.paymentAmount ?? 0,
+      paymentRef: m.paymentRef || "",
+      paymentDate: m.paymentDate || "",
       createdAt: new Date().toISOString(),
     });
     existingNos.add(m.employeeNo);
