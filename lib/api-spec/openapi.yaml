@@ -455,6 +455,125 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResult"
 
+  /hik/devices/{deviceId}/users:
+    post:
+      operationId: pushUserToDevice
+      tags: [devices]
+      summary: Create or update a member user record on a Hikvision device
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HikUserInput"
+      responses:
+        "200":
+          description: User pushed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /hik/devices/{deviceId}/faces:
+    post:
+      operationId: uploadFaceToDevice
+      tags: [devices]
+      summary: Upload a face photo to a Hikvision face recognition terminal (JSON base64 or multipart/form-data)
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FaceUploadInput"
+      responses:
+        "200":
+          description: Face uploaded (also accepts multipart/form-data with fields employeeNo and photo file)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
+  /hik/members/{memberId}/sync-to-devices:
+    post:
+      operationId: syncMemberToDevices
+      tags: [devices]
+      summary: Sync a member's stored credentials (user record, RFID card, face photo) to all configured Hikvision devices
+      parameters:
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncToDevicesInput"
+      responses:
+        "200":
+          description: Sync results per device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceSyncResults"
+
+  /hik/members/{memberId}/sync-status:
+    get:
+      operationId: getMemberSyncStatus
+      tags: [devices]
+      summary: Get per-device sync status (user/card/face presence) for a member
+      parameters:
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Per-device sync status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberSyncStatus"
+
+  /hik/members/{memberId}/fingerprint-to-devices:
+    post:
+      operationId: pushFingerprintToDevices
+      tags: [devices]
+      summary: Push a captured fingerprint template to all configured Hikvision devices
+      parameters:
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FingerprintPushInput"
+      responses:
+        "200":
+          description: Fingerprint push results per device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FingerprintPushResults"
+
 components:
   schemas:
     HealthStatus:
@@ -503,6 +622,12 @@ components:
         createdAt:
           type: string
         updatedAt:
+          type: ["string", "null"]
+        cardNo:
+          type: ["string", "null"]
+        hasFaceEnrolled:
+          type: ["boolean", "null"]
+        lastSyncedAt:
           type: ["string", "null"]
       required: [id, employeeNo, name, computedStatus]
 
@@ -787,3 +912,139 @@ components:
         success:
           type: boolean
       required: [success]
+
+    HikUserInput:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        name:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+      required: [employeeNo, name]
+
+    FaceUploadInput:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        photoBase64:
+          type: string
+          description: Base64-encoded image (data URL or raw base64)
+        fdid:
+          type: ["string", "null"]
+      required: [employeeNo, photoBase64]
+
+    SyncToDevicesInput:
+      type: object
+      properties:
+        cardNo:
+          type: ["string", "null"]
+          description: RFID card number to push (falls back to stored member credential if omitted)
+        photoBase64:
+          type: ["string", "null"]
+          description: Face photo base64 to push (falls back to stored face file on disk if omitted)
+        cardType:
+          type: ["string", "null"]
+
+    DeviceSyncResult:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        userPush:
+          type: boolean
+        cardPush:
+          type: ["boolean", "null"]
+        facePush:
+          type: ["boolean", "null"]
+        error:
+          type: ["string", "null"]
+      required: [deviceId, deviceName, userPush]
+
+    DeviceSyncResults:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceSyncResult"
+        synced:
+          type: integer
+        total:
+          type: integer
+      required: [results, synced, total]
+
+    DeviceSyncStatus:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        online:
+          type: boolean
+        hasCard:
+          type: boolean
+        hasFace:
+          type: boolean
+        error:
+          type: ["string", "null"]
+      required: [deviceId, deviceName, online, hasCard, hasFace]
+
+    MemberSyncStatus:
+      type: object
+      properties:
+        statuses:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeviceSyncStatus"
+        employeeNo:
+          type: string
+        memberName:
+          type: string
+      required: [statuses, employeeNo, memberName]
+
+    FingerprintPushInput:
+      type: object
+      properties:
+        templateBase64:
+          type: string
+          description: Base64-encoded Hikvision fingerprint template captured via USB reader
+        fingerNo:
+          type: ["integer", "null"]
+          description: Finger index 1-10 (defaults to 1)
+        fingerType:
+          type: ["string", "null"]
+      required: [templateBase64]
+
+    FingerprintPushResult:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        pushed:
+          type: boolean
+        error:
+          type: ["string", "null"]
+      required: [deviceId, deviceName, pushed]
+
+    FingerprintPushResults:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/FingerprintPushResult"
+        pushed:
+          type: integer
+        total:
+          type: integer
+      required: [results, pushed, total]

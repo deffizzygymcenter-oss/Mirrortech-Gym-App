@@ -29,7 +29,12 @@ import type {
   DeviceList,
   DeviceResult,
   DeviceStatus,
+  DeviceSyncResults,
+  FaceUploadInput,
+  FingerprintPushInput,
+  FingerprintPushResults,
   HealthStatus,
+  HikUserInput,
   ImportResult,
   LockSettings,
   MemberImport,
@@ -37,7 +42,9 @@ import type {
   MemberList,
   MemberResult,
   MemberStats,
-  SuccessResult
+  MemberSyncStatus,
+  SuccessResult,
+  SyncToDevicesInput
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -1904,5 +1911,366 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getDeleteCardMutationOptions(options));
+    }
+
+export const getPushUserToDeviceUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/hik/devices/${deviceId}/users`
+}
+
+/**
+ * @summary Create or update a member user record on a Hikvision device
+ */
+export const pushUserToDevice = async (deviceId: string,
+    hikUserInput: HikUserInput, options?: RequestInit): Promise<SuccessResult> => {
+
+  return customFetch<SuccessResult>(getPushUserToDeviceUrl(deviceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(hikUserInput)
+  }
+);}
+
+
+
+
+export const getPushUserToDeviceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pushUserToDevice>>, TError,{deviceId: string;data: BodyType<HikUserInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pushUserToDevice>>, TError,{deviceId: string;data: BodyType<HikUserInput>}, TContext> => {
+
+const mutationKey = ['pushUserToDevice'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pushUserToDevice>>, {deviceId: string;data: BodyType<HikUserInput>}> = (props) => {
+          const {deviceId,data} = props ?? {};
+
+          return  pushUserToDevice(deviceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PushUserToDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof pushUserToDevice>>>
+    export type PushUserToDeviceMutationBody = BodyType<HikUserInput>
+    export type PushUserToDeviceMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Create or update a member user record on a Hikvision device
+ */
+export const usePushUserToDevice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pushUserToDevice>>, TError,{deviceId: string;data: BodyType<HikUserInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof pushUserToDevice>>,
+        TError,
+        {deviceId: string;data: BodyType<HikUserInput>},
+        TContext
+      > => {
+      return useMutation(getPushUserToDeviceMutationOptions(options));
+    }
+
+export const getUploadFaceToDeviceUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/hik/devices/${deviceId}/faces`
+}
+
+/**
+ * @summary Upload a face photo to a Hikvision face recognition terminal (JSON base64 or multipart/form-data)
+ */
+export const uploadFaceToDevice = async (deviceId: string,
+    faceUploadInput: FaceUploadInput, options?: RequestInit): Promise<SuccessResult> => {
+
+  return customFetch<SuccessResult>(getUploadFaceToDeviceUrl(deviceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(faceUploadInput)
+  }
+);}
+
+
+
+
+export const getUploadFaceToDeviceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadFaceToDevice>>, TError,{deviceId: string;data: BodyType<FaceUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof uploadFaceToDevice>>, TError,{deviceId: string;data: BodyType<FaceUploadInput>}, TContext> => {
+
+const mutationKey = ['uploadFaceToDevice'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof uploadFaceToDevice>>, {deviceId: string;data: BodyType<FaceUploadInput>}> = (props) => {
+          const {deviceId,data} = props ?? {};
+
+          return  uploadFaceToDevice(deviceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UploadFaceToDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof uploadFaceToDevice>>>
+    export type UploadFaceToDeviceMutationBody = BodyType<FaceUploadInput>
+    export type UploadFaceToDeviceMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Upload a face photo to a Hikvision face recognition terminal (JSON base64 or multipart/form-data)
+ */
+export const useUploadFaceToDevice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof uploadFaceToDevice>>, TError,{deviceId: string;data: BodyType<FaceUploadInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof uploadFaceToDevice>>,
+        TError,
+        {deviceId: string;data: BodyType<FaceUploadInput>},
+        TContext
+      > => {
+      return useMutation(getUploadFaceToDeviceMutationOptions(options));
+    }
+
+export const getSyncMemberToDevicesUrl = (memberId: string,) => {
+
+
+
+
+  return `/api/hik/members/${memberId}/sync-to-devices`
+}
+
+/**
+ * @summary Sync a member's stored credentials (user record, RFID card, face photo) to all configured Hikvision devices
+ */
+export const syncMemberToDevices = async (memberId: string,
+    syncToDevicesInput?: SyncToDevicesInput, options?: RequestInit): Promise<DeviceSyncResults> => {
+
+  return customFetch<DeviceSyncResults>(getSyncMemberToDevicesUrl(memberId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(syncToDevicesInput)
+  }
+);}
+
+
+
+
+export const getSyncMemberToDevicesMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncMemberToDevices>>, TError,{memberId: string;data?: BodyType<SyncToDevicesInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncMemberToDevices>>, TError,{memberId: string;data?: BodyType<SyncToDevicesInput>}, TContext> => {
+
+const mutationKey = ['syncMemberToDevices'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncMemberToDevices>>, {memberId: string;data?: BodyType<SyncToDevicesInput>}> = (props) => {
+          const {memberId,data} = props ?? {};
+
+          return  syncMemberToDevices(memberId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncMemberToDevicesMutationResult = NonNullable<Awaited<ReturnType<typeof syncMemberToDevices>>>
+    export type SyncMemberToDevicesMutationBody = BodyType<SyncToDevicesInput> | undefined
+    export type SyncMemberToDevicesMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Sync a member's stored credentials (user record, RFID card, face photo) to all configured Hikvision devices
+ */
+export const useSyncMemberToDevices = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncMemberToDevices>>, TError,{memberId: string;data?: BodyType<SyncToDevicesInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof syncMemberToDevices>>,
+        TError,
+        {memberId: string;data?: BodyType<SyncToDevicesInput>},
+        TContext
+      > => {
+      return useMutation(getSyncMemberToDevicesMutationOptions(options));
+    }
+
+export const getGetMemberSyncStatusUrl = (memberId: string,) => {
+
+
+
+
+  return `/api/hik/members/${memberId}/sync-status`
+}
+
+/**
+ * @summary Get per-device sync status (user/card/face presence) for a member
+ */
+export const getMemberSyncStatus = async (memberId: string, options?: RequestInit): Promise<MemberSyncStatus> => {
+
+  return customFetch<MemberSyncStatus>(getGetMemberSyncStatusUrl(memberId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMemberSyncStatusQueryKey = (memberId: string,) => {
+    return [
+    `/api/hik/members/${memberId}/sync-status`
+    ] as const;
+    }
+
+
+export const getGetMemberSyncStatusQueryOptions = <TData = Awaited<ReturnType<typeof getMemberSyncStatus>>, TError = ErrorType<unknown>>(memberId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMemberSyncStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMemberSyncStatusQueryKey(memberId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMemberSyncStatus>>> = ({ signal }) => getMemberSyncStatus(memberId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: memberId !== null && memberId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMemberSyncStatus>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetMemberSyncStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getMemberSyncStatus>>>
+export type GetMemberSyncStatusQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get per-device sync status (user/card/face presence) for a member
+ */
+
+export function useGetMemberSyncStatus<TData = Awaited<ReturnType<typeof getMemberSyncStatus>>, TError = ErrorType<unknown>>(
+ memberId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getMemberSyncStatus>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetMemberSyncStatusQueryOptions(memberId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPushFingerprintToDevicesUrl = (memberId: string,) => {
+
+
+
+
+  return `/api/hik/members/${memberId}/fingerprint-to-devices`
+}
+
+/**
+ * @summary Push a captured fingerprint template to all configured Hikvision devices
+ */
+export const pushFingerprintToDevices = async (memberId: string,
+    fingerprintPushInput: FingerprintPushInput, options?: RequestInit): Promise<FingerprintPushResults> => {
+
+  return customFetch<FingerprintPushResults>(getPushFingerprintToDevicesUrl(memberId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(fingerprintPushInput)
+  }
+);}
+
+
+
+
+export const getPushFingerprintToDevicesMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pushFingerprintToDevices>>, TError,{memberId: string;data: BodyType<FingerprintPushInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof pushFingerprintToDevices>>, TError,{memberId: string;data: BodyType<FingerprintPushInput>}, TContext> => {
+
+const mutationKey = ['pushFingerprintToDevices'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof pushFingerprintToDevices>>, {memberId: string;data: BodyType<FingerprintPushInput>}> = (props) => {
+          const {memberId,data} = props ?? {};
+
+          return  pushFingerprintToDevices(memberId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PushFingerprintToDevicesMutationResult = NonNullable<Awaited<ReturnType<typeof pushFingerprintToDevices>>>
+    export type PushFingerprintToDevicesMutationBody = BodyType<FingerprintPushInput>
+    export type PushFingerprintToDevicesMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Push a captured fingerprint template to all configured Hikvision devices
+ */
+export const usePushFingerprintToDevices = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof pushFingerprintToDevices>>, TError,{memberId: string;data: BodyType<FingerprintPushInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof pushFingerprintToDevices>>,
+        TError,
+        {memberId: string;data: BodyType<FingerprintPushInput>},
+        TContext
+      > => {
+      return useMutation(getPushFingerprintToDevicesMutationOptions(options));
     }
 

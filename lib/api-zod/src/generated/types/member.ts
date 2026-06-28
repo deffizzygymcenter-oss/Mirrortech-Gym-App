@@ -27,4 +27,10 @@ export interface Member {
   createdAt?: string;
   /** @nullable */
   updatedAt?: string | null;
+  /** @nullable */
+  cardNo?: string | null;
+  /** @nullable */
+  hasFaceEnrolled?: boolean | null;
+  /** @nullable */
+  lastSyncedAt?: string | null;
 }

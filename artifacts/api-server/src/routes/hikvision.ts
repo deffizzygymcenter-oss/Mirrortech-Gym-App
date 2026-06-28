@@ -541,9 +541,11 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     const anyFaceSynced = results.some((r) => r.facePush);
     if (bodyPhoto && anyFaceSynced) {
       // Save face photo to disk for future re-sync without re-upload
+      // Strip data URL prefix (data:image/jpeg;base64,...) before writing raw bytes
       try {
+        const pureB64 = bodyPhoto.includes(",") ? bodyPhoto.split(",")[1] : bodyPhoto;
         fs.mkdirSync(FACES_DIR, { recursive: true });
-        fs.writeFileSync(faceFilePath, Buffer.from(bodyPhoto, "base64"));
+        fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
       } catch { /* non-fatal */ }
       patch.hasFaceEnrolled = true;
     }

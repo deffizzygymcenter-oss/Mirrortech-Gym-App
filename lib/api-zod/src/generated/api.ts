@@ -38,7 +38,10 @@ export const ListMembersResponse = zod.object({
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
   "createdAt": zod.string().optional(),
-  "updatedAt": zod.string().nullish()
+  "updatedAt": zod.string().nullish(),
+  "cardNo": zod.string().nullish(),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish()
 })),
   "total": zod.number()
 })
@@ -83,7 +86,10 @@ export const UpsertMemberResponse = zod.object({
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
   "createdAt": zod.string().optional(),
-  "updatedAt": zod.string().nullish()
+  "updatedAt": zod.string().nullish(),
+  "cardNo": zod.string().nullish(),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish()
 })
 })
 
@@ -121,7 +127,10 @@ export const ListExpiredMembersResponse = zod.object({
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
   "createdAt": zod.string().optional(),
-  "updatedAt": zod.string().nullish()
+  "updatedAt": zod.string().nullish(),
+  "cardNo": zod.string().nullish(),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish()
 })),
   "total": zod.number()
 })
@@ -178,7 +187,10 @@ export const GetMemberResponse = zod.object({
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
   "createdAt": zod.string().optional(),
-  "updatedAt": zod.string().nullish()
+  "updatedAt": zod.string().nullish(),
+  "cardNo": zod.string().nullish(),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish()
 })
 })
 
@@ -451,6 +463,116 @@ export const DeleteCardParams = zod.object({
 
 export const DeleteCardResponse = zod.object({
   "success": zod.boolean()
+})
+
+
+/**
+ * @summary Create or update a member user record on a Hikvision device
+ */
+export const PushUserToDeviceParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const PushUserToDeviceBody = zod.object({
+  "employeeNo": zod.string(),
+  "name": zod.string(),
+  "startDate": zod.string().nullish(),
+  "endDate": zod.string().nullish()
+})
+
+export const PushUserToDeviceResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
+ * @summary Upload a face photo to a Hikvision face recognition terminal (JSON base64 or multipart/form-data)
+ */
+export const UploadFaceToDeviceParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const UploadFaceToDeviceBody = zod.object({
+  "employeeNo": zod.string(),
+  "photoBase64": zod.string().describe('Base64-encoded image (data URL or raw base64)'),
+  "fdid": zod.string().nullish()
+})
+
+export const UploadFaceToDeviceResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
+ * @summary Sync a member's stored credentials (user record, RFID card, face photo) to all configured Hikvision devices
+ */
+export const SyncMemberToDevicesParams = zod.object({
+  "memberId": zod.coerce.string()
+})
+
+export const SyncMemberToDevicesBody = zod.object({
+  "cardNo": zod.string().nullish().describe('RFID card number to push (falls back to stored member credential if omitted)'),
+  "photoBase64": zod.string().nullish().describe('Face photo base64 to push (falls back to stored face file on disk if omitted)'),
+  "cardType": zod.string().nullish()
+})
+
+export const SyncMemberToDevicesResponse = zod.object({
+  "results": zod.array(zod.object({
+  "deviceId": zod.string(),
+  "deviceName": zod.string(),
+  "userPush": zod.boolean(),
+  "cardPush": zod.boolean().nullish(),
+  "facePush": zod.boolean().nullish(),
+  "error": zod.string().nullish()
+})),
+  "synced": zod.number(),
+  "total": zod.number()
+})
+
+
+/**
+ * @summary Get per-device sync status (user/card/face presence) for a member
+ */
+export const GetMemberSyncStatusParams = zod.object({
+  "memberId": zod.coerce.string()
+})
+
+export const GetMemberSyncStatusResponse = zod.object({
+  "statuses": zod.array(zod.object({
+  "deviceId": zod.string(),
+  "deviceName": zod.string(),
+  "online": zod.boolean(),
+  "hasCard": zod.boolean(),
+  "hasFace": zod.boolean(),
+  "error": zod.string().nullish()
+})),
+  "employeeNo": zod.string(),
+  "memberName": zod.string()
+})
+
+
+/**
+ * @summary Push a captured fingerprint template to all configured Hikvision devices
+ */
+export const PushFingerprintToDevicesParams = zod.object({
+  "memberId": zod.coerce.string()
+})
+
+export const PushFingerprintToDevicesBody = zod.object({
+  "templateBase64": zod.string().describe('Base64-encoded Hikvision fingerprint template captured via USB reader'),
+  "fingerNo": zod.number().nullish().describe('Finger index 1-10 (defaults to 1)'),
+  "fingerType": zod.string().nullish()
+})
+
+export const PushFingerprintToDevicesResponse = zod.object({
+  "results": zod.array(zod.object({
+  "deviceId": zod.string(),
+  "deviceName": zod.string(),
+  "pushed": zod.boolean(),
+  "error": zod.string().nullish()
+})),
+  "pushed": zod.number(),
+  "total": zod.number()
 })
 
 

@@ -37,6 +37,12 @@ export interface Member {
   createdAt?: string;
   /** @nullable */
   updatedAt?: string | null;
+  /** @nullable */
+  cardNo?: string | null;
+  /** @nullable */
+  hasFaceEnrolled?: boolean | null;
+  /** @nullable */
+  lastSyncedAt?: string | null;
 }
 
 export interface MemberInput {
@@ -199,5 +205,97 @@ export interface CardList {
 
 export interface SuccessResult {
   success: boolean;
+}
+
+export interface HikUserInput {
+  employeeNo: string;
+  name: string;
+  /** @nullable */
+  startDate?: string | null;
+  /** @nullable */
+  endDate?: string | null;
+}
+
+export interface FaceUploadInput {
+  employeeNo: string;
+  /** Base64-encoded image (data URL or raw base64) */
+  photoBase64: string;
+  /** @nullable */
+  fdid?: string | null;
+}
+
+export interface SyncToDevicesInput {
+  /**
+     * RFID card number to push (falls back to stored member credential if omitted)
+     * @nullable
+     */
+  cardNo?: string | null;
+  /**
+     * Face photo base64 to push (falls back to stored face file on disk if omitted)
+     * @nullable
+     */
+  photoBase64?: string | null;
+  /** @nullable */
+  cardType?: string | null;
+}
+
+export interface DeviceSyncResult {
+  deviceId: string;
+  deviceName: string;
+  userPush: boolean;
+  /** @nullable */
+  cardPush?: boolean | null;
+  /** @nullable */
+  facePush?: boolean | null;
+  /** @nullable */
+  error?: string | null;
+}
+
+export interface DeviceSyncResults {
+  results: DeviceSyncResult[];
+  synced: number;
+  total: number;
+}
+
+export interface DeviceSyncStatus {
+  deviceId: string;
+  deviceName: string;
+  online: boolean;
+  hasCard: boolean;
+  hasFace: boolean;
+  /** @nullable */
+  error?: string | null;
+}
+
+export interface MemberSyncStatus {
+  statuses: DeviceSyncStatus[];
+  employeeNo: string;
+  memberName: string;
+}
+
+export interface FingerprintPushInput {
+  /** Base64-encoded Hikvision fingerprint template captured via USB reader */
+  templateBase64: string;
+  /**
+     * Finger index 1-10 (defaults to 1)
+     * @nullable
+     */
+  fingerNo?: number | null;
+  /** @nullable */
+  fingerType?: string | null;
+}
+
+export interface FingerprintPushResult {
+  deviceId: string;
+  deviceName: string;
+  pushed: boolean;
+  /** @nullable */
+  error?: string | null;
+}
+
+export interface FingerprintPushResults {
+  results: FingerprintPushResult[];
+  pushed: number;
+  total: number;
 }
 
