@@ -2,18 +2,59 @@ import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 
+const STAFF_STORAGE_KEY = "ishield_staff";
+
+interface StaffMember {
+  id: string;
+  status: string;
+}
+
+interface MemberStats {
+  active: number;
+  total: number;
+}
+
+function useCountUp(target: number, duration = 1000) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (target === 0) { setValue(0); return; }
+    const steps = 40;
+    const stepMs = duration / steps;
+    let current = 0;
+    const interval = setInterval(() => {
+      current += 1;
+      setValue(Math.round((current / steps) * target));
+      if (current >= steps) clearInterval(interval);
+    }, stepMs);
+    return () => clearInterval(interval);
+  }, [target, duration]);
+  return value;
+}
+
 export default function Login() {
   const [, setLocation] = useLocation();
-  const [membersCount, setMembersCount] = useState(0);
-  const [staffCount, setStaffCount] = useState(0);
+  const [targetMembers, setTargetMembers] = useState(0);
+  const [targetStaff, setTargetStaff] = useState(0);
+
+  const membersCount = useCountUp(targetMembers);
+  const staffCount = useCountUp(targetStaff);
 
   useEffect(() => {
-    // Animate stats
-    const interval = setInterval(() => {
-      setMembersCount((prev) => (prev < 3850 ? prev + 50 : 3850));
-      setStaffCount((prev) => (prev < 22 ? prev + 1 : 22));
-    }, 20);
-    return () => clearInterval(interval);
+    /* Active members from API */
+    fetch("/api/members/stats")
+      .then((r) => r.json())
+      .then((d: MemberStats) => setTargetMembers(d.active ?? 0))
+      .catch(() => {});
+
+    /* Active staff from localStorage (same source as Team tab) */
+    try {
+      const raw = localStorage.getItem(STAFF_STORAGE_KEY);
+      if (raw) {
+        const staff: StaffMember[] = JSON.parse(raw) as StaffMember[];
+        const active = staff.filter((s) => s.status === "active").length;
+        setTargetStaff(active);
+      }
+    } catch { /**/ }
   }, []);
 
   const handleLogin = () => {
@@ -24,7 +65,7 @@ export default function Login() {
   return (
     <div className="min-h-screen w-full relative flex flex-col items-center justify-center bg-background text-foreground overflow-hidden">
       {/* Background Image */}
-      <div 
+      <div
         className="absolute inset-0 z-0 opacity-30 bg-cover bg-center"
         style={{ backgroundImage: 'url("https://lh3.googleusercontent.com/aida-public/AB6AXuBg0a4r9Guf59oIYKmXQsmdnujmXxb1DvTNczvGs36hfA1ue0w3dTuHU_Bb39nvjXOqZftBPQ31_w8Ca4L5ATIeSejbyRLobBbVxfgzG_RoPIu1prRwJu2F8N8CdBRykz7COsMGt9HZOIb3B5BiAx-y_QU4EYFgMaqi993L8X7ikI9xOHXX6GmI-HJhI2VKKqE5_revwTDT1Ly6ttjuCPj5PJNnb7n8UWiIyTBGgv_sO1ctXOudB_zaq7pT_sM34RgQqAsWciD9i19s")' }}
       />
@@ -32,10 +73,10 @@ export default function Login() {
 
       {/* Main Content */}
       <div className="z-10 flex flex-col items-center gap-12 w-full max-w-md px-6">
-        <img 
-          src="https://lh3.googleusercontent.com/aida-public/AB6AXuALpe2Yq1UMebnposH780LpGwnfT3G7yB_VuBm1qE27MWkBOmPa4xOTc3qeCxedmkuVnedl22LLHIFB3K0Rxh_WbfF5siA4W7N63t_HyhsOT2OAjFexp4zWic4JE5Apl77CFvIZYVX_pbfhH_ZyXwGmktCxk8UL_FssFgXP2qN_aN6ColdAIIqB44EfFH5TwlzF5BGrxE6IdiVJqtqPlr4nKCUTOL2FkMa2tsJH4goUuc9PzDjh42fPoldP8MOFLotgJD83W0icMNJ5" 
-          alt="iSHIELD Logo" 
-          className="h-24 drop-shadow-[0_0_15px_rgba(0,255,255,0.5)]"
+        <img
+          src="/ishield-logo.jpeg"
+          alt="iSHIELD Gym and Fitness Center"
+          className="h-40 w-40 object-contain drop-shadow-[0_0_20px_rgba(0,255,255,0.4)] rounded-sm"
         />
 
         <div className="flex gap-12 text-center border border-primary/30 bg-card/50 backdrop-blur-md p-6 rounded-lg w-full">
@@ -50,7 +91,7 @@ export default function Login() {
           </div>
         </div>
 
-        <Button 
+        <Button
           onClick={handleLogin}
           size="lg"
           className="w-full text-lg h-16 font-display font-bold tracking-[0.2em] bg-primary text-black hover:bg-primary/90 hover:shadow-[0_0_30px_rgba(0,255,255,0.6)] transition-all uppercase rounded-none border border-primary"
@@ -65,7 +106,7 @@ export default function Login() {
         <img
           src="/mirrortech-logo.jpeg"
           alt="Mirror Tech I.T Solution"
-          className="h-8 w-auto object-contain opacity-80"
+          className="h-8 w-auto object-contain"
         />
       </div>
     </div>
