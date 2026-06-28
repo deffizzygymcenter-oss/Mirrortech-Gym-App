@@ -7,7 +7,7 @@ import OverviewTab from "@/components/dashboard/overview-tab";
 import MembersTab from "@/components/dashboard/members-tab";
 import AttendanceTab from "@/components/dashboard/attendance-tab";
 import AccessControlTab from "@/components/dashboard/access-control-tab";
-import CardsTab from "@/components/dashboard/cards-tab";
+import FaceTab from "@/components/dashboard/face-tab";
 import OnboardingTab from "@/components/dashboard/onboarding-tab";
 import QrStudioTab from "@/components/dashboard/qr-studio-tab";
 import PackagesTab from "@/components/dashboard/packages-tab";
@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
   TrendingUp, LockOpen, UserCheck, Users, Megaphone, ClipboardList,
-  ShieldCheck, Terminal, CreditCard, ChevronRight, KeyRound, Loader2,
+  ShieldCheck, Terminal, Camera, ChevronRight, KeyRound, Loader2,
   Lock,
 } from "lucide-react";
 
@@ -52,7 +52,7 @@ const NAV_SECTIONS = [
       { value: "access", label: "Access Control", Icon: LockOpen },
       { value: "attendance", label: "Attendance", Icon: UserCheck },
       { value: "members", label: "Member Management", Icon: Users },
-      { value: "cards", label: "Cards", Icon: CreditCard },
+      { value: "cards", label: "Face ID", Icon: Camera },
     ],
   },
   {
@@ -240,7 +240,7 @@ export default function Dashboard() {
           {activeTab === "access" && <AccessControlTab />}
           {activeTab === "attendance" && <AttendanceTab />}
           {activeTab === "members" && <MembersTab />}
-          {activeTab === "cards" && <CardsTab />}
+          {activeTab === "cards" && <FaceTab />}
           {activeTab === "marketing" && <MarketingTab />}
           {activeTab === "change-requests" && <ChangeRequestsTab />}
           {activeTab === "team" && <TeamTab />}

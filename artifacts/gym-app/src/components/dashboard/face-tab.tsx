@@ -1,0 +1,335 @@
+import { useState, useRef } from "react";
+import { useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Camera, Search, Upload, Trash2, CheckCircle2, XCircle,
+  RefreshCw, Users, Scan, AlertTriangle,
+} from "lucide-react";
+import { toast } from "sonner";
+
+interface Member {
+  id: string;
+  employeeNo: string;
+  name: string;
+  phone?: string;
+  packageName?: string;
+  endDate?: string;
+  computedStatus?: string;
+  hasFaceEnrolled?: boolean;
+  lastSyncedAt?: string;
+}
+
+async function uploadFace(memberId: string, file: File): Promise<void> {
+  const reader = new FileReader();
+  const base64: string = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve((reader.result as string).split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const token = localStorage.getItem("ishield_token");
+  const res = await fetch(`/api/hik/members/${encodeURIComponent(memberId)}/sync-to-devices`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ photoBase64: base64 }),
+  });
+  if (!res.ok) {
+    const d = await res.json() as { error?: string };
+    throw new Error(d.error || "Upload failed");
+  }
+}
+
+async function removeFaceFromDevices(employeeNo: string): Promise<void> {
+  const token = localStorage.getItem("ishield_token");
+
+  // Fetch all devices first
+  const devRes = await fetch("/api/hik/devices", {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  const devData = await devRes.json() as { devices?: { id: string }[] };
+  const devices = devData.devices ?? [];
+
+  // Delete face from each device (best effort)
+  await Promise.allSettled(
+    devices.map((d) =>
+      fetch(`/api/hik/devices/${d.id}/faces/${encodeURIComponent(employeeNo)}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }),
+    ),
+  );
+}
+
+export default function FaceTab() {
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
+  const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
+
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "enrolled" | "missing">("all");
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const filtered = members.filter((m) => {
+    const q = search.toLowerCase();
+    const matchSearch =
+      m.name.toLowerCase().includes(q) || m.employeeNo.toLowerCase().includes(q);
+    const matchFilter =
+      filter === "all" ||
+      (filter === "enrolled" && m.hasFaceEnrolled) ||
+      (filter === "missing" && !m.hasFaceEnrolled);
+    return matchSearch && matchFilter;
+  });
+
+  const enrolledCount = members.filter((m) => m.hasFaceEnrolled).length;
+  const missingCount = members.length - enrolledCount;
+  const coverage = members.length > 0 ? Math.round((enrolledCount / members.length) * 100) : 0;
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+
+  const handleUpload = async (member: Member, file: File) => {
+    setUploading(member.id);
+    try {
+      await uploadFace(member.id, file);
+      toast.success(`Face enrolled for ${member.name}`, { duration: 3000 });
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 4000 });
+    } finally {
+      setUploading(null);
+      if (fileRefs.current[member.id]) fileRefs.current[member.id]!.value = "";
+    }
+  };
+
+  const handleRemove = async (member: Member) => {
+    if (!confirm(`Remove face data for ${member.name} from all devices?`)) return;
+    setRemoving(member.id);
+    try {
+      await removeFaceFromDevices(member.employeeNo);
+      toast.success(`Face removed for ${member.name}`, { duration: 3000 });
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 4000 });
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-2xl font-display font-bold text-white flex items-center gap-2">
+            <Scan className="h-6 w-6 text-primary" /> FACE ID MANAGEMENT
+          </h2>
+          <p className="text-muted-foreground font-mono text-sm mt-0.5">
+            Enrol and manage biometric face credentials across all devices
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={refresh}
+          className="font-mono text-xs border-border hover:border-primary/50 gap-1.5"
+        >
+          <RefreshCw className="h-3.5 w-3.5" /> Refresh
+        </Button>
+      </div>
+
+      {/* Coverage stats */}
+      <div className="grid grid-cols-3 gap-3">
+        {[
+          { label: "Total Members", value: members.length, Icon: Users, accent: "text-foreground" },
+          { label: "Face Enrolled", value: enrolledCount, Icon: CheckCircle2, accent: "text-primary" },
+          { label: "Not Enrolled", value: missingCount, Icon: XCircle, accent: "text-destructive" },
+        ].map(({ label, value, Icon, accent }) => (
+          <div key={label} className="border border-border bg-card rounded-sm p-4 space-y-1">
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <Icon className={`h-3.5 w-3.5 ${accent}`} />
+              <span className="font-mono text-[10px] uppercase tracking-wider">{label}</span>
+            </div>
+            <div className={`text-2xl font-display font-bold ${accent}`}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Coverage bar */}
+      {members.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span>Face Coverage</span>
+            <span className={coverage >= 80 ? "text-primary" : coverage >= 50 ? "text-amber-400" : "text-destructive"}>
+              {coverage}%
+            </span>
+          </div>
+          <div className="h-1.5 bg-border rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${coverage >= 80 ? "bg-primary" : coverage >= 50 ? "bg-amber-400" : "bg-destructive"}`}
+              style={{ width: `${coverage}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search by name or ID…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-9 bg-background border-border font-mono text-sm"
+          />
+        </div>
+        <div className="flex gap-1 border border-border rounded-sm p-0.5 bg-background">
+          {(["all", "enrolled", "missing"] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`px-3 py-1.5 rounded-sm font-mono text-[10px] uppercase tracking-wider transition-all ${filter === f ? "bg-primary/10 text-primary border border-primary/30" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {f === "all" ? `All (${members.length})` : f === "enrolled" ? `Enrolled (${enrolledCount})` : `Missing (${missingCount})`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Member face grid */}
+      {isLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-40 rounded-sm" />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="border border-dashed border-border rounded-sm p-12 flex flex-col items-center gap-3 text-center">
+          <Camera className="h-10 w-10 text-muted-foreground/20" />
+          <div className="font-mono text-sm text-muted-foreground">No members match this filter</div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filtered.map((m) => {
+            const enrolled = m.hasFaceEnrolled;
+            const isUploading = uploading === m.id;
+            const isRemoving = removing === m.id;
+            const isBusy = isUploading || isRemoving;
+
+            return (
+              <div
+                key={m.id}
+                className={`border rounded-sm p-4 space-y-3 transition-all ${enrolled ? "border-border bg-card" : "border-border/50 bg-card/60"}`}
+              >
+                {/* Member info */}
+                <div className="flex items-start gap-3">
+                  <div
+                    className={`w-12 h-12 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm relative ${enrolled ? "bg-primary/10 border border-primary/30" : "bg-muted/30 border border-border"}`}
+                  >
+                    <span className={enrolled ? "text-primary" : "text-muted-foreground"}>
+                      {(m.name || "?").slice(0, 2).toUpperCase()}
+                    </span>
+                    {enrolled && (
+                      <div className="absolute -bottom-1 -right-1 w-4 h-4 bg-primary rounded-full border-2 border-card flex items-center justify-center">
+                        <Camera className="h-2 w-2 text-black" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-display font-bold text-foreground text-sm truncate">{m.name}</div>
+                    <div className="font-mono text-[10px] text-muted-foreground">{m.employeeNo}</div>
+                    {m.packageName && (
+                      <div className="font-mono text-[10px] text-muted-foreground/60 truncate mt-0.5">{m.packageName}</div>
+                    )}
+                  </div>
+                  <Badge
+                    className={`flex-shrink-0 text-[9px] font-mono tracking-wider rounded-sm border px-1.5 ${m.computedStatus === "active" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}
+                  >
+                    {(m.computedStatus ?? "").toUpperCase()}
+                  </Badge>
+                </div>
+
+                {/* Face status */}
+                <div className={`flex items-center gap-2 rounded-sm p-2.5 border ${enrolled ? "bg-primary/5 border-primary/20" : "bg-muted/20 border-border"}`}>
+                  {enrolled ? (
+                    <CheckCircle2 className="h-4 w-4 text-primary flex-shrink-0" />
+                  ) : (
+                    <XCircle className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                  )}
+                  <span className={`font-mono text-xs font-bold ${enrolled ? "text-primary" : "text-muted-foreground"}`}>
+                    {enrolled ? "Face Enrolled" : "No Face Data"}
+                  </span>
+                  {m.lastSyncedAt && (
+                    <span className="ml-auto font-mono text-[9px] text-muted-foreground/50">
+                      synced {new Date(m.lastSyncedAt).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}
+                    </span>
+                  )}
+                </div>
+
+                {/* Actions */}
+                <div className="flex gap-2">
+                  {/* Hidden file input */}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    ref={(el) => { fileRefs.current[m.id] = el; }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleUpload(m, file);
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    onClick={() => fileRefs.current[m.id]?.click()}
+                    disabled={isBusy}
+                    className="flex-1 h-8 rounded-sm font-mono text-[10px] bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 hover:border-primary/50 gap-1.5"
+                    variant="ghost"
+                  >
+                    {isUploading ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    {enrolled ? "Re-enrol" : "Enrol Face"}
+                  </Button>
+
+                  {enrolled && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleRemove(m)}
+                      disabled={isBusy}
+                      variant="ghost"
+                      className="h-8 w-8 p-0 rounded-sm border border-destructive/20 text-destructive/70 hover:bg-destructive/10 hover:border-destructive/40 hover:text-destructive flex-shrink-0"
+                      title="Remove face from all devices"
+                    >
+                      {isRemoving ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Info banner */}
+      <div className="border border-border/50 bg-card/30 rounded-sm p-4 flex items-start gap-3">
+        <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+        <div className="font-mono text-xs text-muted-foreground space-y-1">
+          <p>Face photos are uploaded to all registered Hikvision access control devices automatically.</p>
+          <p>Supported formats: JPEG, PNG, WebP. Recommended: clear frontal photo with good lighting.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
