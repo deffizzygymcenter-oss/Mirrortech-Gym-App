@@ -230,7 +230,7 @@ export default function Dashboard() {
         <ExpiryAlertBanner onNavigateToMembers={() => setActiveTab("members")} />
 
         <div className="p-8 relative z-10">
-          {activeTab === "dashboard" && <OverviewTab />}
+          {activeTab === "dashboard" && <OverviewTab onNavigate={setActiveTab} />}
           {activeTab === "onboarding" && <OnboardingTab />}
           {activeTab === "qr-studio" && <QrStudioTab />}
           {activeTab === "packages" && <PackagesTab />}
