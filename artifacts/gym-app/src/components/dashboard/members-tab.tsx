@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import {
   useListMembers,
   useUpsertMember,
@@ -39,10 +39,13 @@ import {
   Fingerprint,
   QrCode,
   Wifi,
+  Pencil,
+  RefreshCw,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
+import { RenewDialog } from "@/components/dashboard/renewal-dialog";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -474,24 +477,76 @@ function ImportDialog({ open, onClose, existingNos, onImported }: ImportDialogPr
 
 // ─── Add Member Dialog ────────────────────────────────────────────────────────
 
-interface AddMemberDialogProps {
+interface MemberFormDialogProps {
   open: boolean;
   onClose: () => void;
   onSaved: () => void;
+  editMember?: Member;
 }
 
-function AddMemberDialog({ open, onClose, onSaved }: AddMemberDialogProps) {
+function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDialogProps) {
+  const isEdit = !!editMember;
   const upsertMember = useUpsertMember();
-  const [form, setForm] = useState({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "" });
+  const [form, setForm] = useState({
+    employeeNo: "", name: "", phone: "", email: "",
+    packageName: "", startDate: "", endDate: "",
+    emergencyName: "", emergencyPhone: "",
+  });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const handleClose = () => { setForm({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "" }); onClose(); };
+  useEffect(() => {
+    if (open && editMember) {
+      setForm({
+        employeeNo: editMember.employeeNo,
+        name: editMember.name,
+        phone: editMember.phone ?? "",
+        email: editMember.email ?? "",
+        packageName: editMember.packageName ?? "",
+        startDate: editMember.startDate ?? "",
+        endDate: editMember.endDate ?? "",
+        emergencyName: (editMember as unknown as Record<string, string>).emergencyName ?? "",
+        emergencyPhone: (editMember as unknown as Record<string, string>).emergencyPhone ?? "",
+      });
+    } else if (open && !editMember) {
+      setForm({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "", emergencyName: "", emergencyPhone: "" });
+    }
+    setSaveError(null);
+  }, [open, editMember]);
 
-  const handleSave = () => {
-    if (!form.employeeNo || !form.name) return;
-    upsertMember.mutate(
-      { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined } },
-      { onSuccess: () => { handleClose(); onSaved(); } }
-    );
+  const handleClose = () => { setSaveError(null); onClose(); };
+
+  const handleSave = async () => {
+    if (!form.name) return;
+    if (isEdit && editMember) {
+      setSaving(true);
+      setSaveError(null);
+      try {
+        const token = localStorage.getItem("ishield_token");
+        const res = await fetch(`/api/members/${editMember.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({
+            name: form.name, phone: form.phone, email: form.email,
+            packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined,
+            emergencyName: form.emergencyName, emergencyPhone: form.emergencyPhone,
+          }),
+        });
+        if (!res.ok) { const d = await res.json(); throw new Error((d as { error?: string }).error || "Save failed"); }
+        handleClose();
+        onSaved();
+      } catch (e) {
+        setSaveError((e as Error).message);
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      if (!form.employeeNo) return;
+      upsertMember.mutate(
+        { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined } },
+        { onSuccess: () => { handleClose(); onSaved(); } }
+      );
+    }
   };
 
   const field = (key: keyof typeof form, label: string, type = "text", placeholder = "") => (
@@ -508,19 +563,40 @@ function AddMemberDialog({ open, onClose, onSaved }: AddMemberDialogProps) {
     </div>
   );
 
+  const isBusy = saving || upsertMember.isPending;
+
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary flex items-center gap-2">
-            <Plus className="h-5 w-5" /> NEW PERSONNEL
+            {isEdit ? <><Pencil className="h-5 w-5" /> EDIT MEMBER</> : <><Plus className="h-5 w-5" /> NEW PERSONNEL</>}
           </DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-3 py-2">
-          <div className="col-span-1">{field("employeeNo", "Employee No. *", "text", "EMP001")}</div>
-          <div className="col-span-1">{field("name", "Full Name *", "text", "Juan dela Cruz")}</div>
-          <div className="col-span-1">{field("phone", "Phone", "text", "09171234567")}</div>
-          <div className="col-span-1">{field("email", "Email", "email", "juan@email.com")}</div>
+          <div className="col-span-1">
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono tracking-widest uppercase text-muted-foreground">Employee No. {!isEdit && "*"}</label>
+              <Input
+                type="text"
+                value={form.employeeNo}
+                placeholder="EMP001"
+                readOnly={isEdit}
+                onChange={(e) => !isEdit && setForm((f) => ({ ...f, employeeNo: e.target.value }))}
+                className={`bg-background border-border font-mono text-sm [color-scheme:dark] ${isEdit ? "opacity-50 cursor-not-allowed" : ""}`}
+                data-testid="input-employeeNo"
+              />
+            </div>
+          </div>
+          <div className="col-span-1">{field("name", "Full Name *", "text", "Full Name")}</div>
+          <div className="col-span-1">{field("phone", "Phone", "text", "+233 XX XXX XXXX")}</div>
+          <div className="col-span-1">{field("email", "Email", "email", "email@example.com")}</div>
+          {isEdit && (
+            <>
+              <div className="col-span-1">{field("emergencyName", "Emergency Contact", "text", "Name")}</div>
+              <div className="col-span-1">{field("emergencyPhone", "Emergency Phone", "text", "+233 XX XXX XXXX")}</div>
+            </>
+          )}
           <div className="col-span-2">
             <label className="text-[10px] font-mono tracking-widest uppercase text-muted-foreground block mb-1.5">Package</label>
             <select
@@ -539,16 +615,21 @@ function AddMemberDialog({ open, onClose, onSaved }: AddMemberDialogProps) {
           <div className="col-span-1">{field("startDate", "Start Date", "date")}</div>
           <div className="col-span-1">{field("endDate", "Expiry Date", "date")}</div>
         </div>
+        {saveError && (
+          <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-2 flex items-center gap-2 text-xs font-mono text-destructive">
+            <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" /> {saveError}
+          </div>
+        )}
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={handleClose} className="rounded-none font-mono text-xs">Cancel</Button>
           <Button
             onClick={handleSave}
-            disabled={upsertMember.isPending || !form.employeeNo || !form.name}
+            disabled={isBusy || !form.name || (!isEdit && !form.employeeNo)}
             className="bg-primary text-black hover:bg-primary/90 rounded-none font-mono text-xs"
             data-testid="button-save-member"
           >
             <Save className="h-3 w-3 mr-1.5" />
-            {upsertMember.isPending ? "Saving…" : "Save Record"}
+            {isBusy ? "Saving…" : isEdit ? "Save Changes" : "Save Record"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -568,6 +649,10 @@ export default function MembersTab() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [credentialMember, setCredentialMember] = useState<Member | null>(null);
   const [credentialOpen, setCredentialOpen] = useState(false);
+  const [editMember, setEditMember] = useState<Member | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [renewMember, setRenewMember] = useState<Member | null>(null);
+  const [renewOpen, setRenewOpen] = useState(false);
 
   const queryClient = useQueryClient();
   const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -807,6 +892,16 @@ export default function MembersTab() {
                 <Key className="h-3 w-3" />
               </button>
 
+              {/* Edit button */}
+              <button
+                onClick={() => { setEditMember(m); setEditOpen(true); }}
+                className="absolute top-3 right-[102px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-primary/40 hover:bg-primary/10 flex items-center justify-center transition-all text-muted-foreground hover:text-primary"
+                title="Edit member"
+                data-testid={`button-edit-${m.id}`}
+              >
+                <Pencil className="h-3 w-3" />
+              </button>
+
               <div className="mt-3 grid grid-cols-2 gap-2 pt-3 border-t border-border">
                 <div>
                   <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Package</div>
@@ -826,6 +921,14 @@ export default function MembersTab() {
                 >
                   {(m.computedStatus ?? "").toUpperCase()}
                 </Badge>
+                <button
+                  onClick={() => { setRenewMember(m); setRenewOpen(true); }}
+                  title="Renew membership"
+                  data-testid={`button-renew-${m.id}`}
+                  className="flex items-center gap-1 px-2 py-1 rounded-sm border border-primary/20 text-primary/70 hover:border-primary/50 hover:text-primary hover:bg-primary/5 transition-colors font-mono text-[9px] font-bold"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" /> RENEW
+                </button>
                 <div className="flex items-center gap-1">
                   {/* Credential type badge */}
                   {m.credentialType === "rfid" && (
@@ -862,13 +965,28 @@ export default function MembersTab() {
       )}
 
       {/* Dialogs */}
-      <AddMemberDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
+      <MemberFormDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
+      <MemberFormDialog
+        open={editOpen}
+        editMember={editMember ?? undefined}
+        onClose={() => { setEditOpen(false); setEditMember(null); }}
+        onSaved={refresh}
+      />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
       <CredentialEnrollmentDialog
         member={credentialMember}
         open={credentialOpen}
         onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
       />
+      {renewMember && (
+        <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) { setRenewOpen(false); setRenewMember(null); } }}>
+          <RenewDialog
+            member={renewMember}
+            onClose={() => { setRenewOpen(false); setRenewMember(null); }}
+            onRenewed={refresh}
+          />
+        </Dialog>
+      )}
 
       {/* History Sheet */}
       <MemberHistorySheet
