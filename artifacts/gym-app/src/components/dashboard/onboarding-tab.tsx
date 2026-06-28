@@ -4,46 +4,60 @@ import {
   UserPlus, ClipboardCheck, ChevronRight, ChevronLeft,
   Wand2, Shield, Package, Printer, Download, RefreshCw,
   CheckCircle, AlertTriangle, User, Phone, Mail, Heart,
-  Calendar, CreditCard, Zap, Users,
+  Calendar, CreditCard, Zap, Users, Wallet, Receipt, Banknote,
+  Smartphone, Hash,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  useUpsertMember, useListMembers,
-  getListMembersQueryKey,
-} from "@workspace/api-client-react";
+import { useUpsertMember, useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 interface FormData {
-  // Step 1 — personal
-  name: string;
-  phone: string;
-  email: string;
-  emergencyName: string;
-  emergencyPhone: string;
-  // Step 2 — identity
+  name: string; phone: string; email: string;
+  emergencyName: string; emergencyPhone: string;
   employeeNo: string;
-  // Step 3 — package
-  packageName: string;
-  startDate: string;
-  endDate: string;
-  credentialType: "qr" | "rfid" | "face";
+  packageName: string; startDate: string; endDate: string;
+  credentialType: "qr" | "rfid" | "face" | "fingerprint";
+  paymentMethod: "cash" | "momo" | "card" | "bank";
+  paymentAmount: string;
+  paymentRef: string;
 }
 
 const EMPTY: FormData = {
   name: "", phone: "", email: "", emergencyName: "", emergencyPhone: "",
-  employeeNo: "", packageName: "", startDate: "", endDate: "", credentialType: "qr",
+  employeeNo: "", packageName: "", startDate: "", endDate: "",
+  credentialType: "qr",
+  paymentMethod: "cash", paymentAmount: "", paymentRef: "",
 };
 
-// ─── Packages ────────────────────────────────────────────────────────────────
-
 const PACKAGES = [
-  { name: "Monthly Basic",   price: 2500,  months: 1,  color: "border-border",          desc: "Full gym access · 1 month" },
-  { name: "Monthly Premium", price: 4500,  months: 1,  color: "border-secondary/50",    desc: "Full access + classes · 1 month" },
-  { name: "Quarterly",       price: 10000, months: 3,  color: "border-primary/50",      desc: "Full access + classes · 3 months" },
-  { name: "Annual",          price: 35000, months: 12, color: "border-amber-400/50",    desc: "All-in · 12 months · best value" },
+  { name: "Monthly Basic",   price: 2500,  months: 1,  color: "border-border",       desc: "Full gym access · 1 month" },
+  { name: "Monthly Premium", price: 4500,  months: 1,  color: "border-secondary/50", desc: "Full access + classes · 1 month" },
+  { name: "Quarterly",       price: 10000, months: 3,  color: "border-primary/50",   desc: "Full access + classes · 3 months" },
+  { name: "Annual",          price: 35000, months: 12, color: "border-amber-400/50", desc: "All-in · 12 months · best value" },
+];
+
+const PAYMENT_METHODS = [
+  { key: "cash",  label: "Cash",         icon: Banknote,    sub: "Physical notes/coins" },
+  { key: "momo",  label: "Mobile Money", icon: Smartphone,  sub: "MTN, Vodafone, AirtelTigo" },
+  { key: "card",  label: "Card",         icon: CreditCard,  sub: "Debit / Credit" },
+  { key: "bank",  label: "Bank Transfer",icon: Wallet,      sub: "Direct deposit" },
+] as const;
+
+const CREDENTIALS = [
+  { key: "qr",          label: "QR Code",     sub: "Printable pass" },
+  { key: "rfid",        label: "RFID Card",   sub: "Physical card" },
+  { key: "face",        label: "Face ID",     sub: "Camera required" },
+  { key: "fingerprint", label: "Fingerprint", sub: "Scanner required" },
+] as const;
+
+const STEPS = [
+  { num: 1, label: "Member Info",  icon: User },
+  { num: 2, label: "Identity",     icon: CreditCard },
+  { num: 3, label: "Package",      icon: Package },
+  { num: 4, label: "Payment",      icon: Wallet },
+  { num: 5, label: "Review",       icon: ClipboardCheck },
+  { num: 6, label: "Pass & Receipt", icon: Zap },
 ];
 
 function addMonths(date: string, months: number): string {
@@ -53,17 +67,15 @@ function addMonths(date: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-// ─── Auto-ID generator ────────────────────────────────────────────────────────
-
 function generateId(existing: string[]): string {
-  const nums = existing
-    .map((s) => parseInt(s.replace(/\D/g, ""), 10))
-    .filter(Boolean);
+  const nums = existing.map((s) => parseInt(s.replace(/\D/g, ""), 10)).filter(Boolean);
   const max = nums.length ? Math.max(...nums) : 0;
   return `MBR${String(max + 1).padStart(4, "0")}`;
 }
 
-// ─── QR payload ──────────────────────────────────────────────────────────────
+function receiptNo(): string {
+  return `RCP-${Date.now().toString(36).toUpperCase()}`;
+}
 
 function qrPayload(f: FormData) {
   return JSON.stringify({ id: f.employeeNo, name: f.name, pkg: f.packageName, exp: f.endDate, iss: "iSHIELD" });
@@ -108,60 +120,113 @@ function printQrCard(f: FormData) {
   win.document.close();
 }
 
-// ─── Step indicators ──────────────────────────────────────────────────────────
+function printReceipt(f: FormData, rno: string) {
+  const pkg = PACKAGES.find((p) => p.name === f.packageName);
+  const pmLabel = PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label ?? f.paymentMethod;
+  const paid = Number(f.paymentAmount) || (pkg?.price ?? 0);
+  const balance = paid - (pkg?.price ?? 0);
+  const now = new Date();
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(`<!DOCTYPE html><html><head><title>Receipt ${rno}</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:monospace;font-size:12px;width:300px;margin:0 auto;padding:10px;background:#fff;color:#000}
+  .center{text-align:center}
+  .logo{font-size:18px;font-weight:900;letter-spacing:.3em;margin-bottom:2px}
+  .tagline{font-size:9px;letter-spacing:.1em;color:#555}
+  hr{border:none;border-top:1px dashed #999;margin:8px 0}
+  .row{display:flex;justify-content:space-between;margin:3px 0}
+  .label{color:#555}
+  .bold{font-weight:bold}
+  .total-box{border:1px solid #000;padding:6px;margin:8px 0;text-align:center}
+  .total-label{font-size:10px;letter-spacing:.1em}
+  .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
+  .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
+  .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
+  @media print{body{width:100%}}
+</style></head><body>
+<div class="center">
+  <div class="logo">iSHIELD</div>
+  <div class="tagline">GYM AND FITNESS CENTER</div>
+  <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP PAYMENT RECEIPT</div>
+</div>
+<hr>
+<div class="row"><span class="label">Receipt No</span><span class="bold">${rno}</span></div>
+<div class="row"><span class="label">Date</span><span>${now.toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</span></div>
+<div class="row"><span class="label">Time</span><span>${now.toLocaleTimeString("en-GH",{hour:"2-digit",minute:"2-digit"})}</span></div>
+<hr>
+<div class="row"><span class="label">Member</span><span class="bold">${f.name}</span></div>
+<div class="row"><span class="label">Member No.</span><span>${f.employeeNo}</span></div>
+<div class="row"><span class="label">Phone</span><span>${f.phone || "—"}</span></div>
+<hr>
+<div class="row"><span class="label">Package</span><span class="bold">${f.packageName || "—"}</span></div>
+<div class="row"><span class="label">Valid From</span><span>${f.startDate ? new Date(f.startDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
+<div class="row"><span class="label">Expires</span><span>${f.endDate ? new Date(f.endDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
+<div class="row"><span class="label">Package Price</span><span>GH₵${(pkg?.price ?? 0).toLocaleString()}</span></div>
+<hr>
+<div class="row"><span class="label">Payment Method</span><span class="bold">${pmLabel}</span></div>
+${f.paymentRef ? `<div class="row"><span class="label">Reference</span><span>${f.paymentRef}</span></div>` : ""}
+<div class="total-box">
+  <div class="total-label">AMOUNT PAID</div>
+  <div class="total-value">GH₵${paid.toLocaleString()}</div>
+</div>
+${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="bold">GH₵${balance.toLocaleString()}</span></div>` : ""}
+${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
+<div class="status">PAYMENT CONFIRMED</div>
+<div class="footer">
+  Thank you for choosing iSHIELD Gym &amp; Fitness Center!<br>
+  Keep this receipt as proof of payment.<br>
+  ─────────────────────<br>
+  Authorised Signature: _________________
+</div>
+<script>setTimeout(function(){window.print()},400);<\/script>
+</body></html>`);
+  win.document.close();
+}
 
-const STEPS = [
-  { num: 1, label: "Member Info",    icon: User },
-  { num: 2, label: "Identity",       icon: CreditCard },
-  { num: 3, label: "Package",        icon: Package },
-  { num: 4, label: "Review",         icon: ClipboardCheck },
-  { num: 5, label: "QR Pass",        icon: Zap },
-];
-
-// ─── Sub-step components ──────────────────────────────────────────────────────
-
-function Step1({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) => void }) {
-  const field = (key: keyof FormData, label: string, type = "text", placeholder = "", icon?: React.ReactNode) => (
+/* ── Field helper ── */
+function Field({ label, value, onChange, type = "text", placeholder = "", icon, disabled }: {
+  label: string; value: string; onChange: (v: string) => void;
+  type?: string; placeholder?: string; icon?: React.ReactNode; disabled?: boolean;
+}) {
+  return (
     <div className="space-y-1.5">
-      <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-        {icon}{label}
-      </label>
-      <Input
-        type={type}
-        value={f[key] as string}
-        onChange={(e) => set(key, e.target.value)}
-        placeholder={placeholder}
-        className="bg-background border-border font-mono text-sm focus-visible:border-primary"
-        data-testid={`input-${key}`}
-      />
+      <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">{icon}{label}</label>
+      <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} disabled={disabled}
+        className="bg-background border-border font-mono text-sm focus-visible:border-primary disabled:opacity-50" />
     </div>
   );
+}
 
+/* ── Step 1 ── */
+function Step1({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) => void }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="md:col-span-2">{field("name", "Full Name *", "text", "Juan dela Cruz", <User className="h-3 w-3" />)}</div>
-        {field("phone", "Phone *", "tel", "09171234567", <Phone className="h-3 w-3" />)}
-        {field("email", "Email", "email", "juan@email.com", <Mail className="h-3 w-3" />)}
+        <div className="md:col-span-2">
+          <Field label="Full Name *" value={f.name} onChange={(v) => set("name", v)} placeholder="Kwame Mensah" icon={<User className="h-3 w-3" />} />
+        </div>
+        <Field label="Phone *" value={f.phone} onChange={(v) => set("phone", v)} type="tel" placeholder="024 123 4567" icon={<Phone className="h-3 w-3" />} />
+        <Field label="Email" value={f.email} onChange={(v) => set("email", v)} type="email" placeholder="kwame@email.com" icon={<Mail className="h-3 w-3" />} />
       </div>
-
       <div className="pt-3 border-t border-border space-y-3">
         <div className="flex items-center gap-1.5 text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
           <Heart className="h-3 w-3 text-destructive" /> Emergency Contact
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {field("emergencyName", "Contact Name", "text", "Maria dela Cruz")}
-          {field("emergencyPhone", "Contact Phone", "tel", "09181234567")}
+          <Field label="Contact Name" value={f.emergencyName} onChange={(v) => set("emergencyName", v)} placeholder="Ama Mensah" />
+          <Field label="Contact Phone" value={f.emergencyPhone} onChange={(v) => set("emergencyPhone", v)} type="tel" placeholder="054 987 6543" />
         </div>
       </div>
     </div>
   );
 }
 
+/* ── Step 2 ── */
 function Step2({ f, set, existingNos }: { f: FormData; set: (k: keyof FormData, v: string) => void; existingNos: string[] }) {
   const isDuplicate = f.employeeNo && existingNos.includes(f.employeeNo);
   const auto = generateId(existingNos);
-
   return (
     <div className="space-y-5">
       <div className="border border-border bg-background/50 rounded-sm p-4 flex items-center gap-4">
@@ -176,91 +241,76 @@ function Step2({ f, set, existingNos }: { f: FormData; set: (k: keyof FormData, 
 
       <div className="space-y-1.5">
         <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-          <CreditCard className="h-3 w-3" /> Employee / Member No. *
+          <CreditCard className="h-3 w-3" /> Member No. *
         </label>
         <div className="flex gap-2">
           <div className="relative flex-1">
-            <Input
-              value={f.employeeNo}
-              onChange={(e) => set("employeeNo", e.target.value)}
-              placeholder={auto}
-              className={`bg-background font-mono text-sm focus-visible:border-primary ${isDuplicate ? "border-destructive" : "border-border"}`}
-              data-testid="input-employeeNo"
-            />
+            <Input value={f.employeeNo} onChange={(e) => set("employeeNo", e.target.value)} placeholder={auto}
+              className={`bg-background font-mono text-sm focus-visible:border-primary ${isDuplicate ? "border-destructive" : "border-border"}`} />
             {f.employeeNo && (
               <div className={`absolute right-3 top-2.5 ${isDuplicate ? "text-destructive" : "text-primary"}`}>
                 {isDuplicate ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />}
               </div>
             )}
           </div>
-          <Button
-            variant="outline"
-            onClick={() => set("employeeNo", auto)}
-            className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs flex-shrink-0"
-            data-testid="button-auto-id"
-          >
+          <Button variant="outline" onClick={() => set("employeeNo", auto)}
+            className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs flex-shrink-0">
             <Wand2 className="h-3.5 w-3.5 mr-1.5" /> Auto
           </Button>
         </div>
-        {isDuplicate && (
-          <p className="text-xs font-mono text-destructive flex items-center gap-1">
-            <AlertTriangle className="h-3 w-3" /> This ID is already in use — choose another
-          </p>
-        )}
-        {f.employeeNo && !isDuplicate && (
-          <p className="text-xs font-mono text-primary flex items-center gap-1">
-            <CheckCircle className="h-3 w-3" /> ID available
-          </p>
-        )}
+        {isDuplicate && <p className="text-xs font-mono text-destructive flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> ID already in use</p>}
+        {f.employeeNo && !isDuplicate && <p className="text-xs font-mono text-primary flex items-center gap-1"><CheckCircle className="h-3 w-3" /> ID available</p>}
       </div>
 
       <div className="space-y-2">
         <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-          <Shield className="h-3 w-3" /> Credential Type
+          <Shield className="h-3 w-3" /> Access Credential
         </label>
-        <div className="grid grid-cols-3 gap-2">
-          {(["qr", "rfid", "face"] as const).map((type) => (
-            <button
-              key={type}
-              onClick={() => set("credentialType", type)}
-              data-testid={`cred-${type}`}
-              className={`p-3 rounded-sm border text-center transition-all ${f.credentialType === type ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}
-            >
-              <div className="font-mono text-xs font-bold uppercase">{type === "qr" ? "QR Code" : type === "rfid" ? "RFID Card" : "Face ID"}</div>
-              <div className="text-[10px] font-mono text-muted-foreground/60 mt-0.5">
-                {type === "qr" ? "Printable pass" : type === "rfid" ? "Physical card" : "Biometric"}
-              </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {CREDENTIALS.map(({ key, label, sub }) => (
+            <button key={key} onClick={() => set("credentialType", key)}
+              className={`p-3 rounded-sm border text-center transition-all ${f.credentialType === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+              <div className="font-mono text-xs font-bold">{label}</div>
+              <div className="text-[10px] font-mono text-muted-foreground/60 mt-0.5">{sub}</div>
+              {(key === "face" || key === "fingerprint") && (
+                <div className="text-[9px] font-mono text-amber-400/80 mt-1">hardware req.</div>
+              )}
             </button>
           ))}
         </div>
+        {(f.credentialType === "face" || f.credentialType === "fingerprint") && (
+          <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+            <div className="text-xs font-mono text-muted-foreground">
+              <span className="text-amber-400 font-bold">{f.credentialType === "face" ? "Face ID" : "Fingerprint"}</span> requires a compatible biometric device
+              connected to the Hikvision access control system. The selection is recorded now; physical enrollment
+              is completed at the Access Control terminal after registration.
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+/* ── Step 3 ── */
 function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
-
   const handlePackage = (pkg: typeof PACKAGES[0]) => {
     set("packageName", pkg.name);
     const start = f.startDate || today;
     set("startDate", start);
     set("endDate", addMonths(start, pkg.months));
+    set("paymentAmount", String(pkg.price));
   };
-
   return (
     <div className="space-y-5">
-      {/* Package grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {PACKAGES.map((pkg) => {
           const selected = f.packageName === pkg.name;
           return (
-            <button
-              key={pkg.name}
-              onClick={() => handlePackage(pkg)}
-              data-testid={`pkg-${pkg.name}`}
-              className={`p-4 rounded-sm border text-left transition-all group ${selected ? `bg-primary/5 border-primary/60 shadow-[0_0_12px_rgba(0,255,255,0.05)]` : `${pkg.color} bg-card hover:bg-primary/3`}`}
-            >
+            <button key={pkg.name} onClick={() => handlePackage(pkg)}
+              className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${pkg.color} bg-card hover:bg-primary/3`}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
@@ -278,41 +328,19 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
           );
         })}
       </div>
-
-      {/* Date range */}
       <div className="grid grid-cols-2 gap-4 pt-2">
         <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Calendar className="h-3 w-3" /> Start Date *
-          </label>
-          <Input
-            type="date"
-            value={f.startDate}
-            min={today}
-            onChange={(e) => {
-              set("startDate", e.target.value);
-              const pkg = PACKAGES.find((p) => p.name === f.packageName);
-              if (pkg) set("endDate", addMonths(e.target.value, pkg.months));
-            }}
-            className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary"
-            data-testid="input-startDate"
-          />
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5"><Calendar className="h-3 w-3" /> Start Date *</label>
+          <Input type="date" value={f.startDate} min={today}
+            onChange={(e) => { set("startDate", e.target.value); const pkg = PACKAGES.find((p) => p.name === f.packageName); if (pkg) set("endDate", addMonths(e.target.value, pkg.months)); }}
+            className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
         </div>
         <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Calendar className="h-3 w-3" /> Expiry Date *
-          </label>
-          <Input
-            type="date"
-            value={f.endDate}
-            min={f.startDate || today}
-            onChange={(e) => set("endDate", e.target.value)}
-            className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary"
-            data-testid="input-endDate"
-          />
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5"><Calendar className="h-3 w-3" /> Expiry Date *</label>
+          <Input type="date" value={f.endDate} min={f.startDate || today} onChange={(e) => set("endDate", e.target.value)}
+            className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
         </div>
       </div>
-
       {f.packageName && f.startDate && f.endDate && (
         <div className="p-3 border border-primary/20 bg-primary/5 rounded-sm flex items-center gap-3">
           <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
@@ -327,56 +355,149 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
   );
 }
 
-function Step4({ f }: { f: FormData }) {
+/* ── Step 4 — Payment ── */
+function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) => void }) {
   const pkg = PACKAGES.find((p) => p.name === f.packageName);
-  const rows = [
-    { label: "Full Name",        value: f.name,          icon: <User className="h-3.5 w-3.5" /> },
-    { label: "Phone",            value: f.phone,         icon: <Phone className="h-3.5 w-3.5" /> },
-    { label: "Email",            value: f.email || "—",  icon: <Mail className="h-3.5 w-3.5" /> },
-    { label: "Emergency",        value: f.emergencyName ? `${f.emergencyName} · ${f.emergencyPhone}` : "—", icon: <Heart className="h-3.5 w-3.5 text-destructive" /> },
-    { label: "Employee No.",     value: f.employeeNo,    icon: <CreditCard className="h-3.5 w-3.5" /> },
-    { label: "Credential",       value: f.credentialType.toUpperCase(), icon: <Shield className="h-3.5 w-3.5" /> },
-    { label: "Package",          value: f.packageName,   icon: <Package className="h-3.5 w-3.5" /> },
-    { label: "Price",            value: pkg ? `GH₵${pkg.price.toLocaleString()}` : "—", icon: <Zap className="h-3.5 w-3.5" /> },
-    { label: "Start",            value: f.startDate ? new Date(f.startDate).toLocaleDateString("en-GH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5" /> },
-    { label: "Expiry",           value: f.endDate   ? new Date(f.endDate).toLocaleDateString(  "en-GH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5 text-destructive" /> },
-  ];
+  const pkgPrice = pkg?.price ?? 0;
+  const paid = Number(f.paymentAmount) || 0;
+  const change = paid - pkgPrice;
 
+  return (
+    <div className="space-y-5">
+      {/* Amount due */}
+      <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 flex items-center justify-between">
+        <div>
+          <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">Amount Due</div>
+          <div className="font-display font-bold text-2xl text-primary">GH₵{pkgPrice.toLocaleString()}</div>
+          <div className="font-mono text-xs text-muted-foreground mt-0.5">{f.packageName || "No package selected"}</div>
+        </div>
+        <Receipt className="h-8 w-8 text-primary/30" />
+      </div>
+
+      {/* Payment method */}
+      <div className="space-y-2">
+        <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Payment Method *</label>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {PAYMENT_METHODS.map(({ key, label, icon: Icon, sub }) => (
+            <button key={key} onClick={() => set("paymentMethod", key)}
+              className={`p-3 rounded-sm border text-center transition-all ${f.paymentMethod === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+              <Icon className={`h-4 w-4 mx-auto mb-1.5 ${f.paymentMethod === key ? "text-primary" : "text-muted-foreground"}`} />
+              <div className="font-mono text-xs font-bold">{label}</div>
+              <div className="text-[9px] font-mono text-muted-foreground/60 mt-0.5">{sub}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+            <Banknote className="h-3 w-3" /> Amount Received (GH₵) *
+          </label>
+          <Input type="number" value={f.paymentAmount} onChange={(e) => set("paymentAmount", e.target.value)}
+            placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+            <Hash className="h-3 w-3" /> Reference / Transaction No.
+          </label>
+          <Input value={f.paymentRef} onChange={(e) => set("paymentRef", e.target.value)}
+            placeholder={f.paymentMethod === "cash" ? "Optional" : "e.g. MoMo ref, POS receipt"}
+            className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+        </div>
+      </div>
+
+      {/* Change / balance indicator */}
+      {paid > 0 && (
+        <div className={`rounded-sm border p-3 flex items-center justify-between ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
+          <span className="font-mono text-xs text-muted-foreground">
+            {change >= 0 ? "Change to give back:" : "Balance still owed:"}
+          </span>
+          <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>
+            GH₵{Math.abs(change).toLocaleString()}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Step 5 — Review ── */
+function Step5({ f }: { f: FormData }) {
+  const pkg = PACKAGES.find((p) => p.name === f.packageName);
+  const pmLabel = PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label ?? f.paymentMethod;
+  const sections = [
+    {
+      title: "Member Details",
+      rows: [
+        { label: "Full Name",      value: f.name },
+        { label: "Phone",          value: f.phone },
+        { label: "Email",          value: f.email || "—" },
+        { label: "Emergency",      value: f.emergencyName ? `${f.emergencyName} · ${f.emergencyPhone}` : "—" },
+      ],
+    },
+    {
+      title: "Identity",
+      rows: [
+        { label: "Member No.",     value: f.employeeNo },
+        { label: "Credential",     value: f.credentialType.toUpperCase() },
+      ],
+    },
+    {
+      title: "Package",
+      rows: [
+        { label: "Package",        value: f.packageName },
+        { label: "Price",          value: pkg ? `GH₵${pkg.price.toLocaleString()}` : "—" },
+        { label: "Start",          value: f.startDate ? new Date(f.startDate).toLocaleDateString("en-GH", { month: "long", day: "numeric", year: "numeric" }) : "—" },
+        { label: "Expiry",         value: f.endDate   ? new Date(f.endDate).toLocaleDateString("en-GH",   { month: "long", day: "numeric", year: "numeric" }) : "—" },
+      ],
+    },
+    {
+      title: "Payment",
+      rows: [
+        { label: "Method",         value: pmLabel },
+        { label: "Amount Paid",    value: `GH₵${Number(f.paymentAmount || pkg?.price || 0).toLocaleString()}` },
+        { label: "Reference",      value: f.paymentRef || "—" },
+      ],
+    },
+  ];
   return (
     <div className="space-y-4">
       <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 flex items-center gap-3">
         <ClipboardCheck className="h-5 w-5 text-primary flex-shrink-0" />
         <div>
           <div className="font-mono text-sm font-bold text-foreground">Review before creating record</div>
-          <div className="text-xs font-mono text-muted-foreground">This will register a new member in the system</div>
+          <div className="text-xs font-mono text-muted-foreground">Confirm all details are correct — this will register the member and lock the payment</div>
         </div>
       </div>
-
-      <div className="border border-border rounded-sm overflow-hidden">
-        {rows.map((r, i) => (
-          <div key={r.label} className={`flex items-center gap-3 px-4 py-3 ${i % 2 === 0 ? "bg-card" : "bg-background/30"} ${i < rows.length - 1 ? "border-b border-border/50" : ""}`}>
-            <div className="text-muted-foreground flex-shrink-0">{r.icon}</div>
-            <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider w-28 flex-shrink-0">{r.label}</span>
-            <span className="text-sm font-mono text-foreground font-medium">{r.value}</span>
+      {sections.map((section) => (
+        <div key={section.title} className="border border-border rounded-sm overflow-hidden">
+          <div className="px-4 py-2 bg-card/50 border-b border-border">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground/60">{section.title}</span>
           </div>
-        ))}
-      </div>
+          {section.rows.map((r, i) => (
+            <div key={r.label} className={`flex items-center gap-3 px-4 py-3 ${i % 2 === 0 ? "bg-card" : "bg-background/30"} ${i < section.rows.length - 1 ? "border-b border-border/50" : ""}`}>
+              <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider w-28 flex-shrink-0">{r.label}</span>
+              <span className="text-sm font-mono text-foreground font-medium">{r.value}</span>
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
 
-function Step5({ f, onReset }: { f: FormData; onReset: () => void }) {
+/* ── Step 6 — Pass & Receipt ── */
+function Step6({ f, receiptNumber, onReset }: { f: FormData; receiptNumber: string; onReset: () => void }) {
   const payload = qrPayload(f);
-
   return (
     <div className="space-y-6">
-      {/* Success banner */}
       <div className="border border-primary/40 bg-primary/5 rounded-sm p-5 flex items-center gap-4">
         <div className="w-12 h-12 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
           <CheckCircle className="h-6 w-6 text-primary" />
         </div>
         <div>
-          <div className="font-display font-bold text-lg text-foreground">{f.name} enrolled successfully</div>
+          <div className="font-display font-bold text-lg text-foreground">{f.name} — Enrolled Successfully</div>
           <div className="text-xs font-mono text-muted-foreground mt-0.5">
             {f.employeeNo} · {f.packageName} · expires {f.endDate ? new Date(f.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" }) : "—"}
           </div>
@@ -384,73 +505,92 @@ function Step5({ f, onReset }: { f: FormData; onReset: () => void }) {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-        {/* QR */}
-        <div className="flex flex-col items-center gap-4">
-          <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider self-start flex items-center gap-1.5">
+        {/* QR Pass */}
+        <div className="border border-border rounded-sm p-5 space-y-4">
+          <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
             <Zap className="h-3.5 w-3.5 text-primary" /> Access QR Pass
           </div>
-          <div className="rounded-sm p-5 border border-primary/20 bg-[#0A0A0F] flex flex-col items-center gap-3">
-            <QRCodeSVG value={payload} size={180} level="M" fgColor="#00FFFF" bgColor="#0A0A0F" />
+          <div className="flex flex-col items-center gap-3 p-4 bg-[#0A0A0F] rounded-sm border border-primary/10">
+            <QRCodeSVG value={payload} size={160} level="M" fgColor="#00FFFF" bgColor="#0A0A0F" />
             <QRCodeCanvas id="onboard-qr-canvas" value={payload} size={512} level="M" fgColor="#00FFFF" bgColor="#0A0A0F" style={{ display: "none" }} />
             <div className="text-center">
               <div className="font-display font-bold text-sm text-white">{f.name}</div>
               <div className="text-[10px] font-mono text-primary/60 mt-0.5">{f.employeeNo}</div>
             </div>
           </div>
-          <div className="flex gap-2 w-full">
-            <Button onClick={() => downloadQrPng(f.employeeNo)} className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" data-testid="button-download-qr">
-              <Download className="h-3.5 w-3.5 mr-1.5" /> PNG
+          <div className="flex gap-2">
+            <Button onClick={() => downloadQrPng(f.employeeNo)} className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
+              <Download className="h-3.5 w-3.5 mr-1.5" /> Save PNG
             </Button>
-            <Button onClick={() => printQrCard(f)} variant="outline" className="flex-1 rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs" data-testid="button-print-qr">
-              <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Card
+            <Button onClick={() => printQrCard(f)} variant="outline" className="flex-1 rounded-none font-mono text-xs">
+              <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Pass
             </Button>
           </div>
         </div>
 
-        {/* Next steps */}
-        <div className="space-y-3">
+        {/* Receipt */}
+        <div className="border border-border rounded-sm p-5 space-y-4">
           <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-            <ChevronRight className="h-3.5 w-3.5 text-primary" /> Next Steps
+            <Receipt className="h-3.5 w-3.5 text-primary" /> Payment Receipt
           </div>
-          {[
-            { done: true,  label: "Member record created",       sub: "Saved to member roster" },
-            { done: true,  label: "QR pass generated",           sub: "Ready to print or download" },
-            { done: f.credentialType === "qr", label: "Credential provisioned", sub: f.credentialType === "qr" ? "QR code issued" : `${f.credentialType.toUpperCase()} — physical setup required` },
-            { done: false, label: "Sync to access hardware",     sub: "Push to Hikvision devices via Access Control tab" },
-          ].map((step, i) => (
-            <div key={i} className={`flex items-start gap-3 p-3 rounded-sm border ${step.done ? "border-primary/20 bg-primary/5" : "border-border bg-card/50"}`}>
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${step.done ? "bg-primary/20 border border-primary/40" : "border border-border"}`}>
-                {step.done
-                  ? <CheckCircle className="h-3 w-3 text-primary" />
-                  : <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground/30" />}
-              </div>
-              <div>
-                <div className={`text-xs font-mono font-bold ${step.done ? "text-foreground" : "text-muted-foreground"}`}>{step.label}</div>
-                <div className="text-[10px] font-mono text-muted-foreground/60">{step.sub}</div>
-              </div>
+          <div className="space-y-2 font-mono text-xs border border-border/50 rounded-sm bg-card/30 p-4">
+            <div className="text-center font-bold text-sm mb-3">iSHIELD GYM</div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Receipt No</span><span className="font-bold">{receiptNumber}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>{new Date().toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" })}</span></div>
+            <div className="border-t border-dashed border-border/60 my-2" />
+            <div className="flex justify-between"><span className="text-muted-foreground">Member</span><span>{f.name}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Package</span><span>{f.packageName}</span></div>
+            <div className="border-t border-dashed border-border/60 my-2" />
+            <div className="flex justify-between"><span className="text-muted-foreground">Method</span><span>{PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}</span></div>
+            {f.paymentRef && <div className="flex justify-between"><span className="text-muted-foreground">Ref</span><span>{f.paymentRef}</span></div>}
+            <div className="border-t border-border/60 my-2" />
+            <div className="flex justify-between text-primary font-bold text-sm">
+              <span>PAID</span>
+              <span>GH₵{Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()}</span>
             </div>
-          ))}
+          </div>
+          <Button onClick={() => printReceipt(f, receiptNumber)} className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
+            <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
+          </Button>
         </div>
       </div>
 
-      {/* Onboard another */}
-      <div className="pt-2 flex items-center gap-3">
-        <Button onClick={onReset} variant="outline" className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary" data-testid="button-onboard-another">
-          <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboard Another Member
-        </Button>
+      {/* Next steps */}
+      <div className="border border-border rounded-sm p-4 space-y-2">
+        <div className="text-xs font-mono text-muted-foreground uppercase tracking-wider mb-3">Next Steps</div>
+        {[
+          { done: true,  label: "Member record created",     sub: "Saved to member roster with emergency contact & payment details" },
+          { done: true,  label: "QR pass generated",         sub: "Ready to print or download" },
+          { done: true,  label: "Payment recorded",          sub: `GH₵${Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()} via ${PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}` },
+          { done: f.credentialType === "qr", label: "Credential provisioned",   sub: f.credentialType === "qr" ? "QR pass issued above" : `${f.credentialType.toUpperCase()} — enroll at Access Control terminal` },
+          { done: false, label: "Sync to access hardware",   sub: "Push to Hikvision devices via Access Control tab" },
+        ].map((step, i) => (
+          <div key={i} className={`flex items-start gap-3 p-3 rounded-sm border ${step.done ? "border-primary/20 bg-primary/5" : "border-border bg-card/50"}`}>
+            <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${step.done ? "bg-primary/20 border border-primary/40" : "border border-border"}`}>
+              {step.done ? <CheckCircle className="h-3 w-3 text-primary" /> : <div className="w-1.5 h-1.5 rounded-full bg-muted-foreground/30" />}
+            </div>
+            <div>
+              <div className={`text-xs font-mono font-bold ${step.done ? "text-foreground" : "text-muted-foreground"}`}>{step.label}</div>
+              <div className="text-[10px] font-mono text-muted-foreground/60">{step.sub}</div>
+            </div>
+          </div>
+        ))}
       </div>
+
+      <Button onClick={onReset} variant="outline" className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+        <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboard Another Member
+      </Button>
     </div>
   );
 }
 
-// ─── Main Tab ─────────────────────────────────────────────────────────────────
-
+/* ── Main ── */
 export default function OnboardingTab() {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState<FormData>(EMPTY);
-  const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receiptNumber, setReceiptNumber] = useState("");
 
   const queryClient = useQueryClient();
   const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -458,8 +598,6 @@ export default function OnboardingTab() {
 
   const members = (data as { members?: { id: string; employeeNo: string; startDate?: string }[] } | undefined)?.members ?? [];
   const existingNos = useMemo(() => members.map((m) => m.employeeNo), [members]);
-
-  // Stats
   const today = new Date().toISOString().slice(0, 10);
   const completedToday = members.filter((m) => m.startDate?.startsWith(today)).length;
 
@@ -469,14 +607,17 @@ export default function OnboardingTab() {
     if (step === 1) return !!(form.name.trim() && form.phone.trim());
     if (step === 2) return !!(form.employeeNo.trim() && !existingNos.includes(form.employeeNo));
     if (step === 3) return !!(form.packageName && form.startDate && form.endDate);
+    if (step === 4) return !!(form.paymentMethod && Number(form.paymentAmount) > 0);
     return true;
   }, [step, form, existingNos]);
 
   const handleNext = () => {
-    if (step < 4) { setStep((s) => s + 1); return; }
-    // Step 4 → submit
+    if (step < 5) { setStep((s) => s + 1); return; }
+    // Step 5 → submit
     setSubmitting(true);
     setError(null);
+    const rno = receiptNo();
+    setReceiptNumber(rno);
     upsert.mutate(
       {
         data: {
@@ -484,38 +625,37 @@ export default function OnboardingTab() {
           name: form.name,
           phone: form.phone,
           email: form.email,
+          emergencyName: form.emergencyName,
+          emergencyPhone: form.emergencyPhone,
           packageName: form.packageName,
           startDate: form.startDate || undefined,
           endDate: form.endDate || undefined,
+          credentialType: form.credentialType,
+          paymentMethod: form.paymentMethod,
+          paymentAmount: Number(form.paymentAmount) || undefined,
+          paymentRef: form.paymentRef,
+          paymentDate: today,
         },
       },
       {
         onSuccess: () => {
           queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
-          setStep(5);
-          setDone(true);
+          setStep(6);
           setSubmitting(false);
         },
         onError: () => {
           setError("Failed to create member. Please try again.");
           setSubmitting(false);
         },
-      }
+      },
     );
   };
 
-  const handleReset = () => {
-    setForm(EMPTY);
-    setStep(1);
-    setDone(false);
-    setError(null);
-  };
-
-  const nextLabel = step === 4 ? (submitting ? "Creating…" : "Create Member") : "Continue";
+  const handleReset = () => { setForm(EMPTY); setStep(1); setError(null); setReceiptNumber(""); };
+  const nextLabel = step === 5 ? (submitting ? "Registering…" : "Confirm & Register") : "Continue";
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Member Onboarding</h2>
@@ -523,12 +663,11 @@ export default function OnboardingTab() {
         </div>
       </div>
 
-      {/* Stats row */}
       <div className="grid grid-cols-3 gap-4">
         {[
-          { label: "Total Members",     value: members.length,    color: "text-foreground", icon: <Users className="h-4 w-4 text-muted-foreground" /> },
-          { label: "Enrolled Today",    value: completedToday,    color: "text-primary",    icon: <CheckCircle className="h-4 w-4 text-primary" /> },
-          { label: "Active Members",    value: members.filter((m: { computedStatus?: string } & typeof members[0]) => (m as unknown as { computedStatus?: string }).computedStatus === "active").length, color: "text-secondary", icon: <Shield className="h-4 w-4 text-secondary" /> },
+          { label: "Total Members",  value: members.length,   color: "text-foreground",  icon: <Users className="h-4 w-4 text-muted-foreground" /> },
+          { label: "Enrolled Today", value: completedToday,   color: "text-primary",     icon: <CheckCircle className="h-4 w-4 text-primary" /> },
+          { label: "Active Members", value: members.filter((m: unknown) => (m as { computedStatus?: string }).computedStatus === "active").length, color: "text-secondary", icon: <Shield className="h-4 w-4 text-secondary" /> },
         ].map((s) => (
           <div key={s.label} className="border border-border bg-card rounded-sm p-4 flex items-center gap-3">
             {s.icon}
@@ -540,7 +679,6 @@ export default function OnboardingTab() {
         ))}
       </div>
 
-      {/* Wizard card */}
       <div className="border border-border bg-card rounded-sm overflow-hidden">
         {/* Step indicator */}
         <div className="border-b border-border px-6 py-4 bg-background/30">
@@ -555,59 +693,38 @@ export default function OnboardingTab() {
                     <div className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 border transition-all ${isActive ? "bg-primary border-primary text-black" : isPast ? "bg-primary/20 border-primary/40 text-primary" : "border-border text-muted-foreground"}`}>
                       {isPast ? <CheckCircle className="h-3.5 w-3.5" /> : <Icon className="h-3.5 w-3.5" />}
                     </div>
-                    <span className={`text-[10px] font-mono tracking-wider hidden sm:block ${isActive ? "text-primary font-bold" : "text-muted-foreground"}`}>
-                      {s.label}
-                    </span>
+                    <span className={`text-[10px] font-mono tracking-wider hidden lg:block ${isActive ? "text-primary font-bold" : "text-muted-foreground"}`}>{s.label}</span>
                   </div>
-                  {i < STEPS.length - 1 && (
-                    <div className={`flex-1 h-px mx-2 transition-all ${isPast ? "bg-primary/40" : "bg-border"}`} />
-                  )}
+                  {i < STEPS.length - 1 && <div className={`flex-1 h-px mx-2 transition-all ${isPast ? "bg-primary/40" : "bg-border"}`} />}
                 </div>
               );
             })}
           </div>
         </div>
 
-        {/* Step content */}
         <div className="p-6 md:p-8">
           {step === 1 && <Step1 f={form} set={set} />}
           {step === 2 && <Step2 f={form} set={set} existingNos={existingNos} />}
           {step === 3 && <Step3 f={form} set={set} />}
-          {step === 4 && <Step4 f={form} />}
-          {step === 5 && <Step5 f={form} onReset={handleReset} />}
+          {step === 4 && <Step4 f={form} set={set} />}
+          {step === 5 && <Step5 f={form} />}
+          {step === 6 && <Step6 f={form} receiptNumber={receiptNumber} onReset={handleReset} />}
         </div>
 
-        {/* Footer nav */}
-        {step < 5 && (
+        {step < 6 && (
           <div className="border-t border-border px-6 py-4 flex items-center justify-between bg-background/20">
-            <Button
-              variant="outline"
-              onClick={() => step > 1 ? setStep((s) => s - 1) : undefined}
-              disabled={step === 1}
-              className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-foreground disabled:opacity-30"
-              data-testid="button-back"
-            >
+            <Button variant="outline" onClick={() => step > 1 ? setStep((s) => s - 1) : undefined} disabled={step === 1}
+              className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-foreground disabled:opacity-30">
               <ChevronLeft className="h-3.5 w-3.5 mr-1.5" /> Back
             </Button>
-
             <div className="flex items-center gap-2">
-              {error && (
-                <span className="text-xs font-mono text-destructive flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" /> {error}
-                </span>
-              )}
-              <div className="text-[10px] font-mono text-muted-foreground">
-                Step {step} of {STEPS.length}
-              </div>
-              <Button
-                onClick={handleNext}
-                disabled={!canNext || submitting}
-                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
-                data-testid="button-next"
-              >
+              {error && <span className="text-xs font-mono text-destructive flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> {error}</span>}
+              <div className="text-[10px] font-mono text-muted-foreground">Step {step} of {STEPS.length}</div>
+              <Button onClick={handleNext} disabled={!canNext || submitting}
+                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40">
                 {nextLabel}
-                {step < 4 && <ChevronRight className="h-3.5 w-3.5 ml-1.5" />}
-                {step === 4 && !submitting && <CheckCircle className="h-3.5 w-3.5 ml-1.5" />}
+                {step < 5 && <ChevronRight className="h-3.5 w-3.5 ml-1.5" />}
+                {step === 5 && !submitting && <CheckCircle className="h-3.5 w-3.5 ml-1.5" />}
                 {submitting && <RefreshCw className="h-3.5 w-3.5 ml-1.5 animate-spin" />}
               </Button>
             </div>

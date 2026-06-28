@@ -14,9 +14,16 @@ interface Member {
   name: string;
   phone: string;
   email: string;
+  emergencyName: string;
+  emergencyPhone: string;
   packageName: string;
   startDate: string;
   endDate: string;
+  credentialType: string;
+  paymentMethod: string;
+  paymentAmount: number;
+  paymentRef: string;
+  paymentDate: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -147,26 +154,26 @@ router.post("/members/import", (req: Request, res: Response) => {
 
 router.post("/members", (req: Request, res: Response) => {
   const members = readMembers();
-  const { employeeNo, name, phone, email, packageName, startDate, endDate } =
-    req.body;
+  const {
+    employeeNo, name, phone, email,
+    emergencyName, emergencyPhone,
+    packageName, startDate, endDate,
+    credentialType, paymentMethod, paymentAmount, paymentRef, paymentDate,
+  } = req.body;
   if (!employeeNo)
     return void res.status(400).json({ error: "employeeNo is required" });
   const idx = members.findIndex((m) => m.employeeNo === employeeNo);
   if (idx !== -1) {
     const allowed: Partial<Member> = {
-      name,
-      phone,
-      email,
-      packageName,
-      startDate,
-      endDate,
+      name, phone, email,
+      emergencyName, emergencyPhone,
+      packageName, startDate, endDate,
+      credentialType, paymentMethod, paymentAmount, paymentRef, paymentDate,
     };
-    (Object.entries(allowed) as [keyof Member, string | undefined][]).forEach(
-      ([k, v]) => {
-        if (v !== undefined)
-          (members[idx] as unknown as Record<string, unknown>)[k] = v;
-      },
-    );
+    (Object.entries(allowed) as [keyof Member, unknown][]).forEach(([k, v]) => {
+      if (v !== undefined)
+        (members[idx] as unknown as Record<string, unknown>)[k] = v;
+    });
     members[idx].updatedAt = new Date().toISOString();
     writeMembers(members);
     return void res.json({
@@ -181,9 +188,16 @@ router.post("/members", (req: Request, res: Response) => {
     name: name || "",
     phone: phone || "",
     email: email || "",
+    emergencyName: emergencyName || "",
+    emergencyPhone: emergencyPhone || "",
     packageName: packageName || "",
     startDate: startDate || "",
     endDate: endDate || "",
+    credentialType: credentialType || "qr",
+    paymentMethod: paymentMethod || "",
+    paymentAmount: paymentAmount || 0,
+    paymentRef: paymentRef || "",
+    paymentDate: paymentDate || new Date().toISOString().slice(0, 10),
     createdAt: new Date().toISOString(),
   };
   members.push(member);
@@ -202,12 +216,10 @@ router.put("/members/:id", (req: Request, res: Response) => {
   );
   if (idx === -1) return void res.status(404).json({ error: "Not found" });
   const allowed: (keyof Member)[] = [
-    "name",
-    "phone",
-    "email",
-    "packageName",
-    "startDate",
-    "endDate",
+    "name", "phone", "email",
+    "emergencyName", "emergencyPhone",
+    "packageName", "startDate", "endDate",
+    "credentialType", "paymentMethod", "paymentAmount", "paymentRef", "paymentDate",
     "employeeNo",
   ];
   allowed.forEach((k) => {

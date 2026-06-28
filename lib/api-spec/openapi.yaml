@@ -477,11 +477,25 @@ components:
           type: string
         email:
           type: string
+        emergencyName:
+          type: string
+        emergencyPhone:
+          type: string
         packageName:
           type: string
         startDate:
           type: string
         endDate:
+          type: string
+        credentialType:
+          type: string
+        paymentMethod:
+          type: string
+        paymentAmount:
+          type: number
+        paymentRef:
+          type: string
+        paymentDate:
           type: string
         computedStatus:
           type: string
@@ -503,11 +517,25 @@ components:
           type: string
         email:
           type: string
+        emergencyName:
+          type: string
+        emergencyPhone:
+          type: string
         packageName:
           type: string
         startDate:
           type: string
         endDate:
+          type: string
+        credentialType:
+          type: string
+        paymentMethod:
+          type: string
+        paymentAmount:
+          type: number
+        paymentRef:
+          type: string
+        paymentDate:
           type: string
       required: [employeeNo]
 
