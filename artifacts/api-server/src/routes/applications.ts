@@ -1,8 +1,9 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
+import { decodeToken } from "../lib/auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -86,6 +87,21 @@ function addMonths(dateStr: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+/* ── Auth middleware (any authenticated staff) ───────────────────────────────── */
+function requireStaff(req: Request, res: Response, next: NextFunction): void {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Unauthorized" });
+    return;
+  }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload) {
+    res.status(401).json({ error: "Invalid or expired token" });
+    return;
+  }
+  next();
+}
+
 const router: IRouter = Router();
 
 /* ── POST /applications  (public — no auth required) ────────────────────────── */
@@ -114,8 +130,14 @@ router.post("/applications", (req: Request, res: Response) => {
   res.json({ success: true, application: app });
 });
 
+/* ── GET /applications/next-member-no  (staff only) ─────────────────────────── */
+router.get("/applications/next-member-no", requireStaff, (_req: Request, res: Response) => {
+  const members = readMembers();
+  res.json({ employeeNo: generateMemberNo(members) });
+});
+
 /* ── GET /applications  (staff only via dashboard) ──────────────────────────── */
-router.get("/applications", (req: Request, res: Response) => {
+router.get("/applications", requireStaff, (req: Request, res: Response) => {
   const apps = readApps();
   const status = req.query.status as string | undefined;
   const filtered = status ? apps.filter((a) => a.status === status) : apps;
@@ -123,7 +145,7 @@ router.get("/applications", (req: Request, res: Response) => {
 });
 
 /* ── POST /applications/:id/approve ─────────────────────────────────────────── */
-router.post("/applications/:id/approve", (req: Request, res: Response) => {
+router.post("/applications/:id/approve", requireStaff, (req: Request, res: Response) => {
   const apps = readApps();
   const idx = apps.findIndex((a) => a.id === req.params.id);
   if (idx === -1) return void res.status(404).json({ error: "Application not found" });
@@ -186,7 +208,7 @@ router.post("/applications/:id/approve", (req: Request, res: Response) => {
 });
 
 /* ── DELETE /applications/:id  (decline/dismiss) ────────────────────────────── */
-router.delete("/applications/:id", (req: Request, res: Response) => {
+router.delete("/applications/:id", requireStaff, (req: Request, res: Response) => {
   const apps = readApps();
   const idx = apps.findIndex((a) => a.id === req.params.id);
   if (idx === -1) return void res.status(404).json({ error: "Not found" });

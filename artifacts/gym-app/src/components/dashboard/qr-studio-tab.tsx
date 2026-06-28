@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import {
   QrCode, Download, Copy, RefreshCw, Users, CheckCircle, XCircle,
@@ -55,10 +55,18 @@ function addMonths(dateStr: string, months: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function generateNextNo(existing: Application[]): string {
-  const nums = existing.map((a) => parseInt((a.employeeNo ?? "").replace(/\D/g, ""), 10)).filter(Boolean);
-  const max = nums.length ? Math.max(...nums) : 0;
-  return `MBR${String(max + 1).padStart(4, "0")}`;
+async function fetchNextMemberNo(): Promise<string> {
+  try {
+    const token = localStorage.getItem("ishield_token");
+    const res = await fetch("/api/applications/next-member-no", {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) return "MBR0001";
+    const data = await res.json();
+    return data.employeeNo ?? "MBR0001";
+  } catch {
+    return "MBR0001";
+  }
 }
 
 function timeAgo(iso: string): string {
@@ -149,17 +157,20 @@ ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance 
 
 interface ApproveDialogProps {
   app: Application;
-  allApps: Application[];
   onClose: () => void;
   onApproved: () => void;
 }
 
-function ApproveDialog({ app, allApps, onClose, onApproved }: ApproveDialogProps) {
+function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const today = new Date().toISOString().slice(0, 10);
   const pkg = PACKAGES.find((p) => p.name === app.packagePreference);
 
-  const [employeeNo, setEmployeeNo] = useState(() => generateNextNo(allApps));
+  const [employeeNo, setEmployeeNo] = useState("…");
   const [credentialType, setCredentialType] = useState("qr");
+
+  useEffect(() => {
+    fetchNextMemberNo().then(setEmployeeNo);
+  }, []);
   const [startDate, setStartDate] = useState(app.preferredStartDate || today);
   const [endDate, setEndDate] = useState(() => {
     const start = app.preferredStartDate || today;
@@ -283,7 +294,7 @@ function ApproveDialog({ app, allApps, onClose, onApproved }: ApproveDialogProps
           <div className="flex gap-2">
             <Input value={employeeNo} onChange={(e) => setEmployeeNo(e.target.value)}
               placeholder="MBR0001" className="flex-1 bg-background border-border font-mono text-sm focus-visible:border-primary" />
-            <Button variant="outline" onClick={() => setEmployeeNo(generateNextNo(allApps))}
+            <Button variant="outline" onClick={() => fetchNextMemberNo().then(setEmployeeNo)}
               className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs flex-shrink-0">
               <Wand2 className="h-3.5 w-3.5 mr-1.5" /> Auto
             </Button>
@@ -387,7 +398,7 @@ function ApproveDialog({ app, allApps, onClose, onApproved }: ApproveDialogProps
 
 // ─── Application Card ─────────────────────────────────────────────────────────
 
-function AppCard({ app, allApps, onRefresh }: { app: Application; allApps: Application[]; onRefresh: () => void }) {
+function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const [approveOpen, setApproveOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -472,7 +483,6 @@ function AppCard({ app, allApps, onRefresh }: { app: Application; allApps: Appli
         {approveOpen && (
           <ApproveDialog
             app={app}
-            allApps={allApps}
             onClose={() => setApproveOpen(false)}
             onApproved={onRefresh}
           />
@@ -509,7 +519,7 @@ export default function QrStudioTab() {
   }, []);
 
   // Fetch on mount
-  useState(() => { fetchApps(); });
+  useEffect(() => { fetchApps(); }, [fetchApps]);
 
   const handleDownloadQr = () => {
     const canvas = document.getElementById("reg-qr-canvas") as HTMLCanvasElement | null;
@@ -669,7 +679,7 @@ export default function QrStudioTab() {
             ) : (
               <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
                 {(showAll ? applications : pending).map((app) => (
-                  <AppCard key={app.id} app={app} allApps={applications} onRefresh={fetchApps} />
+                  <AppCard key={app.id} app={app} onRefresh={fetchApps} />
                 ))}
               </div>
             )}
