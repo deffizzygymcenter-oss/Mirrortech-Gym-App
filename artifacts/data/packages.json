@@ -1,0 +1,57 @@
+[
+  {
+    "id": "pkg_monthly_basic",
+    "name": "Monthly Basic",
+    "price": 2500,
+    "duration": 30,
+    "months": 1,
+    "features": [
+      "Gym access",
+      "Locker"
+    ],
+    "active": true,
+    "createdAt": "2026-06-28T21:19:24.965Z"
+  },
+  {
+    "id": "pkg_monthly_premium",
+    "name": "Monthly Premium",
+    "price": 4500,
+    "duration": 30,
+    "months": 1,
+    "features": [
+      "Gym access",
+      "Locker",
+      "Classes",
+      "Sauna"
+    ],
+    "active": true,
+    "createdAt": "2026-06-28T21:19:24.965Z"
+  },
+  {
+    "id": "pkg_quarterly",
+    "name": "Quarterly",
+    "price": 10000,
+    "duration": 90,
+    "months": 3,
+    "features": [
+      "All Premium",
+      "Personal trainer (4 sessions)"
+    ],
+    "active": true,
+    "createdAt": "2026-06-28T21:19:24.965Z"
+  },
+  {
+    "id": "pkg_annual",
+    "name": "Annual",
+    "price": 35000,
+    "duration": 365,
+    "months": 12,
+    "features": [
+      "All Quarterly",
+      "Unlimited PT",
+      "Nutrition plan"
+    ],
+    "active": true,
+    "createdAt": "2026-06-28T21:19:24.965Z"
+  }
+]

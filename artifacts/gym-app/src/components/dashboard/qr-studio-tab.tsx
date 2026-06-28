@@ -179,6 +179,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentAmount, setPaymentAmount] = useState(String(pkg?.price ?? ""));
   const [paymentRef, setPaymentRef] = useState("");
+  const [cashReceived, setCashReceived] = useState("");
   const [approving, setApproving] = useState(false);
   const [approved, setApproved] = useState(false);
   const [newMember, setNewMember] = useState<{ id: string; employeeNo: string; name: string; credentialType?: string } | null>(null);
@@ -216,8 +217,9 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   };
 
   const pkgPrice = pkg?.price ?? 0;
-  const paid = Number(paymentAmount) || 0;
-  const change = paid - pkgPrice;
+  const feeCharged = Number(paymentAmount) || 0;
+  const cashIn = Number(cashReceived) || 0;
+  const change = cashIn - feeCharged;
 
   const needsBiometric = credentialType === "fingerprint" || credentialType === "face";
 
@@ -245,7 +247,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
                 { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
                 { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
                 { label: "Credential", value: credentialType.toUpperCase() },
-                { label: "Payment", value: `GH₵${paid.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
+                { label: "Payment", value: `GH₵${feeCharged.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
               ].map(({ label, value }) => (
                 <div key={label} className="flex justify-between px-3 py-2">
                   <span className="text-muted-foreground">{label}</span>
@@ -270,7 +272,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </div>
           <DialogFooter className="gap-2 flex-col sm:flex-row">
             <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
-              onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: paid, paymentRef }, receiptNoRef.current)}>
+              onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: feeCharged, paymentRef }, receiptNoRef.current)}>
               <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
             </Button>
             <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onApproved(); onClose(); }}>
@@ -384,7 +386,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-              <Banknote className="h-3 w-3" /> Amount (GH₵) *
+              <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
             </label>
             <Input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)}
               placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
@@ -398,11 +400,22 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </div>
         </div>
 
-        {/* Change indicator */}
-        {paid > 0 && (
-          <div className={`rounded-sm border p-3 flex items-center justify-between text-sm ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
-            <span className="font-mono text-xs text-muted-foreground">{change >= 0 ? "Change to return:" : "Balance owed:"}</span>
-            <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>GH₵{Math.abs(change).toLocaleString()}</span>
+        {/* Cash received + change — only shown for cash payments */}
+        {paymentMethod === "cash" && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+                <Banknote className="h-3 w-3" /> Cash Received from Client (GH₵)
+              </label>
+              <Input type="number" value={cashReceived} onChange={(e) => setCashReceived(e.target.value)}
+                placeholder="Enter amount handed by client" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+            </div>
+            {cashReceived !== "" && (
+              <div className={`rounded-sm border p-3 flex items-center justify-between ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
+                <span className="font-mono text-xs text-muted-foreground">{change >= 0 ? "Change to return to client:" : "Balance still owed:"}</span>
+                <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>GH₵{Math.abs(change).toLocaleString("en-GH")}</span>
+              </div>
+            )}
           </div>
         )}
 

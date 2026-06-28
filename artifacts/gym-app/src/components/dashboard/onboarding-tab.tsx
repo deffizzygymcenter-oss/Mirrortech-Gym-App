@@ -358,10 +358,12 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
 
 /* ── Step 4 — Payment ── */
 function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) => void }) {
+  const [cashReceived, setCashReceived] = useState("");
   const pkg = PACKAGES.find((p) => p.name === f.packageName);
   const pkgPrice = pkg?.price ?? 0;
-  const paid = Number(f.paymentAmount) || 0;
-  const change = paid - pkgPrice;
+  const feeCharged = Number(f.paymentAmount) || pkgPrice;
+  const cashIn = Number(cashReceived) || 0;
+  const change = cashIn - feeCharged;
 
   return (
     <div className="space-y-5">
@@ -393,7 +395,7 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Banknote className="h-3 w-3" /> Amount Received (GH₵) *
+            <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
           </label>
           <Input type="number" value={f.paymentAmount} onChange={(e) => set("paymentAmount", e.target.value)}
             placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
@@ -408,15 +410,27 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
         </div>
       </div>
 
-      {/* Change / balance indicator */}
-      {paid > 0 && (
-        <div className={`rounded-sm border p-3 flex items-center justify-between ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
-          <span className="font-mono text-xs text-muted-foreground">
-            {change >= 0 ? "Change to give back:" : "Balance still owed:"}
-          </span>
-          <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>
-            GH₵{Math.abs(change).toLocaleString()}
-          </span>
+      {/* Cash received + change — only shown for cash */}
+      {f.paymentMethod === "cash" && (
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Banknote className="h-3 w-3" /> Cash Received from Client (GH₵)
+            </label>
+            <Input type="number" value={cashReceived} onChange={(e) => setCashReceived(e.target.value)}
+              placeholder="Enter amount handed by client"
+              className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
+          {cashReceived !== "" && (
+            <div className={`rounded-sm border p-3 flex items-center justify-between ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
+              <span className="font-mono text-xs text-muted-foreground">
+                {change >= 0 ? "Change to give back:" : "Balance still owed:"}
+              </span>
+              <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>
+                GH₵{Math.abs(change).toLocaleString("en-GH")}
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
