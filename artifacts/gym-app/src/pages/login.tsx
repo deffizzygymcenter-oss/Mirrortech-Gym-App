@@ -62,12 +62,11 @@ export default function Login() {
       {/* Footer */}
       <div className="absolute bottom-8 z-10 flex flex-col items-center gap-2 opacity-60 hover:opacity-100 transition-opacity">
         <span className="text-xs tracking-widest uppercase font-mono text-muted-foreground">Powered By</span>
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 rounded-sm bg-primary/80 flex items-center justify-center">
-            <div className="w-2 h-2 rounded-full bg-background" />
-          </div>
-          <span className="text-sm font-display font-bold tracking-[0.2em] uppercase text-primary/90">Mirror Tech</span>
-        </div>
+        <img
+          src="/mirrortech-logo.jpeg"
+          alt="Mirror Tech I.T Solution"
+          className="h-8 w-auto object-contain opacity-80"
+        />
       </div>
     </div>
   );
