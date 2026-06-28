@@ -4,10 +4,18 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 
+import multer from "multer";
+
 const MEMBERS_FILE_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../data/members.json",
 );
+const FACES_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../data/faces",
+);
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 function readAllMembers(): Record<string, unknown>[] {
   try { return JSON.parse(fs.readFileSync(MEMBERS_FILE_PATH, "utf8")); } catch { return []; }
 }
@@ -419,16 +427,37 @@ router.post("/hik/devices/:id/users", async (req: Request, res: Response) => {
   }
 });
 
-/* ── Face photo upload ─────────────────────────────────────────────────────── */
+/* ── Face photo upload — supports JSON body OR multipart/form-data ─────────── */
 
-router.post("/hik/devices/:id/faces", async (req: Request, res: Response) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const multerSingle = upload.single("photo") as any;
+
+router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) => {
+  if (req.is("multipart/form-data")) {
+    multerSingle(req, res, next);
+  } else {
+    next();
+  }
+}, async (req: Request, res: Response) => {
   try {
     const { client } = getClient(paramStr(req.params.id));
-    const { employeeNo, photoBase64, fdid } = req.body;
-    if (!employeeNo || !photoBase64) {
-      return void res.status(400).json({ error: "employeeNo and photoBase64 are required" });
+    const fdid = (req.body?.fdid as string | undefined) || "1";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const multerFile = (req as any).file as { buffer: Buffer } | undefined;
+    let employeeNo: string;
+    let photoBase64: string;
+
+    if (multerFile) {
+      employeeNo = (req.body?.employeeNo as string | undefined) || "";
+      photoBase64 = multerFile.buffer.toString("base64");
+    } else {
+      ({ employeeNo, photoBase64 } = req.body as { employeeNo: string; photoBase64: string });
     }
-    const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid || "1");
+
+    if (!employeeNo || !photoBase64) {
+      return void res.status(400).json({ error: "employeeNo and photo (base64 or file) are required" });
+    }
+    const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid);
     res.json({ success: result.status === 200, result: result.data, raw: result.raw });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -450,12 +479,19 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     return void res.status(404).json({ error: "Member not found" });
   }
 
-  const { photoBase64, cardType } = req.body as {
+  const { photoBase64: bodyPhoto, cardType } = req.body as {
     photoBase64?: string;
     cardType?: string;
   };
   // Use card from request body OR from stored member credential
   const cardNo: string | undefined = (req.body as { cardNo?: string }).cardNo ?? (member.cardNo as string | undefined);
+
+  // Use face photo from request body OR from persisted face file on disk
+  const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
+  let photoBase64 = bodyPhoto;
+  if (!photoBase64 && fs.existsSync(faceFilePath)) {
+    photoBase64 = fs.readFileSync(faceFilePath).toString("base64");
+  }
 
   const results: { deviceId: string; deviceName: string; userPush: boolean; cardPush?: boolean; facePush?: boolean; error?: string }[] = [];
 
@@ -497,12 +533,20 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     results.push(r);
   }
 
-  // Persist credential metadata back to member record
+  // Persist credential metadata back to member record and save face file to disk
   const anySynced = results.some((r) => r.userPush);
   if (anySynced) {
     const patch: Record<string, unknown> = { lastSyncedAt: new Date().toISOString() };
     if (cardNo) patch.cardNo = cardNo;
-    if (photoBase64 && results.some((r) => r.facePush)) patch.hasFaceEnrolled = true;
+    const anyFaceSynced = results.some((r) => r.facePush);
+    if (bodyPhoto && anyFaceSynced) {
+      // Save face photo to disk for future re-sync without re-upload
+      try {
+        fs.mkdirSync(FACES_DIR, { recursive: true });
+        fs.writeFileSync(faceFilePath, Buffer.from(bodyPhoto, "base64"));
+      } catch { /* non-fatal */ }
+      patch.hasFaceEnrolled = true;
+    }
     patchMember(member.employeeNo, patch);
   }
 

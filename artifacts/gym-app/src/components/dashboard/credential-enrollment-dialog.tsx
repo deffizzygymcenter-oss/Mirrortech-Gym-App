@@ -427,6 +427,8 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
     reader.readAsDataURL(file);
   };
 
+  const [syncAllLoading, setSyncAllLoading] = useState(false);
+
   const handleSync = async () => {
     if (!member) return;
     setLoading(true);
@@ -442,6 +444,22 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
       setSyncResults([]);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSyncAll = async () => {
+    if (!member) return;
+    setSyncAllLoading(true);
+    setSyncResults(null);
+    try {
+      // Empty body — server uses stored cardNo + stored face file from disk
+      const r = await apiPost(`/api/hik/members/${member.id}/sync-to-devices`, {});
+      setSyncResults(r.results ?? []);
+      await loadStatus();
+    } catch {
+      setSyncResults([]);
+    } finally {
+      setSyncAllLoading(false);
     }
   };
 
@@ -616,23 +634,37 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
         </div>
 
         {/* ── Action footer ── */}
-        <div className="flex gap-2 border-t border-border pt-4">
-          <Button variant="outline" onClick={handleClose} className="flex-1 rounded-none font-mono text-xs">
-            Close
+        <div className="space-y-2 border-t border-border pt-4">
+          <Button
+            variant="outline"
+            onClick={handleSyncAll}
+            disabled={syncAllLoading || noDevices}
+            className="w-full rounded-none font-mono text-xs border-primary/30 text-primary hover:bg-primary/5 disabled:opacity-40"
+          >
+            {syncAllLoading ? (
+              <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Syncing All Stored…</>
+            ) : (
+              <><ShieldCheck className="h-3.5 w-3.5 mr-1.5" /> Sync All Stored Credentials to Devices</>
+            )}
           </Button>
-          {section !== "fingerprint" && (
-            <Button
-              onClick={handleSync}
-              disabled={!canSync || loading || noDevices}
-              className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
-            >
-              {loading ? (
-                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Syncing…</>
-              ) : (
-                <><Zap className="h-3.5 w-3.5 mr-1.5" /> Push to Devices</>
-              )}
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={handleClose} className="flex-1 rounded-none font-mono text-xs">
+              Close
             </Button>
-          )}
+            {section !== "fingerprint" && (
+              <Button
+                onClick={handleSync}
+                disabled={!canSync || loading || noDevices}
+                className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
+              >
+                {loading ? (
+                  <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Syncing…</>
+                ) : (
+                  <><Zap className="h-3.5 w-3.5 mr-1.5" /> Push to Devices</>
+                )}
+              </Button>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
