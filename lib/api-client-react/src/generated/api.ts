@@ -49,6 +49,7 @@ import type {
   MemberResult,
   MemberStats,
   MemberSyncStatus,
+  RenewMemberInput,
   SuccessResult,
   SyncToDevicesInput
 } from './api.schemas';
@@ -949,6 +950,77 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getDeleteMemberMutationOptions(options));
+    }
+
+export const getRenewMemberUrl = (id: string,) => {
+
+
+
+
+  return `/api/members/${id}/renew`
+}
+
+/**
+ * @summary Renew an existing member's subscription
+ */
+export const renewMember = async (id: string,
+    renewMemberInput: RenewMemberInput, options?: RequestInit): Promise<MemberResult> => {
+
+  return customFetch<MemberResult>(getRenewMemberUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(renewMemberInput)
+  }
+);}
+
+
+
+
+export const getRenewMemberMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renewMember>>, TError,{id: string;data: BodyType<RenewMemberInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof renewMember>>, TError,{id: string;data: BodyType<RenewMemberInput>}, TContext> => {
+
+const mutationKey = ['renewMember'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof renewMember>>, {id: string;data: BodyType<RenewMemberInput>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  renewMember(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RenewMemberMutationResult = NonNullable<Awaited<ReturnType<typeof renewMember>>>
+    export type RenewMemberMutationBody = BodyType<RenewMemberInput>
+    export type RenewMemberMutationError = ErrorType<void>
+
+    /**
+ * @summary Renew an existing member's subscription
+ */
+export const useRenewMember = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof renewMember>>, TError,{id: string;data: BodyType<RenewMemberInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof renewMember>>,
+        TError,
+        {id: string;data: BodyType<RenewMemberInput>},
+        TContext
+      > => {
+      return useMutation(getRenewMemberMutationOptions(options));
     }
 
 export const getListAttendanceUrl = () => {

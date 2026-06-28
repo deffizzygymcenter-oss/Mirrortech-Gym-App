@@ -8,6 +8,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
 const FILE = path.join(DATA_DIR, "members.json");
 
+interface RenewalEntry {
+  date: string;
+  oldEndDate: string;
+  newEndDate: string;
+  packageName: string;
+  paymentAmount: number;
+  paymentMethod: string;
+  paymentRef: string;
+}
+
 interface Member {
   id: string;
   employeeNo: string;
@@ -29,6 +39,7 @@ interface Member {
   cardNo?: string;
   hasFaceEnrolled?: boolean;
   lastSyncedAt?: string;
+  renewalHistory?: RenewalEntry[];
 }
 
 interface MemberWithStatus extends Member {
@@ -160,6 +171,46 @@ router.post("/members/import", (req: Request, res: Response) => {
   });
   writeMembers(existing);
   res.json({ success: true, added, skipped });
+});
+
+router.post("/members/:id/renew", (req: Request, res: Response) => {
+  const members = readMembers();
+  const idx = members.findIndex(
+    (m) => m.id === req.params.id || m.employeeNo === req.params.id,
+  );
+  if (idx === -1) return void res.status(404).json({ error: "Not found" });
+
+  const { packageName, startDate, endDate, paymentAmount, paymentMethod, paymentRef } = req.body;
+  if (!packageName || !startDate || !endDate) {
+    return void res.status(400).json({ error: "packageName, startDate, endDate are required" });
+  }
+
+  const entry: RenewalEntry = {
+    date: new Date().toISOString(),
+    oldEndDate: members[idx].endDate || "",
+    newEndDate: endDate,
+    packageName,
+    paymentAmount: paymentAmount ?? 0,
+    paymentMethod: paymentMethod ?? "",
+    paymentRef: paymentRef ?? "",
+  };
+
+  members[idx].packageName = packageName;
+  members[idx].startDate = startDate;
+  members[idx].endDate = endDate;
+  members[idx].paymentAmount = paymentAmount ?? 0;
+  members[idx].paymentMethod = paymentMethod ?? "";
+  members[idx].paymentRef = paymentRef ?? "";
+  members[idx].paymentDate = new Date().toISOString().slice(0, 10);
+  members[idx].updatedAt = new Date().toISOString();
+  if (!members[idx].renewalHistory) members[idx].renewalHistory = [];
+  members[idx].renewalHistory!.push(entry);
+
+  writeMembers(members);
+  res.json({
+    success: true,
+    member: { ...members[idx], computedStatus: computeStatus(members[idx]) },
+  });
 });
 
 router.post("/members", (req: Request, res: Response) => {

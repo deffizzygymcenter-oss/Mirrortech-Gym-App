@@ -82,6 +82,15 @@ export interface MemberImport {
   members: MemberInput[];
 }
 
+export interface RenewMemberInput {
+  packageName: string;
+  startDate: string;
+  endDate: string;
+  paymentAmount?: number;
+  paymentMethod?: string;
+  paymentRef?: string;
+}
+
 export interface ImportResult {
   imported: number;
   errors: number;

@@ -216,6 +216,33 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResult"
 
+  /members/{id}/renew:
+    post:
+      operationId: renewMember
+      tags: [members]
+      summary: Renew an existing member's subscription
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenewMemberInput"
+      responses:
+        "200":
+          description: Member renewed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberResult"
+        "404":
+          description: Not found
+
   /attendance:
     get:
       operationId: listAttendance
@@ -798,6 +825,23 @@ components:
           items:
             $ref: "#/components/schemas/MemberInput"
       required: [members]
+
+    RenewMemberInput:
+      type: object
+      properties:
+        packageName:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        paymentAmount:
+          type: number
+        paymentMethod:
+          type: string
+        paymentRef:
+          type: string
+      required: [packageName, startDate, endDate]
 
     ImportResult:
       type: object

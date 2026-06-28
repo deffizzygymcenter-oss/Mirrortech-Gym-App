@@ -328,6 +328,49 @@ export const DeleteMemberResponse = zod.object({
 
 
 /**
+ * @summary Renew an existing member's subscription
+ */
+export const RenewMemberParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const RenewMemberBody = zod.object({
+  "packageName": zod.string(),
+  "startDate": zod.string(),
+  "endDate": zod.string(),
+  "paymentAmount": zod.number().optional(),
+  "paymentMethod": zod.string().optional(),
+  "paymentRef": zod.string().optional()
+})
+
+export const RenewMemberResponse = zod.object({
+  "member": zod.object({
+  "id": zod.string(),
+  "employeeNo": zod.string(),
+  "name": zod.string(),
+  "phone": zod.string().optional(),
+  "email": zod.string().optional(),
+  "emergencyName": zod.string().optional(),
+  "emergencyPhone": zod.string().optional(),
+  "packageName": zod.string().optional(),
+  "startDate": zod.string().optional(),
+  "endDate": zod.string().optional(),
+  "credentialType": zod.string().optional(),
+  "paymentMethod": zod.string().optional(),
+  "paymentAmount": zod.number().optional(),
+  "paymentRef": zod.string().optional(),
+  "paymentDate": zod.string().optional(),
+  "computedStatus": zod.enum(['active', 'expired']),
+  "createdAt": zod.string().optional(),
+  "updatedAt": zod.string().nullish(),
+  "cardNo": zod.string().nullish(),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish()
+})
+})
+
+
+/**
  * @summary List attendance records (accepts optional ?limit, ?employeeNo, ?from, ?to)
  */
 export const ListAttendanceResponse = zod.object({

@@ -48,5 +48,6 @@ export * from './memberList';
 export * from './memberResult';
 export * from './memberStats';
 export * from './memberSyncStatus';
+export * from './renewMemberInput';
 export * from './successResult';
 export * from './syncToDevicesInput';
