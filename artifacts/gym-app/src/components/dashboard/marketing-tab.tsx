@@ -498,10 +498,10 @@ export default function MarketingTab() {
                       </div>
                       {result && (
                         <div className="flex items-center gap-1 flex-shrink-0">
-                          {result.emailOk && <CheckCircle className="h-3.5 w-3.5 text-primary" title="Email sent" />}
-                          {result.emailError && <XCircle className="h-3.5 w-3.5 text-destructive" title={result.emailError} />}
-                          {result.waOk && <CheckCircle className="h-3.5 w-3.5 text-green-400" title="WhatsApp sent" />}
-                          {result.waError && <XCircle className="h-3.5 w-3.5 text-amber-400" title={result.waError} />}
+                          {result.emailOk && <CheckCircle className="h-3.5 w-3.5 text-primary" aria-label="Email sent" />}
+                          {result.emailError && <XCircle className="h-3.5 w-3.5 text-destructive" aria-label={result.emailError} />}
+                          {result.waOk && <CheckCircle className="h-3.5 w-3.5 text-green-400" aria-label="WhatsApp sent" />}
+                          {result.waError && <XCircle className="h-3.5 w-3.5 text-amber-400" aria-label={result.waError} />}
                         </div>
                       )}
                       <button
@@ -535,7 +535,7 @@ export default function MarketingTab() {
                   >
                     {ch === "email" ? <Mail className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
                     {ch === "email" ? "Email" : "WhatsApp"}
-                    {!configured && <AlertTriangle className="h-3 w-3 text-amber-400" title="Not configured" />}
+                    {!configured && <AlertTriangle className="h-3 w-3 text-amber-400" aria-label="Not configured" />}
                   </button>
                 );
               })}

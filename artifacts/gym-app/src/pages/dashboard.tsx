@@ -155,7 +155,7 @@ export default function Dashboard() {
                         {label}
                       </span>
                       {readOnly && !isActive && (
-                        <Lock className="h-3 w-3 text-muted-foreground/40 flex-shrink-0" title="View only" />
+                        <Lock className="h-3 w-3 text-muted-foreground/40 flex-shrink-0" aria-label="View only" />
                       )}
                       {value === "members" && expiringCount > 0 && (
                         <span className="flex-shrink-0 min-w-[18px] h-[18px] px-1 rounded-sm bg-amber-400/20 border border-amber-400/40 text-amber-400 text-[10px] font-mono font-bold flex items-center justify-center">

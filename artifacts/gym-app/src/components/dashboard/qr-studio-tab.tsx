@@ -1,16 +1,16 @@
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import {
   QrCode, Download, Copy, RefreshCw, Users, CheckCircle, XCircle,
   Clock, Package, Phone, Mail, Heart, ChevronDown, ChevronUp,
-  X, Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
-  AlertTriangle, Printer, ExternalLink, SlidersHorizontal,
+  Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
+  AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -181,6 +181,8 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [paymentRef, setPaymentRef] = useState("");
   const [approving, setApproving] = useState(false);
   const [approved, setApproved] = useState(false);
+  const [newMember, setNewMember] = useState<{ id: string; employeeNo: string; name: string; credentialType?: string } | null>(null);
+  const [enrollOpen, setEnrollOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const receiptNoRef = useRef(receiptNo());
 
@@ -203,6 +205,8 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
         }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Approval failed"); }
+      const result = await res.json();
+      setNewMember(result.member ?? null);
       setApproved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -215,48 +219,74 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const paid = Number(paymentAmount) || 0;
   const change = paid - pkgPrice;
 
+  const needsBiometric = credentialType === "fingerprint" || credentialType === "face";
+
   if (approved) {
     return (
-      <DialogContent className="max-w-md bg-card border-primary/20">
-        <DialogHeader>
-          <DialogTitle className="font-display text-primary tracking-wide">Member Created!</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
-          <div className="flex flex-col items-center gap-3 text-center py-4">
-            <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
-              <CheckCircle className="h-8 w-8 text-primary" />
-            </div>
-            <div>
-              <div className="font-display font-bold text-foreground text-lg">{app.name}</div>
-              <div className="font-mono text-xs text-primary/70">{employeeNo}</div>
-            </div>
-          </div>
-
-          <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
-            {[
-              { label: "Package", value: app.packagePreference },
-              { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
-              { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
-              { label: "Credential", value: credentialType.toUpperCase() },
-              { label: "Payment", value: `GH₵${paid.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between px-3 py-2">
-                <span className="text-muted-foreground">{label}</span>
-                <span className="text-foreground font-bold">{value}</span>
+      <>
+        <DialogContent className="max-w-md bg-card border-primary/20">
+          <DialogHeader>
+            <DialogTitle className="font-display text-primary tracking-wide">Member Created!</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="flex flex-col items-center gap-3 text-center py-4">
+              <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
+                <CheckCircle className="h-8 w-8 text-primary" />
               </div>
-            ))}
+              <div>
+                <div className="font-display font-bold text-foreground text-lg">{app.name}</div>
+                <div className="font-mono text-xs text-primary/70">{employeeNo}</div>
+              </div>
+            </div>
+
+            <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
+              {[
+                { label: "Package", value: app.packagePreference },
+                { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
+                { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
+                { label: "Credential", value: credentialType.toUpperCase() },
+                { label: "Payment", value: `GH₵${paid.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
+              ].map(({ label, value }) => (
+                <div key={label} className="flex justify-between px-3 py-2">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="text-foreground font-bold">{value}</span>
+                </div>
+              ))}
+            </div>
+
+            {needsBiometric && newMember && (
+              <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-3">
+                <Fingerprint className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-mono font-bold text-amber-400">{credentialType === "fingerprint" ? "Fingerprint" : "Face ID"} enrollment needed</div>
+                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">Enroll biometric credential now or later from the Members tab.</div>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setEnrollOpen(true)}
+                  className="flex-shrink-0 rounded-none border-amber-400/40 text-amber-400 hover:bg-amber-400/10 font-mono text-[10px] px-2 py-1">
+                  Enroll
+                </Button>
+              </div>
+            )}
           </div>
-        </div>
-        <DialogFooter className="gap-2 flex-col sm:flex-row">
-          <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
-            onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: paid, paymentRef }, receiptNoRef.current)}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
-          </Button>
-          <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onApproved(); onClose(); }}>
-            Done
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          <DialogFooter className="gap-2 flex-col sm:flex-row">
+            <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
+              onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: paid, paymentRef }, receiptNoRef.current)}>
+              <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
+            </Button>
+            <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onApproved(); onClose(); }}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+
+        {newMember && (
+          <CredentialEnrollmentDialog
+            member={newMember}
+            open={enrollOpen}
+            onClose={() => setEnrollOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -500,26 +530,32 @@ export default function QrStudioTab() {
   });
   const [qrSize, setQrSize] = useState(220);
   const [showSettings, setShowSettings] = useState(false);
-  const [applications, setApplications] = useState<Application[]>([]);
-  const [loading, setLoading] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const fetchApps = useCallback(async () => {
-    setLoading(true);
-    try {
+  const { data: appsData, isLoading, dataUpdatedAt, refetch } = useQuery<{ applications: Application[]; total: number }>({
+    queryKey: ["applications", showAll ? "all" : "pending"],
+    queryFn: async () => {
       const token = localStorage.getItem("ishield_token");
-      const res = await fetch("/api/applications?status=pending", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      const data = await res.json();
-      setApplications(data.applications ?? []);
-    } catch { /* ignore */ }
-    finally { setLoading(false); }
-  }, []);
+      const url = showAll ? "/api/applications" : "/api/applications?status=pending";
+      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      if (!res.ok) throw new Error("fetch failed");
+      return res.json();
+    },
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  });
 
-  // Fetch on mount
-  useEffect(() => { fetchApps(); }, [fetchApps]);
+  const applications = appsData?.applications ?? [];
+  const pending = applications.filter((a) => a.status === "pending");
+
+  const lastUpdated = dataUpdatedAt
+    ? (() => {
+        const diff = Math.floor((Date.now() - dataUpdatedAt) / 1000);
+        if (diff < 5) return "just now";
+        if (diff < 60) return `${diff}s ago`;
+        return `${Math.floor(diff / 60)}m ago`;
+      })()
+    : null;
 
   const handleDownloadQr = () => {
     const canvas = document.getElementById("reg-qr-canvas") as HTMLCanvasElement | null;
@@ -533,8 +569,6 @@ export default function QrStudioTab() {
   const handleCopyLink = () => {
     navigator.clipboard.writeText(registrationUrl);
   };
-
-  const pending = applications.filter((a) => a.status === "pending");
 
   return (
     <div className="space-y-6">
@@ -551,9 +585,9 @@ export default function QrStudioTab() {
             className={`rounded-none font-mono text-xs ${showSettings ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
             <SlidersHorizontal className="h-3 w-3 mr-1.5" /> Settings
           </Button>
-          <Button size="sm" variant="outline" onClick={fetchApps} disabled={loading}
+          <Button size="sm" variant="outline" onClick={() => refetch()} disabled={isLoading}
             className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
-            <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} /> Refresh
           </Button>
         </div>
       </div>
@@ -664,11 +698,11 @@ export default function QrStudioTab() {
               </div>
             </div>
 
-            {loading ? (
+            {isLoading ? (
               <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
                 <RefreshCw className="h-4 w-4 animate-spin" /> Loading…
               </div>
-            ) : pending.length === 0 ? (
+            ) : pending.length === 0 && !showAll ? (
               <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
                 <Users className="h-10 w-10 text-muted-foreground/20" />
                 <div className="text-center space-y-1">
@@ -679,16 +713,22 @@ export default function QrStudioTab() {
             ) : (
               <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
                 {(showAll ? applications : pending).map((app) => (
-                  <AppCard key={app.id} app={app} onRefresh={fetchApps} />
+                  <AppCard key={app.id} app={app} onRefresh={() => refetch()} />
                 ))}
               </div>
             )}
 
-            {!loading && applications.filter((a) => a.status !== "pending").length > 0 && !showAll && (
+            {!isLoading && applications.filter((a) => a.status !== "pending").length > 0 && !showAll && (
               <button onClick={() => setShowAll(true)}
                 className="w-full text-[10px] font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors py-1">
                 + {applications.filter((a) => a.status !== "pending").length} reviewed (approved/declined)
               </button>
+            )}
+
+            {lastUpdated && (
+              <div className="text-[9px] font-mono text-muted-foreground/30 text-center pt-1">
+                Auto-refreshes every 15s · last updated {lastUpdated}
+              </div>
             )}
           </div>
         </div>

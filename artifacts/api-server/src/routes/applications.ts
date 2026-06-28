@@ -4,6 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
 import { decodeToken } from "../lib/auth.js";
+import { sendWhatsApp } from "../lib/whatsapp.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -203,6 +204,21 @@ router.post("/applications/:id/approve", requireStaff, (req: Request, res: Respo
     paymentRef: paymentRef || "",
   };
   writeApps(apps);
+
+  /* Fire-and-forget WhatsApp notification — never blocks the response */
+  if (app.phone) {
+    const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
+    const msg =
+      `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\n` +
+      `Your membership has been approved.\n` +
+      `Member No: ${employeeNo}\n` +
+      `Package: ${app.packagePreference}\n` +
+      `Valid: ${start} → ${endDate}\n` +
+      `Payment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\n` +
+      `Please visit the front desk to collect your access credential.\n\n` +
+      `💪 iSHIELD Gym & Fitness Center`;
+    sendWhatsApp(app.phone, msg).catch(() => { /* ignore — not configured */ });
+  }
 
   res.json({ success: true, application: apps[idx], member });
 });

@@ -460,7 +460,7 @@ export default function AttendanceTab() {
     queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
   }
 
-  const records = (data?.records ?? []) as AttendanceRecord[];
+  const records = (data?.records ?? []) as unknown as AttendanceRecord[];
 
   return (
     <div className="space-y-6">

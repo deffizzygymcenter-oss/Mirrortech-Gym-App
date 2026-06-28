@@ -21,6 +21,8 @@ export default function Login() {
 
   /* Live stats — same sources as dashboard */
   useEffect(() => {
+    const intervals: ReturnType<typeof setInterval>[] = [];
+
     fetch("/api/members/stats")
       .then((r) => r.json())
       .then((d: { active?: number }) => {
@@ -28,11 +30,12 @@ export default function Login() {
         if (target === 0) return;
         let cur = 0;
         const steps = 40;
-        const interval = setInterval(() => {
+        const id = setInterval(() => {
           cur++;
           setMemberCount(Math.round((cur / steps) * target));
-          if (cur >= steps) clearInterval(interval);
+          if (cur >= steps) clearInterval(id);
         }, 25);
+        intervals.push(id);
       })
       .catch(() => {});
 
@@ -43,14 +46,16 @@ export default function Login() {
         const active = staff.filter((s) => s.status === "active").length;
         let cur = 0;
         const steps = 40;
-        const interval = setInterval(() => {
+        const id = setInterval(() => {
           cur++;
           setStaffCount(Math.round((cur / steps) * active));
-          if (cur >= steps) clearInterval(interval);
+          if (cur >= steps) clearInterval(id);
         }, 25);
-        return () => clearInterval(interval);
+        intervals.push(id);
       }
     } catch { /**/ }
+
+    return () => intervals.forEach(clearInterval);
   }, []);
 
   async function handleSubmit(e: FormEvent) {
