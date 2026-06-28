@@ -30,8 +30,12 @@ import {
   X,
   ChevronDown,
   Users,
+  History,
+  Clock,
+  Filter,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -546,8 +550,11 @@ function AddMemberDialog({ open, onClose, onSaved }: AddMemberDialogProps) {
 export default function MembersTab() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
+  const [packageFilter, setPackageFilter] = useState<string>("all");
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const queryClient = useQueryClient();
   const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -556,10 +563,23 @@ export default function MembersTab() {
   const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
   const existingNos = new Set(members.map((m) => m.employeeNo));
 
+  const uniquePackages = Array.from(
+    new Set(members.map((m) => m.packageName).filter(Boolean))
+  ).sort() as string[];
+
+  const now = new Date();
+  const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
   const filtered = members.filter((m) => {
-    const matchSearch = m.name.toLowerCase().includes(search.toLowerCase()) || m.employeeNo.includes(search);
+    const q = search.toLowerCase();
+    const matchSearch =
+      m.name.toLowerCase().includes(q) ||
+      m.employeeNo.toLowerCase().includes(q) ||
+      (m.phone || "").includes(q) ||
+      (m.email || "").toLowerCase().includes(q);
     const matchStatus = statusFilter === "all" || m.computedStatus === statusFilter;
-    return matchSearch && matchStatus;
+    const matchPackage = packageFilter === "all" || m.packageName === packageFilter;
+    return matchSearch && matchStatus && matchPackage;
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
@@ -569,8 +589,18 @@ export default function MembersTab() {
     deleteMember.mutate({ id }, { onSuccess: refresh });
   };
 
+  function openHistory(m: Member) {
+    setHistoryTarget({ employeeNo: m.employeeNo, name: m.name });
+    setHistoryOpen(true);
+  }
+
   const activeCount = members.filter((m) => m.computedStatus === "active").length;
   const expiredCount = members.filter((m) => m.computedStatus === "expired").length;
+  const expiringSoonCount = members.filter((m) => {
+    if (!m.endDate || m.computedStatus !== "active") return false;
+    const exp = new Date(m.endDate);
+    return exp >= now && exp <= in7Days;
+  }).length;
 
   return (
     <div className="space-y-6">
@@ -579,7 +609,7 @@ export default function MembersTab() {
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Member Management</h2>
           <p className="text-muted-foreground font-mono text-sm">
-            {members.length} total &mdash; <span className="text-primary">{activeCount} active</span> &mdash; <span className="text-destructive">{expiredCount} expired</span>
+            Roster · search, filter, and view attendance history
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
@@ -613,19 +643,55 @@ export default function MembersTab() {
         </div>
       </div>
 
+      {/* Stats cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          { label: "Total Members", value: members.length, color: "text-foreground", border: "border-border" },
+          { label: "Active", value: activeCount, color: "text-primary", border: "border-primary/20" },
+          { label: "Expired", value: expiredCount, color: "text-destructive", border: "border-destructive/20" },
+          { label: "Expiring (7d)", value: expiringSoonCount, color: "text-amber-400", border: "border-amber-400/20" },
+        ].map(({ label, value, color, border }) => (
+          <div key={label} className={`border ${border} bg-card rounded-sm p-3`}>
+            <div className={`text-2xl font-display font-bold ${color}`}>{value}</div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground mt-1">{label}</div>
+          </div>
+        ))}
+      </div>
+
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search name or employee no…"
-            className="pl-9 bg-card border-border font-mono text-sm focus-visible:border-primary"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            data-testid="input-search-members"
-          />
+      <div className="flex flex-col gap-3">
+        {/* Search + package dropdown */}
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search name, ID, phone, or email…"
+              className="pl-9 bg-card border-border font-mono text-sm focus-visible:border-primary"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              data-testid="input-search-members"
+            />
+          </div>
+          {uniquePackages.length > 0 && (
+            <div className="relative w-full sm:w-52">
+              <Filter className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+              <select
+                value={packageFilter}
+                onChange={(e) => setPackageFilter(e.target.value)}
+                className="w-full bg-card border border-border rounded-sm pl-9 pr-8 py-2 text-sm font-mono text-foreground appearance-none focus:border-primary outline-none"
+                data-testid="select-package-filter"
+              >
+                <option value="all">All Packages</option>
+                {uniquePackages.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              <ChevronDown className="absolute right-2 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+            </div>
+          )}
         </div>
-        <div className="flex gap-1">
+        {/* Status chips */}
+        <div className="flex gap-1 flex-wrap">
           {(["all", "active", "expired"] as const).map((s) => (
             <button
               key={s}
@@ -639,6 +705,19 @@ export default function MembersTab() {
               )}
             </button>
           ))}
+          {(search || statusFilter !== "all" || packageFilter !== "all") && (
+            <button
+              onClick={() => { setSearch(""); setStatusFilter("all"); setPackageFilter("all"); }}
+              className="px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm border border-border text-muted-foreground hover:text-destructive hover:border-destructive/40 transition-all"
+            >
+              <X className="h-3 w-3 inline mr-1" />Clear
+            </button>
+          )}
+          {filtered.length !== members.length && (
+            <span className="px-3 py-1.5 text-xs font-mono text-muted-foreground/60">
+              {filtered.length} of {members.length}
+            </span>
+          )}
         </div>
       </div>
 
@@ -695,6 +774,16 @@ export default function MembersTab() {
                 </div>
               </div>
 
+              {/* History button */}
+              <button
+                onClick={() => openHistory(m)}
+                className="absolute top-3 right-10 w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-primary/40 hover:bg-primary/10 flex items-center justify-center transition-all text-muted-foreground hover:text-primary"
+                title="View attendance history"
+                data-testid={`button-history-${m.id}`}
+              >
+                <History className="h-3 w-3" />
+              </button>
+
               <div className="mt-3 grid grid-cols-2 gap-2 pt-3 border-t border-border">
                 <div>
                   <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Package</div>
@@ -723,6 +812,13 @@ export default function MembersTab() {
       {/* Dialogs */}
       <AddMemberDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
+
+      {/* History Sheet */}
+      <MemberHistorySheet
+        target={historyTarget}
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+      />
     </div>
   );
 }
