@@ -1,349 +1,530 @@
-import { useState, useRef, useCallback, useMemo } from "react";
+import { useState, useRef, useCallback } from "react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import {
-  QrCode, Download, Printer, Search, Users, RefreshCw,
-  ChevronDown, CheckCircle, X, Shield, Package, Calendar,
-  SlidersHorizontal, Copy,
+  QrCode, Download, Copy, RefreshCw, Users, CheckCircle, XCircle,
+  Clock, Package, Phone, Mail, Heart, ChevronDown, ChevronUp,
+  X, Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
+  AlertTriangle, Printer, ExternalLink, SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface Member {
+interface Application {
   id: string;
-  employeeNo: string;
+  status: "pending" | "approved" | "declined";
+  submittedAt: string;
   name: string;
-  packageName?: string;
-  endDate?: string;
-  computedStatus?: string;
+  phone: string;
+  email: string;
+  packagePreference: string;
+  preferredStartDate: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  employeeNo?: string;
 }
 
-type EcLevel = "L" | "M" | "Q" | "H";
-type QrStyle = "square" | "dots";
-type PayloadMode = "id" | "json";
+const PACKAGES = [
+  { name: "Monthly Basic",   price: 2500,  months: 1  },
+  { name: "Monthly Premium", price: 4500,  months: 1  },
+  { name: "Quarterly",       price: 10000, months: 3  },
+  { name: "Annual",          price: 35000, months: 12 },
+];
 
-interface QrConfig {
-  size: number;
-  ecLevel: EcLevel;
-  fgColor: string;
-  bgColor: string;
-  payloadMode: PayloadMode;
+const PAYMENT_METHODS = [
+  { key: "cash",  label: "Cash",          Icon: Banknote   },
+  { key: "momo",  label: "Mobile Money",  Icon: Smartphone },
+  { key: "card",  label: "Card",          Icon: CreditCard },
+  { key: "bank",  label: "Bank Transfer", Icon: Wallet     },
+] as const;
+
+const CREDENTIALS = [
+  { key: "qr",          label: "QR Code"     },
+  { key: "rfid",        label: "RFID Card"   },
+  { key: "face",        label: "Face ID"     },
+  { key: "fingerprint", label: "Fingerprint" },
+] as const;
+
+function addMonths(dateStr: string, months: number): string {
+  const d = new Date(dateStr);
+  d.setMonth(d.getMonth() + months);
+  return d.toISOString().slice(0, 10);
 }
 
-const DEFAULT_CONFIG: QrConfig = {
-  size: 200,
-  ecLevel: "M",
-  fgColor: "#00FFFF",
-  bgColor: "#0A0A0F",
-  payloadMode: "json",
-};
-
-// ─── Payload builder ──────────────────────────────────────────────────────────
-
-function buildPayload(member: Partial<Member> & { employeeNo: string }, mode: PayloadMode): string {
-  if (mode === "id") return member.employeeNo;
-  return JSON.stringify({
-    id: member.employeeNo,
-    name: member.name || "",
-    pkg: member.packageName || "",
-    exp: member.endDate ? member.endDate.slice(0, 10) : "",
-    iss: "iSHIELD",
-  });
+function generateNextNo(existing: Application[]): string {
+  const nums = existing.map((a) => parseInt((a.employeeNo ?? "").replace(/\D/g, ""), 10)).filter(Boolean);
+  const max = nums.length ? Math.max(...nums) : 0;
+  return `MBR${String(max + 1).padStart(4, "0")}`;
 }
 
-// ─── Download helper ──────────────────────────────────────────────────────────
-
-function downloadCanvas(canvasEl: HTMLCanvasElement | null, filename: string) {
-  if (!canvasEl) return;
-  const link = document.createElement("a");
-  link.href = canvasEl.toDataURL("image/png");
-  link.download = filename;
-  link.click();
+function timeAgo(iso: string): string {
+  const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
 }
 
-// ─── Print helper ─────────────────────────────────────────────────────────────
+function receiptNo(): string {
+  return `RCP-${Date.now().toString(36).toUpperCase()}`;
+}
 
-function printCards(members: Member[], cfg: QrConfig, mode: PayloadMode) {
-  const cards = members.map((m) => {
-    const payload = buildPayload(m, mode);
-    // Use a data URL canvas trick via a temporary off-screen element
-    return `
-      <div class="card">
-        <div class="logo">iSHIELD</div>
-        <div class="qr-placeholder" data-payload="${encodeURIComponent(payload)}" data-size="160"></div>
-        <div class="name">${m.name}</div>
-        <div class="meta">${m.employeeNo}</div>
-        ${m.packageName ? `<div class="pkg">${m.packageName}</div>` : ""}
-        ${m.endDate ? `<div class="exp">Expires ${new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}</div>` : ""}
-      </div>`;
-  }).join("");
+// ─── Print receipt helper (reuses the same style as onboarding) ───────────────
 
+function printApprovalReceipt(app: Application, approval: {
+  employeeNo: string; packageName: string; startDate: string; endDate: string;
+  paymentMethod: string; paymentAmount: number; paymentRef: string;
+}, rno: string) {
+  const pkg = PACKAGES.find((p) => p.name === approval.packageName);
+  const pmLabel = PAYMENT_METHODS.find((p) => p.key === approval.paymentMethod)?.label ?? approval.paymentMethod;
+  const paid = approval.paymentAmount;
+  const balance = paid - (pkg?.price ?? 0);
+  const now = new Date();
   const win = window.open("", "_blank");
   if (!win) return;
-  win.document.write(`<!DOCTYPE html>
-<html>
-<head>
-<title>iSHIELD QR Passes</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
+  win.document.write(`<!DOCTYPE html><html><head><title>Receipt ${rno}</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: monospace; background: #fff; padding: 16px; }
-  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
-  .card {
-    width: 200px; border: 2px solid #000; border-radius: 4px;
-    padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 6px;
-    page-break-inside: avoid;
-  }
-  .logo { font-size: 10px; font-weight: bold; letter-spacing: 0.2em; color: #000; }
-  .qr-placeholder { width: 160px; height: 160px; }
-  .name { font-size: 12px; font-weight: bold; text-align: center; }
-  .meta { font-size: 10px; color: #555; }
-  .pkg { font-size: 10px; color: #333; background: #f0f0f0; padding: 2px 6px; border-radius: 2px; }
-  .exp { font-size: 9px; color: #888; }
-  @media print {
-    body { padding: 0; }
-    .grid { gap: 8px; }
-  }
-</style>
-</head>
-<body>
-<div class="grid">${cards}</div>
-<script>
-  document.querySelectorAll('.qr-placeholder').forEach(function(el) {
-    new QRCode(el, {
-      text: decodeURIComponent(el.dataset.payload),
-      width: 160, height: 160,
-      colorDark: '#000', colorLight: '#fff',
-      correctLevel: QRCode.CorrectLevel.M
-    });
-  });
-  setTimeout(function() { window.print(); }, 800);
-<\/script>
-</body>
-</html>`);
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:monospace;font-size:12px;width:300px;margin:0 auto;padding:10px;background:#fff;color:#000}
+  .center{text-align:center}
+  .logo{font-size:18px;font-weight:900;letter-spacing:.3em;margin-bottom:2px}
+  .tagline{font-size:9px;letter-spacing:.1em;color:#555}
+  hr{border:none;border-top:1px dashed #999;margin:8px 0}
+  .row{display:flex;justify-content:space-between;margin:3px 0}
+  .label{color:#555}
+  .bold{font-weight:bold}
+  .total-box{border:1px solid #000;padding:6px;margin:8px 0;text-align:center}
+  .total-label{font-size:10px;letter-spacing:.1em}
+  .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
+  .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
+  .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
+  .badge{font-size:9px;background:#f0f0f0;padding:2px 6px;border-radius:3px}
+  @media print{body{width:100%}}
+</style></head><body>
+<div class="center">
+  <div class="logo">iSHIELD</div>
+  <div class="tagline">GYM AND FITNESS CENTER</div>
+  <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP PAYMENT RECEIPT</div>
+</div>
+<hr>
+<div class="row"><span class="label">Receipt No</span><span class="bold">${rno}</span></div>
+<div class="row"><span class="label">Date</span><span>${now.toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</span></div>
+<div class="row"><span class="label">Time</span><span>${now.toLocaleTimeString("en-GH",{hour:"2-digit",minute:"2-digit"})}</span></div>
+<div class="row"><span class="label">Via</span><span class="badge">QR WALK-IN</span></div>
+<hr>
+<div class="row"><span class="label">Member</span><span class="bold">${app.name}</span></div>
+<div class="row"><span class="label">Member No.</span><span>${approval.employeeNo}</span></div>
+<div class="row"><span class="label">Phone</span><span>${app.phone}</span></div>
+<hr>
+<div class="row"><span class="label">Package</span><span class="bold">${approval.packageName}</span></div>
+<div class="row"><span class="label">Valid From</span><span>${approval.startDate ? new Date(approval.startDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
+<div class="row"><span class="label">Expires</span><span>${approval.endDate ? new Date(approval.endDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
+<div class="row"><span class="label">Package Price</span><span>GH₵${(pkg?.price ?? 0).toLocaleString()}</span></div>
+<hr>
+<div class="row"><span class="label">Payment Method</span><span class="bold">${pmLabel}</span></div>
+${approval.paymentRef ? `<div class="row"><span class="label">Reference</span><span>${approval.paymentRef}</span></div>` : ""}
+<div class="total-box">
+  <div class="total-label">AMOUNT PAID</div>
+  <div class="total-value">GH₵${paid.toLocaleString()}</div>
+</div>
+${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="bold">GH₵${balance.toLocaleString()}</span></div>` : ""}
+${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
+<div class="status">PAYMENT CONFIRMED</div>
+<div class="footer">
+  Thank you for joining iSHIELD Gym &amp; Fitness Center!<br>
+  Keep this receipt as proof of payment.<br>
+  ─────────────────────<br>
+  Authorised Signature: _________________
+</div>
+<script>setTimeout(function(){window.print()},400);<\/script>
+</body></html>`);
   win.document.close();
 }
 
-// ─── Single QR Card ───────────────────────────────────────────────────────────
+// ─── Approve Dialog ───────────────────────────────────────────────────────────
 
-interface SingleQrProps {
-  member: Member | null;
-  manual: string;
-  cfg: QrConfig;
+interface ApproveDialogProps {
+  app: Application;
+  allApps: Application[];
+  onClose: () => void;
+  onApproved: () => void;
 }
 
-function SingleQrCard({ member, manual, cfg }: SingleQrProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const effectiveMember: Partial<Member> & { employeeNo: string } = member
-    ?? { employeeNo: manual, name: manual };
-  const payload = (effectiveMember.employeeNo || manual)
-    ? buildPayload(effectiveMember, cfg.payloadMode) : "";
+function ApproveDialog({ app, allApps, onClose, onApproved }: ApproveDialogProps) {
+  const today = new Date().toISOString().slice(0, 10);
+  const pkg = PACKAGES.find((p) => p.name === app.packagePreference);
 
-  const handleDownload = () => {
-    // Find the hidden canvas rendered by QRCodeCanvas
-    const canvas = document.getElementById("qr-download-canvas") as HTMLCanvasElement | null;
-    downloadCanvas(canvas, `qr_${effectiveMember.employeeNo || "code"}.png`);
+  const [employeeNo, setEmployeeNo] = useState(() => generateNextNo(allApps));
+  const [credentialType, setCredentialType] = useState("qr");
+  const [startDate, setStartDate] = useState(app.preferredStartDate || today);
+  const [endDate, setEndDate] = useState(() => {
+    const start = app.preferredStartDate || today;
+    return addMonths(start, pkg?.months ?? 1);
+  });
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentAmount, setPaymentAmount] = useState(String(pkg?.price ?? ""));
+  const [paymentRef, setPaymentRef] = useState("");
+  const [approving, setApproving] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const receiptNoRef = useRef(receiptNo());
+
+  const handleApprove = async () => {
+    setApproving(true);
+    setError(null);
+    try {
+      const token = localStorage.getItem("ishield_token");
+      const res = await fetch(`/api/applications/${app.id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          employeeNo,
+          credentialType,
+          startDate,
+          endDate,
+          paymentMethod,
+          paymentAmount: Number(paymentAmount),
+          paymentRef,
+        }),
+      });
+      if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Approval failed"); }
+      setApproved(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setApproving(false);
+    }
   };
 
-  const handleCopy = () => {
-    if (payload) navigator.clipboard.writeText(payload);
-  };
+  const pkgPrice = pkg?.price ?? 0;
+  const paid = Number(paymentAmount) || 0;
+  const change = paid - pkgPrice;
 
-  const handlePrint = () => {
-    if (member) printCards([member], cfg, cfg.payloadMode);
-  };
-
-  if (!payload) {
+  if (approved) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-3 border border-dashed border-border rounded-sm bg-background/30">
-        <QrCode className="h-12 w-12 text-muted-foreground/20" />
-        <span className="text-xs font-mono text-muted-foreground">Select a member or enter an ID</span>
-      </div>
+      <DialogContent className="max-w-md bg-card border-primary/20">
+        <DialogHeader>
+          <DialogTitle className="font-display text-primary tracking-wide">Member Created!</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="flex flex-col items-center gap-3 text-center py-4">
+            <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
+              <CheckCircle className="h-8 w-8 text-primary" />
+            </div>
+            <div>
+              <div className="font-display font-bold text-foreground text-lg">{app.name}</div>
+              <div className="font-mono text-xs text-primary/70">{employeeNo}</div>
+            </div>
+          </div>
+
+          <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
+            {[
+              { label: "Package", value: app.packagePreference },
+              { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
+              { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
+              { label: "Credential", value: credentialType.toUpperCase() },
+              { label: "Payment", value: `GH₵${paid.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
+            ].map(({ label, value }) => (
+              <div key={label} className="flex justify-between px-3 py-2">
+                <span className="text-muted-foreground">{label}</span>
+                <span className="text-foreground font-bold">{value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <DialogFooter className="gap-2 flex-col sm:flex-row">
+          <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
+            onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: paid, paymentRef }, receiptNoRef.current)}>
+            <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
+          </Button>
+          <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onApproved(); onClose(); }}>
+            Done
+          </Button>
+        </DialogFooter>
+      </DialogContent>
     );
   }
 
   return (
-    <div className="flex flex-col items-center gap-4">
-      {/* Live preview */}
-      <div
-        className="rounded-sm p-4 border border-primary/20 relative"
-        style={{ background: cfg.bgColor }}
-      >
-        <QRCodeSVG
-          value={payload}
-          size={cfg.size}
-          level={cfg.ecLevel}
-          fgColor={cfg.fgColor}
-          bgColor={cfg.bgColor}
-        />
-        {/* Hidden canvas for PNG download */}
-        <QRCodeCanvas
-          id="qr-download-canvas"
-          value={payload}
-          size={512}
-          level={cfg.ecLevel}
-          fgColor={cfg.fgColor}
-          bgColor={cfg.bgColor}
-          style={{ display: "none" }}
-        />
-        <div className="absolute bottom-5 left-0 right-0 text-center">
-          <span className="text-[8px] font-mono tracking-widest" style={{ color: cfg.fgColor, opacity: 0.6 }}>
-            iSHIELD
-          </span>
+    <DialogContent className="max-w-lg bg-card border-border max-h-[90vh] overflow-y-auto">
+      <DialogHeader>
+        <DialogTitle className="font-display text-primary tracking-wide">Approve Application</DialogTitle>
+      </DialogHeader>
+
+      <div className="space-y-5 py-2">
+        {/* Applicant summary */}
+        <div className="border border-border bg-background/50 rounded-sm p-4 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3">Applicant Details</div>
+          {[
+            { Icon: Users,   label: app.name },
+            { Icon: Phone,   label: app.phone },
+            { Icon: Mail,    label: app.email || "—" },
+            { Icon: Package, label: app.packagePreference || "No preference" },
+            { Icon: Heart,   label: app.emergencyName ? `${app.emergencyName} · ${app.emergencyPhone}` : "—" },
+          ].map(({ Icon, label }, i) => (
+            <div key={i} className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+              <Icon className="h-3 w-3 flex-shrink-0 text-muted-foreground/50" />
+              <span className="text-foreground">{label}</span>
+            </div>
+          ))}
+          <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground pt-1">
+            <Clock className="h-3 w-3 flex-shrink-0 text-muted-foreground/50" />
+            <span>Submitted {timeAgo(app.submittedAt)}</span>
+          </div>
         </div>
+
+        {/* Member No. */}
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Member No. *</label>
+          <div className="flex gap-2">
+            <Input value={employeeNo} onChange={(e) => setEmployeeNo(e.target.value)}
+              placeholder="MBR0001" className="flex-1 bg-background border-border font-mono text-sm focus-visible:border-primary" />
+            <Button variant="outline" onClick={() => setEmployeeNo(generateNextNo(allApps))}
+              className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs flex-shrink-0">
+              <Wand2 className="h-3.5 w-3.5 mr-1.5" /> Auto
+            </Button>
+          </div>
+        </div>
+
+        {/* Credential type */}
+        <div className="space-y-2">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+            <Shield className="h-3 w-3" /> Access Credential
+          </label>
+          <div className="grid grid-cols-4 gap-2">
+            {CREDENTIALS.map(({ key, label }) => (
+              <button key={key} onClick={() => setCredentialType(key)}
+                className={`p-2.5 rounded-sm border text-center transition-all ${credentialType === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+                <div className="font-mono text-xs font-bold">{label}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Dates */}
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Start Date *</label>
+            <Input type="date" value={startDate} min={today}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                const months = pkg?.months ?? 1;
+                setEndDate(addMonths(e.target.value, months));
+              }}
+              className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Expiry Date *</label>
+            <Input type="date" value={endDate} min={startDate || today}
+              onChange={(e) => setEndDate(e.target.value)}
+              className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
+          </div>
+        </div>
+
+        {/* Payment method */}
+        <div className="space-y-2">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Payment Method *</label>
+          <div className="grid grid-cols-4 gap-2">
+            {PAYMENT_METHODS.map(({ key, label, Icon }) => (
+              <button key={key} onClick={() => setPaymentMethod(key)}
+                className={`p-2.5 rounded-sm border text-center transition-all ${paymentMethod === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+                <Icon className={`h-3.5 w-3.5 mx-auto mb-1 ${paymentMethod === key ? "text-primary" : "text-muted-foreground"}`} />
+                <div className="font-mono text-[10px] font-bold">{label}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Amount + reference */}
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Banknote className="h-3 w-3" /> Amount (GH₵) *
+            </label>
+            <Input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)}
+              placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Hash className="h-3 w-3" /> Reference
+            </label>
+            <Input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)}
+              placeholder="Optional" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
+        </div>
+
+        {/* Change indicator */}
+        {paid > 0 && (
+          <div className={`rounded-sm border p-3 flex items-center justify-between text-sm ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
+            <span className="font-mono text-xs text-muted-foreground">{change >= 0 ? "Change to return:" : "Balance owed:"}</span>
+            <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>GH₵{Math.abs(change).toLocaleString()}</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
+            <AlertTriangle className="h-4 w-4 flex-shrink-0" /> {error}
+          </div>
+        )}
       </div>
 
-      {/* Member info strip */}
-      {member && (
-        <div className="w-full space-y-1.5 text-center">
-          <div className="font-display font-bold text-foreground">{member.name}</div>
-          <div className="font-mono text-xs text-primary/70">{member.employeeNo}</div>
-          <div className="flex items-center justify-center gap-3 text-[10px] font-mono text-muted-foreground">
-            {member.packageName && (
-              <span className="flex items-center gap-1"><Package className="h-3 w-3" />{member.packageName}</span>
-            )}
-            {member.endDate && (
-              <span className="flex items-center gap-1">
-                <Calendar className="h-3 w-3" />
-                exp {new Date(member.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "2-digit" })}
+      <DialogFooter className="gap-2 flex-col sm:flex-row">
+        <Button variant="outline" onClick={onClose} className="flex-1 rounded-none border-border text-muted-foreground font-mono text-xs">
+          Cancel
+        </Button>
+        <Button onClick={handleApprove} disabled={approving || !employeeNo}
+          className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40">
+          {approving ? "Creating Member…" : "Approve & Create Member"}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+// ─── Application Card ─────────────────────────────────────────────────────────
+
+function AppCard({ app, allApps, onRefresh }: { app: Application; allApps: Application[]; onRefresh: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
+  const [declining, setDeclining] = useState(false);
+
+  const handleDecline = async () => {
+    setDeclining(true);
+    try {
+      const token = localStorage.getItem("ishield_token");
+      await fetch(`/api/applications/${app.id}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      onRefresh();
+    } finally {
+      setDeclining(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="border border-border bg-card/50 rounded-sm overflow-hidden">
+        <div className="p-3 flex items-start gap-3">
+          <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary text-sm">
+            {app.name.slice(0, 2).toUpperCase()}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start gap-2">
+              <div className="flex-1 min-w-0">
+                <div className="font-display font-bold text-foreground text-sm truncate">{app.name}</div>
+                <div className="text-[10px] font-mono text-muted-foreground">{app.phone}</div>
+              </div>
+              <button onClick={() => setExpanded((v) => !v)} className="text-muted-foreground hover:text-foreground flex-shrink-0">
+                {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </button>
+            </div>
+            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+              {app.packagePreference && (
+                <span className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground/70">
+                  <Package className="h-2.5 w-2.5" /> {app.packagePreference}
+                </span>
+              )}
+              <span className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground/70">
+                <Clock className="h-2.5 w-2.5" /> {timeAgo(app.submittedAt)}
               </span>
+            </div>
+          </div>
+        </div>
+
+        {expanded && (
+          <div className="border-t border-border/50 px-3 py-2 space-y-1 bg-background/30">
+            {app.email && (
+              <div className="flex items-center gap-2 text-[11px] font-mono text-muted-foreground">
+                <Mail className="h-3 w-3 flex-shrink-0" /> {app.email}
+              </div>
+            )}
+            {app.preferredStartDate && (
+              <div className="flex items-center gap-2 text-[11px] font-mono text-muted-foreground">
+                <Clock className="h-3 w-3 flex-shrink-0" /> Preferred start: {new Date(app.preferredStartDate).toLocaleDateString("en-GH")}
+              </div>
+            )}
+            {app.emergencyName && (
+              <div className="flex items-center gap-2 text-[11px] font-mono text-muted-foreground">
+                <Heart className="h-3 w-3 flex-shrink-0" /> Emergency: {app.emergencyName}{app.emergencyPhone ? ` · ${app.emergencyPhone}` : ""}
+              </div>
             )}
           </div>
-          <span className={`inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-sm border ${
-            member.computedStatus === "active"
-              ? "bg-primary/10 text-primary border-primary/30"
-              : "bg-destructive/10 text-destructive border-destructive/30"
-          }`}>
-            <Shield className="h-2.5 w-2.5" />
-            {(member.computedStatus ?? "").toUpperCase()}
-          </span>
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex gap-2 w-full">
-        <Button
-          onClick={handleDownload}
-          className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
-          data-testid="button-download-qr"
-        >
-          <Download className="h-3.5 w-3.5 mr-1.5" /> PNG
-        </Button>
-        {member && (
-          <Button
-            onClick={handlePrint}
-            variant="outline"
-            className="flex-1 rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs"
-            data-testid="button-print-qr"
-          >
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Print
-          </Button>
         )}
-        <Button
-          onClick={handleCopy}
-          variant="outline"
-          size="icon"
-          className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary flex-shrink-0"
-          title="Copy payload"
-          data-testid="button-copy-payload"
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </Button>
+
+        <div className="border-t border-border/50 flex">
+          <button onClick={() => setApproveOpen(true)}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-mono font-bold text-primary hover:bg-primary/10 transition-colors border-r border-border/50">
+            <CheckCircle className="h-3.5 w-3.5" /> Approve
+          </button>
+          <button onClick={handleDecline} disabled={declining}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-mono text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50">
+            <XCircle className="h-3.5 w-3.5" /> {declining ? "…" : "Decline"}
+          </button>
+        </div>
       </div>
-    </div>
+
+      <Dialog open={approveOpen} onOpenChange={(v) => { if (!v) setApproveOpen(false); }}>
+        {approveOpen && (
+          <ApproveDialog
+            app={app}
+            allApps={allApps}
+            onClose={() => setApproveOpen(false)}
+            onApproved={onRefresh}
+          />
+        )}
+      </Dialog>
+    </>
   );
 }
 
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
 export default function QrStudioTab() {
-  const queryClient = useQueryClient();
-  const { data, isLoading } = useListMembers({
-    query: { queryKey: getListMembersQueryKey() },
+  const [registrationUrl, setRegistrationUrl] = useState(() => {
+    return `${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/join`;
   });
-  const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
-
-  const [search, setSearch] = useState("");
-  const [selectedMember, setSelectedMember] = useState<Member | null>(null);
-  const [manualId, setManualId] = useState("");
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [cfg, setCfg] = useState<QrConfig>(DEFAULT_CONFIG);
+  const [qrSize, setQrSize] = useState(220);
   const [showSettings, setShowSettings] = useState(false);
+  const [applications, setApplications] = useState<Application[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Batch selection
-  const [batchFilter, setBatchFilter] = useState<"active" | "expiring" | "all">("active");
-  const [batchSelected, setBatchSelected] = useState<Set<string>>(new Set());
-  const [batchPrinting, setBatchPrinting] = useState(false);
+  const fetchApps = useCallback(async () => {
+    setLoading(true);
+    try {
+      const token = localStorage.getItem("ishield_token");
+      const res = await fetch("/api/applications?status=pending", {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await res.json();
+      setApplications(data.applications ?? []);
+    } catch { /* ignore */ }
+    finally { setLoading(false); }
+  }, []);
 
-  const filteredMembers = useMemo(() => {
-    const s = search.toLowerCase();
-    return members.filter((m) =>
-      m.name.toLowerCase().includes(s) || m.employeeNo.toLowerCase().includes(s)
-    );
-  }, [members, search]);
+  // Fetch on mount
+  useState(() => { fetchApps(); });
 
-  const batchPool = useMemo(() => {
-    const now = Date.now();
-    const in30 = now + 30 * 86400000;
-    if (batchFilter === "active") return members.filter((m) => m.computedStatus === "active");
-    if (batchFilter === "expiring") return members.filter((m) => {
-      if (!m.endDate) return false;
-      const d = new Date(m.endDate).getTime();
-      return d >= now && d <= in30;
-    });
-    return members;
-  }, [members, batchFilter]);
-
-  const handleSelectMember = (m: Member) => {
-    setSelectedMember(m);
-    setManualId("");
-    setSearch(m.name);
-    setDropdownOpen(false);
+  const handleDownloadQr = () => {
+    const canvas = document.getElementById("reg-qr-canvas") as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const link = document.createElement("a");
+    link.href = canvas.toDataURL("image/png");
+    link.download = "ishield-registration-qr.png";
+    link.click();
   };
 
-  const toggleBatch = (id: string) => {
-    setBatchSelected((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
+  const handleCopyLink = () => {
+    navigator.clipboard.writeText(registrationUrl);
   };
 
-  const selectAllBatch = () => {
-    setBatchSelected(new Set(batchPool.map((m) => m.id)));
-  };
-  const clearBatch = () => setBatchSelected(new Set());
-
-  const handleBatchPrint = () => {
-    const toPrint = batchPool.filter((m) => batchSelected.has(m.id));
-    if (!toPrint.length) return;
-    setBatchPrinting(true);
-    setTimeout(() => {
-      printCards(toPrint, cfg, cfg.payloadMode);
-      setBatchPrinting(false);
-    }, 100);
-  };
-
-  const handleBatchDownload = () => {
-    // For batch download we generate QR data URLs via canvas and zip them
-    // Simple approach: open each in a new tab temporarily isn't feasible;
-    // instead download each individually in sequence
-    const toPrint = batchPool.filter((m) => batchSelected.has(m.id));
-    toPrint.forEach((m, i) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 512; canvas.height = 512;
-      // We can't easily use the React QR lib outside React; notify user to use Print instead
-      void m; void i;
-    });
-    // Delegate to print which is more reliable cross-browser
-    handleBatchPrint();
-  };
-
-  const updateCfg = (key: keyof QrConfig, val: unknown) =>
-    setCfg((c) => ({ ...c, [key]: val }));
+  const pending = applications.filter((a) => a.status === "pending");
 
   return (
     <div className="space-y-6">
@@ -352,319 +533,154 @@ export default function QrStudioTab() {
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">QR Studio</h2>
           <p className="text-muted-foreground mt-1 font-mono text-sm">
-            Generate, customise, and print access QR passes for members
+            Walk-in self-registration · scan, fill form, front desk approves
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setShowSettings((s) => !s)}
-            className={`rounded-none font-mono text-xs ${showSettings ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}
-            data-testid="button-toggle-settings"
-          >
+          <Button size="sm" variant="outline" onClick={() => setShowSettings((v) => !v)}
+            className={`rounded-none font-mono text-xs ${showSettings ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
             <SlidersHorizontal className="h-3 w-3 mr-1.5" /> Settings
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() })}
-            className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs"
-          >
-            <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} /> Sync
+          <Button size="sm" variant="outline" onClick={fetchApps} disabled={loading}
+            className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
           </Button>
         </div>
       </div>
 
-      {/* QR Settings panel */}
+      {/* Settings */}
       {showSettings && (
-        <div className="border border-primary/20 bg-card rounded-sm p-5">
-          <div className="flex items-center gap-2 mb-4">
+        <div className="border border-primary/20 bg-card rounded-sm p-5 space-y-3">
+          <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-primary" />
             <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">QR Settings</span>
-            <span className="ml-auto text-[10px] font-mono text-muted-foreground">Changes apply to all generated codes</span>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {/* Size */}
+          <div className="grid grid-cols-2 gap-6">
             <div className="space-y-2">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Size (px)</label>
-              <div className="flex items-center gap-2">
-                <input
-                  type="range" min={100} max={400} step={20}
-                  value={cfg.size}
-                  onChange={(e) => updateCfg("size", Number(e.target.value))}
-                  className="flex-1 h-1.5 rounded-full appearance-none"
-                  style={{ accentColor: "hsl(var(--primary))" }}
-                  data-testid="range-qr-size"
-                />
-                <span className="text-xs font-mono text-foreground w-10 text-right">{cfg.size}</span>
-              </div>
-            </div>
-
-            {/* Error correction */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Error Correction</label>
-              <div className="flex gap-1">
-                {(["L", "M", "Q", "H"] as EcLevel[]).map((l) => (
-                  <button
-                    key={l}
-                    onClick={() => updateCfg("ecLevel", l)}
-                    className={`flex-1 py-1 text-[10px] font-mono rounded-sm border transition-all ${cfg.ecLevel === l ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
-                  >
-                    {l}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Payload mode */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Payload</label>
-              <div className="flex gap-1">
-                {(["id", "json"] as PayloadMode[]).map((m) => (
-                  <button
-                    key={m}
-                    onClick={() => updateCfg("payloadMode", m)}
-                    className={`flex-1 py-1 text-[10px] font-mono rounded-sm border transition-all ${cfg.payloadMode === m ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
-                    title={m === "id" ? "Encode employee ID only" : "Encode full member JSON"}
-                  >
-                    {m === "id" ? "ID only" : "Full JSON"}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Colors */}
-            <div className="space-y-2">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Colors</label>
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">QR Code Size (px)</label>
               <div className="flex items-center gap-3">
-                <div className="flex flex-col items-center gap-1">
-                  <input type="color" value={cfg.fgColor} onChange={(e) => updateCfg("fgColor", e.target.value)}
-                    className="w-8 h-8 rounded cursor-pointer border-0 bg-transparent p-0" title="Foreground" />
-                  <span className="text-[9px] font-mono text-muted-foreground/50">FG</span>
-                </div>
-                <div className="flex flex-col items-center gap-1">
-                  <input type="color" value={cfg.bgColor} onChange={(e) => updateCfg("bgColor", e.target.value)}
-                    className="w-8 h-8 rounded cursor-pointer border-0 bg-transparent p-0" title="Background" />
-                  <span className="text-[9px] font-mono text-muted-foreground/50">BG</span>
-                </div>
-                <button
-                  onClick={() => setCfg((c) => ({ ...c, fgColor: DEFAULT_CONFIG.fgColor, bgColor: DEFAULT_CONFIG.bgColor }))}
-                  className="text-[9px] font-mono text-muted-foreground/50 hover:text-primary ml-auto transition-colors"
-                >
-                  Reset
-                </button>
+                <input type="range" min={140} max={320} step={20} value={qrSize}
+                  onChange={(e) => setQrSize(Number(e.target.value))}
+                  className="flex-1 h-1.5 rounded-full appearance-none" style={{ accentColor: "hsl(var(--primary))" }} />
+                <span className="text-xs font-mono text-foreground w-10 text-right">{qrSize}</span>
               </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Registration URL</label>
+              <Input value={registrationUrl} onChange={(e) => setRegistrationUrl(e.target.value)}
+                className="bg-background border-border font-mono text-xs focus-visible:border-primary" />
             </div>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        {/* ── Left: Single generator ── */}
+
+        {/* ── Left: Registration QR ── */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="border border-border bg-card rounded-sm p-5 space-y-4">
+          <div className="border border-border bg-card rounded-sm p-5 space-y-5">
             <div className="flex items-center gap-2">
               <QrCode className="h-4 w-4 text-primary" />
-              <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Single Pass</span>
+              <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Registration QR</span>
             </div>
 
-            {/* Member picker */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Search Member</label>
-              <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                <Input
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setSelectedMember(null);
-                    setDropdownOpen(true);
-                  }}
-                  onFocus={() => setDropdownOpen(true)}
-                  placeholder="Name or employee no…"
-                  className="pl-9 bg-background border-border font-mono text-sm focus-visible:border-primary"
-                  data-testid="input-member-search"
-                />
-                {search && (
-                  <button onClick={() => { setSearch(""); setSelectedMember(null); setDropdownOpen(false); }}
-                    className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground">
-                    <X className="h-4 w-4" />
+            {/* QR code */}
+            <div className="flex flex-col items-center gap-4">
+              <div className="rounded-sm p-5 border border-primary/20 bg-[#0A0A0F] relative">
+                <QRCodeSVG value={registrationUrl} size={qrSize} level="M" fgColor="#00FFFF" bgColor="#0A0A0F" />
+                <QRCodeCanvas id="reg-qr-canvas" value={registrationUrl} size={512} level="M"
+                  fgColor="#00FFFF" bgColor="#0A0A0F" style={{ display: "none" }} />
+                <div className="absolute bottom-7 left-0 right-0 text-center">
+                  <span className="text-[7px] font-mono tracking-widest text-primary/40">iSHIELD GYM</span>
+                </div>
+              </div>
+
+              <div className="w-full space-y-2 text-center">
+                <p className="text-xs font-mono text-muted-foreground">
+                  Prospects scan this code to open the self-registration form on their phone.
+                </p>
+                <div className="flex items-center justify-center gap-1">
+                  <span className="text-[10px] font-mono text-muted-foreground/50 truncate max-w-[220px]">{registrationUrl}</span>
+                  <button onClick={() => window.open(registrationUrl, "_blank")} title="Open in new tab"
+                    className="text-muted-foreground/40 hover:text-primary flex-shrink-0">
+                    <ExternalLink className="h-3 w-3" />
                   </button>
-                )}
-                {dropdownOpen && filteredMembers.length > 0 && !selectedMember && (
-                  <div className="absolute top-full left-0 right-0 z-50 mt-1 border border-border bg-card rounded-sm shadow-xl max-h-52 overflow-y-auto">
-                    {filteredMembers.slice(0, 20).map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => handleSelectMember(m)}
-                        className="w-full px-3 py-2.5 text-left hover:bg-primary/10 transition-colors flex items-center gap-3 border-b border-border/50 last:border-0"
-                        data-testid={`option-member-${m.id}`}
-                      >
-                        <div className={`w-7 h-7 rounded-sm flex items-center justify-center text-[10px] font-bold flex-shrink-0 ${m.computedStatus === "active" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}>
-                          {m.name.slice(0, 2).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium text-foreground truncate">{m.name}</div>
-                          <div className="text-[10px] font-mono text-muted-foreground">{m.employeeNo} · {m.packageName || "No package"}</div>
-                        </div>
-                        {m.computedStatus === "active" && <CheckCircle className="h-3 w-3 text-primary ml-auto flex-shrink-0" />}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                </div>
+              </div>
+
+              <div className="flex gap-2 w-full">
+                <Button onClick={handleDownloadQr}
+                  className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
+                  <Download className="h-3.5 w-3.5 mr-1.5" /> Download QR
+                </Button>
+                <Button variant="outline" onClick={handleCopyLink}
+                  className="flex-1 rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
+                  <Copy className="h-3.5 w-3.5 mr-1.5" /> Copy Link
+                </Button>
               </div>
             </div>
 
-            {/* Divider */}
-            <div className="flex items-center gap-2">
-              <div className="flex-1 h-px bg-border" />
-              <span className="text-[10px] font-mono text-muted-foreground">or enter manually</span>
-              <div className="flex-1 h-px bg-border" />
+            {/* How it works */}
+            <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 space-y-2">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">How It Works</div>
+              {["Prospect scans QR with their phone", "Fills in personal info + package preference", "Submission appears in the queue →", "Front desk approves + confirms payment + prints receipt"].map((s, i) => (
+                <div key={i} className="flex items-start gap-2 text-[11px] font-mono text-muted-foreground">
+                  <span className="w-4 h-4 rounded-full bg-primary/20 border border-primary/30 text-primary text-[9px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+                  {s}
+                </div>
+              ))}
             </div>
-
-            {/* Manual ID */}
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Employee No. (manual)</label>
-              <Input
-                value={manualId}
-                onChange={(e) => { setManualId(e.target.value); setSelectedMember(null); setSearch(""); }}
-                placeholder="EMP001"
-                className="bg-background border-border font-mono text-sm focus-visible:border-primary"
-                data-testid="input-manual-id"
-              />
-            </div>
-
-            {/* QR preview */}
-            <SingleQrCard
-              member={selectedMember}
-              manual={manualId}
-              cfg={cfg}
-            />
           </div>
         </div>
 
-        {/* ── Right: Batch generator ── */}
+        {/* ── Right: Pending Applications Queue ── */}
         <div className="lg:col-span-3 space-y-4">
           <div className="border border-border bg-card rounded-sm p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-primary" />
-              <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Batch Print</span>
-              <span className="ml-auto text-[10px] font-mono text-muted-foreground">
-                {batchSelected.size} selected
-              </span>
-            </div>
-
-            {/* Filter tabs */}
-            <div className="flex gap-1">
-              {([
-                { key: "active" as const, label: "Active Members", count: members.filter((m) => m.computedStatus === "active").length },
-                { key: "expiring" as const, label: "Expiring (30d)", count: batchFilter === "expiring" ? batchPool.length : members.filter((m) => { if (!m.endDate) return false; const d = new Date(m.endDate).getTime(); return d >= Date.now() && d <= Date.now() + 30 * 86400000; }).length },
-                { key: "all" as const, label: "All", count: members.length },
-              ]).map(({ key, label, count }) => (
-                <button
-                  key={key}
-                  onClick={() => { setBatchFilter(key); clearBatch(); }}
-                  className={`px-3 py-1.5 text-[10px] font-mono rounded-sm border transition-all ${batchFilter === key ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
-                  data-testid={`batch-filter-${key}`}
-                >
-                  {label} ({count})
-                </button>
-              ))}
-              <div className="ml-auto flex gap-1">
-                <button onClick={selectAllBatch} className="text-[10px] font-mono text-muted-foreground hover:text-primary px-2 transition-colors">
-                  All
-                </button>
-                <span className="text-muted-foreground/30">·</span>
-                <button onClick={clearBatch} className="text-[10px] font-mono text-muted-foreground hover:text-destructive px-2 transition-colors">
-                  None
-                </button>
-              </div>
-            </div>
-
-            {/* Member checklist */}
-            <div className="border border-border rounded-sm overflow-y-auto max-h-72">
-              {isLoading ? (
-                <div className="p-8 text-center text-muted-foreground font-mono text-xs flex items-center justify-center gap-2">
-                  <RefreshCw className="h-4 w-4 animate-spin" /> Loading members…
-                </div>
-              ) : batchPool.length === 0 ? (
-                <div className="p-8 text-center text-muted-foreground font-mono text-xs">
-                  No members in this group
-                </div>
-              ) : (
-                batchPool.map((m) => {
-                  const checked = batchSelected.has(m.id);
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => toggleBatch(m.id)}
-                      className={`w-full flex items-center gap-3 px-4 py-3 border-b border-border/50 last:border-0 transition-colors text-left ${checked ? "bg-primary/5" : "hover:bg-primary/3"}`}
-                      data-testid={`batch-member-${m.id}`}
-                    >
-                      {/* Checkbox */}
-                      <div className={`w-4 h-4 rounded-sm border flex items-center justify-center flex-shrink-0 transition-all ${checked ? "bg-primary border-primary" : "border-border"}`}>
-                        {checked && <CheckCircle className="h-3 w-3 text-black" />}
-                      </div>
-
-                      {/* Avatar */}
-                      <div className={`w-8 h-8 rounded-sm flex items-center justify-center text-[10px] font-bold flex-shrink-0 ${m.computedStatus === "active" ? "bg-primary/10 text-primary border border-primary/20" : "bg-destructive/10 text-destructive border border-destructive/20"}`}>
-                        {m.name.slice(0, 2).toUpperCase()}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="text-sm font-medium text-foreground truncate">{m.name}</div>
-                        <div className="text-[10px] font-mono text-muted-foreground truncate">{m.employeeNo}{m.packageName ? ` · ${m.packageName}` : ""}</div>
-                      </div>
-
-                      {m.endDate && (
-                        <div className="text-[10px] font-mono text-muted-foreground/50 flex-shrink-0 hidden sm:block">
-                          exp {new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Batch actions */}
-            <div className="flex items-center gap-3 pt-1">
-              <div className="text-xs font-mono text-muted-foreground flex-1">
-                {batchSelected.size > 0
-                  ? <span><span className="text-primary font-bold">{batchSelected.size}</span> passes selected</span>
-                  : <span className="text-muted-foreground/40">Select members above</span>}
-              </div>
-              <Button
-                onClick={handleBatchPrint}
-                disabled={batchSelected.size === 0 || batchPrinting}
-                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
-                data-testid="button-batch-print"
-              >
-                <Printer className="h-3.5 w-3.5 mr-1.5" />
-                {batchPrinting ? "Opening…" : `Print ${batchSelected.size || ""} Passes`}
-              </Button>
-            </div>
-          </div>
-
-          {/* Payload preview */}
-          {(selectedMember || manualId) && (
-            <div className="border border-border bg-card rounded-sm p-4 space-y-2">
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Shield className="h-3.5 w-3.5 text-primary" />
-                <span className="font-mono text-xs text-primary tracking-wider uppercase font-bold">Encoded Payload</span>
-                <span className="ml-auto text-[10px] font-mono text-muted-foreground">{cfg.payloadMode === "json" ? "Full JSON" : "ID only"}</span>
+                <Users className="h-4 w-4 text-primary" />
+                <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Pending Applications</span>
+                {pending.length > 0 && (
+                  <span className="min-w-[22px] h-[22px] px-1.5 rounded-sm bg-primary/20 border border-primary/40 text-primary text-[10px] font-mono font-bold flex items-center justify-center animate-pulse">
+                    {pending.length}
+                  </span>
+                )}
               </div>
-              <pre className="text-[10px] font-mono text-muted-foreground bg-background/50 rounded-sm p-3 overflow-x-auto whitespace-pre-wrap break-all">
-                {selectedMember || manualId
-                  ? buildPayload(
-                    selectedMember ?? { employeeNo: manualId, name: manualId },
-                    cfg.payloadMode
-                  )
-                  : "—"}
-              </pre>
+              <div className="flex items-center gap-2">
+                <button onClick={() => setShowAll((v) => !v)}
+                  className="text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors">
+                  {showAll ? "Show pending only" : "Show all"}
+                </button>
+              </div>
             </div>
-          )}
+
+            {loading ? (
+              <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
+                <RefreshCw className="h-4 w-4 animate-spin" /> Loading…
+              </div>
+            ) : pending.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
+                <Users className="h-10 w-10 text-muted-foreground/20" />
+                <div className="text-center space-y-1">
+                  <div className="text-sm font-mono text-muted-foreground">No pending applications</div>
+                  <div className="text-[11px] font-mono text-muted-foreground/50">Share the QR code and applications will appear here</div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+                {(showAll ? applications : pending).map((app) => (
+                  <AppCard key={app.id} app={app} allApps={applications} onRefresh={fetchApps} />
+                ))}
+              </div>
+            )}
+
+            {!loading && applications.filter((a) => a.status !== "pending").length > 0 && !showAll && (
+              <button onClick={() => setShowAll(true)}
+                className="w-full text-[10px] font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors py-1">
+                + {applications.filter((a) => a.status !== "pending").length} reviewed (approved/declined)
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

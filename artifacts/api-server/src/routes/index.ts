@@ -6,6 +6,7 @@ import hikvisionRouter from "./hikvision.js";
 import notificationsRouter from "./notifications.js";
 import authRouter from "./auth.js";
 import usersRouter from "./users.js";
+import applicationsRouter from "./applications.js";
 
 const router: IRouter = Router();
 
@@ -16,5 +17,6 @@ router.use(membersRouter);
 router.use(attendanceRouter);
 router.use(hikvisionRouter);
 router.use(notificationsRouter);
+router.use(applicationsRouter);
 
 export default router;

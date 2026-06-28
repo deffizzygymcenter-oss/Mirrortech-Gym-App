@@ -294,6 +294,86 @@ export interface BulkSyncResults {
   total: number;
 }
 
+export type ApplicationStatus = typeof ApplicationStatus[keyof typeof ApplicationStatus];
+
+
+export const ApplicationStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  declined: 'declined',
+} as const;
+
+export interface Application {
+  id: string;
+  status: ApplicationStatus;
+  submittedAt: string;
+  /** @nullable */
+  updatedAt?: string | null;
+  name: string;
+  phone: string;
+  email: string;
+  packagePreference: string;
+  preferredStartDate: string;
+  emergencyName: string;
+  emergencyPhone: string;
+  /** @nullable */
+  employeeNo?: string | null;
+  /** @nullable */
+  credentialType?: string | null;
+  /** @nullable */
+  startDate?: string | null;
+  /** @nullable */
+  endDate?: string | null;
+  /** @nullable */
+  paymentMethod?: string | null;
+  /** @nullable */
+  paymentAmount?: number | null;
+  /** @nullable */
+  paymentRef?: string | null;
+}
+
+export interface ApplicationList {
+  applications: Application[];
+  total: number;
+}
+
+export interface ApplicationInput {
+  name: string;
+  phone: string;
+  email?: string;
+  packagePreference?: string;
+  preferredStartDate?: string;
+  emergencyName?: string;
+  emergencyPhone?: string;
+}
+
+export interface ApplicationResult {
+  success: boolean;
+  application: Application;
+}
+
+export interface ApproveApplicationInput {
+  /** @nullable */
+  employeeNo?: string | null;
+  credentialType?: string;
+  /** @nullable */
+  startDate?: string | null;
+  /** @nullable */
+  endDate?: string | null;
+  paymentMethod?: string;
+  paymentAmount?: number;
+  /** @nullable */
+  paymentRef?: string | null;
+}
+
+export type ApproveApplicationResultMember = { [key: string]: unknown };
+
+export interface ApproveApplicationResult {
+  success: boolean;
+  application: Application;
+  member: ApproveApplicationResultMember;
+}
+
 export interface FingerprintPushInput {
   /** Base64-encoded Hikvision fingerprint template captured via USB reader */
   templateBase64: string;

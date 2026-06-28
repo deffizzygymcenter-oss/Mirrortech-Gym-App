@@ -9,6 +9,129 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary List walk-in registration applications (filterable by ?status=pending|approved|declined)
+ */
+export const ListApplicationsResponse = zod.object({
+  "applications": zod.array(zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'declined']),
+  "submittedAt": zod.string(),
+  "updatedAt": zod.string().nullish(),
+  "name": zod.string(),
+  "phone": zod.string(),
+  "email": zod.string(),
+  "packagePreference": zod.string(),
+  "preferredStartDate": zod.string(),
+  "emergencyName": zod.string(),
+  "emergencyPhone": zod.string(),
+  "employeeNo": zod.string().nullish(),
+  "credentialType": zod.string().nullish(),
+  "startDate": zod.string().nullish(),
+  "endDate": zod.string().nullish(),
+  "paymentMethod": zod.string().nullish(),
+  "paymentAmount": zod.number().nullish(),
+  "paymentRef": zod.string().nullish()
+})),
+  "total": zod.number()
+})
+
+
+/**
+ * @summary Submit a new self-registration application (public — no auth required)
+ */
+export const CreateApplicationBody = zod.object({
+  "name": zod.string(),
+  "phone": zod.string(),
+  "email": zod.string().optional(),
+  "packagePreference": zod.string().optional(),
+  "preferredStartDate": zod.string().optional(),
+  "emergencyName": zod.string().optional(),
+  "emergencyPhone": zod.string().optional()
+})
+
+export const CreateApplicationResponse = zod.object({
+  "success": zod.boolean(),
+  "application": zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'declined']),
+  "submittedAt": zod.string(),
+  "updatedAt": zod.string().nullish(),
+  "name": zod.string(),
+  "phone": zod.string(),
+  "email": zod.string(),
+  "packagePreference": zod.string(),
+  "preferredStartDate": zod.string(),
+  "emergencyName": zod.string(),
+  "emergencyPhone": zod.string(),
+  "employeeNo": zod.string().nullish(),
+  "credentialType": zod.string().nullish(),
+  "startDate": zod.string().nullish(),
+  "endDate": zod.string().nullish(),
+  "paymentMethod": zod.string().nullish(),
+  "paymentAmount": zod.number().nullish(),
+  "paymentRef": zod.string().nullish()
+})
+})
+
+
+/**
+ * @summary Approve an application, create the member record
+ */
+export const ApproveApplicationParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const ApproveApplicationBody = zod.object({
+  "employeeNo": zod.string().nullish(),
+  "credentialType": zod.string().optional(),
+  "startDate": zod.string().nullish(),
+  "endDate": zod.string().nullish(),
+  "paymentMethod": zod.string().optional(),
+  "paymentAmount": zod.number().optional(),
+  "paymentRef": zod.string().nullish()
+})
+
+export const ApproveApplicationResponse = zod.object({
+  "success": zod.boolean(),
+  "application": zod.object({
+  "id": zod.string(),
+  "status": zod.enum(['pending', 'approved', 'declined']),
+  "submittedAt": zod.string(),
+  "updatedAt": zod.string().nullish(),
+  "name": zod.string(),
+  "phone": zod.string(),
+  "email": zod.string(),
+  "packagePreference": zod.string(),
+  "preferredStartDate": zod.string(),
+  "emergencyName": zod.string(),
+  "emergencyPhone": zod.string(),
+  "employeeNo": zod.string().nullish(),
+  "credentialType": zod.string().nullish(),
+  "startDate": zod.string().nullish(),
+  "endDate": zod.string().nullish(),
+  "paymentMethod": zod.string().nullish(),
+  "paymentAmount": zod.number().nullish(),
+  "paymentRef": zod.string().nullish()
+}),
+  "member": zod.object({
+
+}).passthrough()
+})
+
+
+/**
+ * @summary Decline or dismiss an application
+ */
+export const DeclineApplicationParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const DeclineApplicationResponse = zod.object({
+  "success": zod.boolean()
+})
+
+
+/**
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({

@@ -15,7 +15,83 @@ tags:
     description: Attendance tracking
   - name: devices
     description: Hikvision device management
+  - name: applications
+    description: Self-registration applications from QR walk-in form
 paths:
+  /applications:
+    get:
+      operationId: listApplications
+      tags: [applications]
+      summary: List walk-in registration applications (filterable by ?status=pending|approved|declined)
+      responses:
+        "200":
+          description: Applications list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationList"
+    post:
+      operationId: createApplication
+      tags: [applications]
+      summary: Submit a new self-registration application (public — no auth required)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApplicationInput"
+      responses:
+        "200":
+          description: Application created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationResult"
+
+  /applications/{id}/approve:
+    post:
+      operationId: approveApplication
+      tags: [applications]
+      summary: Approve an application, create the member record
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveApplicationInput"
+      responses:
+        "200":
+          description: Approved and member created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApproveApplicationResult"
+
+  /applications/{id}:
+    delete:
+      operationId: declineApplication
+      tags: [applications]
+      summary: Decline or dismiss an application
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Declined
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessResult"
+
   /healthz:
     get:
       operationId: healthCheck
@@ -1064,6 +1140,116 @@ components:
         total:
           type: integer
       required: [deviceId, deviceName, results, pushed, failed, total]
+
+    Application:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, declined]
+        submittedAt:
+          type: string
+        updatedAt:
+          type: ["string", "null"]
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        packagePreference:
+          type: string
+        preferredStartDate:
+          type: string
+        emergencyName:
+          type: string
+        emergencyPhone:
+          type: string
+        employeeNo:
+          type: ["string", "null"]
+        credentialType:
+          type: ["string", "null"]
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+        paymentMethod:
+          type: ["string", "null"]
+        paymentAmount:
+          type: ["number", "null"]
+        paymentRef:
+          type: ["string", "null"]
+      required: [id, status, submittedAt, name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone]
+
+    ApplicationList:
+      type: object
+      properties:
+        applications:
+          type: array
+          items:
+            $ref: "#/components/schemas/Application"
+        total:
+          type: integer
+      required: [applications, total]
+
+    ApplicationInput:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+        packagePreference:
+          type: string
+        preferredStartDate:
+          type: string
+        emergencyName:
+          type: string
+        emergencyPhone:
+          type: string
+      required: [name, phone]
+
+    ApplicationResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        application:
+          $ref: "#/components/schemas/Application"
+      required: [success, application]
+
+    ApproveApplicationInput:
+      type: object
+      properties:
+        employeeNo:
+          type: ["string", "null"]
+        credentialType:
+          type: string
+        startDate:
+          type: ["string", "null"]
+        endDate:
+          type: ["string", "null"]
+        paymentMethod:
+          type: string
+        paymentAmount:
+          type: number
+        paymentRef:
+          type: ["string", "null"]
+
+    ApproveApplicationResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        application:
+          $ref: "#/components/schemas/Application"
+        member:
+          type: object
+      required: [success, application, member]
 
     FingerprintPushInput:
       type: object
