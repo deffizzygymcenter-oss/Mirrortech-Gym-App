@@ -1,32 +1,19 @@
 import { useMemo, useState } from "react";
 import {
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-  ReferenceLine,
+  AreaChart, Area, BarChart, Bar, LineChart, Line,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
 } from "recharts";
-import { Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw, Users, Activity } from "lucide-react";
+import {
+  Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw,
+  Users, Activity, Filter, X, Calendar, ChevronDown,
+} from "lucide-react";
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 
+/* ── Constants ─────────────────────────────────────────────────────────────── */
 const PACKAGE_PRICES: Record<string, number> = {
-  "Monthly Basic": 2500,
-  "Monthly Premium": 4500,
-  "Quarterly": 10000,
-  "Annual": 35000,
-  "annual": 35000,
-  "quarterly": 10000,
-  "premium": 4500,
-  "basic": 2500,
+  "Monthly Basic": 2500, "Monthly Premium": 4500, "Quarterly": 10000, "Annual": 35000,
+  "annual": 35000, "quarterly": 10000, "premium": 4500, "basic": 2500,
 };
 
 function inferPrice(packageName: string): number {
@@ -41,36 +28,61 @@ function inferPrice(packageName: string): number {
 }
 
 function getLast12Months(): { key: string; label: string }[] {
-  const months = [];
+  const out = [];
   const now = new Date();
   for (let i = 11; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = d.toISOString().slice(0, 7);
-    const label = d.toLocaleString("default", { month: "short", year: "2-digit" });
-    months.push({ key, label });
+    out.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleString("default", { month: "short", year: "2-digit" }) });
   }
-  return months;
+  return out;
 }
 
 function getLast30Days(): { key: string; label: string }[] {
-  const days = [];
+  const out = [];
   const now = new Date();
   for (let i = 29; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    const label = d.getDate().toString();
-    days.push({ key, label });
+    const d = new Date(now); d.setDate(d.getDate() - i);
+    out.push({ key: d.toISOString().slice(0, 10), label: d.getDate().toString() });
   }
-  return days;
+  return out;
+}
+
+/* ── Types ─────────────────────────────────────────────────────────────────── */
+type DatePreset = "today" | "week" | "month" | "quarter" | "year" | "all" | "custom";
+type StatusFilter = "all" | "active" | "expired";
+
+interface Member {
+  employeeNo: string; name: string;
+  packageName?: string; startDate?: string; endDate?: string; computedStatus?: string;
+}
+
+/* ── Helpers ───────────────────────────────────────────────────────────────── */
+function presetRange(preset: DatePreset): { from: string; to: string } | null {
+  if (preset === "all" || preset === "custom") return null;
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "week") {
+    const d = new Date(now); d.setDate(d.getDate() - 6);
+    return { from: d.toISOString().slice(0, 10), to: today };
+  }
+  if (preset === "month") {
+    const d = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { from: d.toISOString().slice(0, 10), to: today };
+  }
+  if (preset === "quarter") {
+    const d = new Date(now); d.setMonth(d.getMonth() - 3);
+    return { from: d.toISOString().slice(0, 10), to: today };
+  }
+  if (preset === "year") {
+    return { from: `${now.getFullYear()}-01-01`, to: today };
+  }
+  return null;
 }
 
 interface TooltipProps {
-  active?: boolean;
-  payload?: { color: string; name: string; value: number }[];
-  label?: string;
+  active?: boolean; payload?: { color: string; name: string; value: number }[]; label?: string;
 }
-
 function CustomTooltip({ active, payload, label }: TooltipProps) {
   if (!active || !payload?.length) return null;
   return (
@@ -89,8 +101,28 @@ function CustomTooltip({ active, payload, label }: TooltipProps) {
   );
 }
 
+/* ── Filter bar ─────────────────────────────────────────────────────────────── */
+const DATE_PRESETS: { key: DatePreset; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "week", label: "This Week" },
+  { key: "month", label: "This Month" },
+  { key: "quarter", label: "Last 3 Months" },
+  { key: "year", label: "This Year" },
+  { key: "all", label: "All Time" },
+  { key: "custom", label: "Custom" },
+];
+
+/* ── Main component ─────────────────────────────────────────────────────────── */
 export default function FinancialsTab() {
   const [view, setView] = useState<"monthly" | "daily">("monthly");
+
+  // Filter state
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [packageFilter, setPackageFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [showFilters, setShowFilters] = useState(false);
 
   const { data: membersData, isLoading: membersLoading, refetch: refetchMembers } = useListMembers({
     query: { queryKey: getListMembersQueryKey(), refetchInterval: 30000 },
@@ -99,8 +131,47 @@ export default function FinancialsTab() {
     query: { queryKey: getGetAttendanceStatsQueryKey(), refetchInterval: 30000 },
   });
 
-  const members = (membersData as { members?: { employeeNo: string; name: string; packageName?: string; startDate?: string; endDate?: string; computedStatus?: string }[] } | undefined)?.members ?? [];
+  const allMembers: Member[] = (membersData as { members?: Member[] } | undefined)?.members ?? [];
   const attendanceStats = statsData as { checkInsToday?: number; byHour?: Record<string, number>; totalAllTime?: number } | undefined;
+
+  // Resolve active date range
+  const activeDateRange = useMemo(() => {
+    if (datePreset === "custom") return customFrom && customTo ? { from: customFrom, to: customTo } : null;
+    return presetRange(datePreset);
+  }, [datePreset, customFrom, customTo]);
+
+  // Unique package names from data
+  const packageNames = useMemo(() => {
+    const names = new Set<string>();
+    allMembers.forEach((m) => { if (m.packageName) names.add(m.packageName); });
+    return Array.from(names).sort();
+  }, [allMembers]);
+
+  // Filtered members
+  const members = useMemo(() => {
+    return allMembers.filter((m) => {
+      // Date filter on startDate
+      if (activeDateRange && m.startDate) {
+        if (m.startDate < activeDateRange.from || m.startDate > activeDateRange.to) return false;
+      }
+      // Package filter
+      if (packageFilter && m.packageName !== packageFilter) return false;
+      // Status filter
+      if (statusFilter !== "all" && m.computedStatus !== statusFilter) return false;
+      return true;
+    });
+  }, [allMembers, activeDateRange, packageFilter, statusFilter]);
+
+  const activeFilterCount = [
+    datePreset !== "all" ? 1 : 0,
+    packageFilter ? 1 : 0,
+    statusFilter !== "all" ? 1 : 0,
+  ].reduce((a, b) => a + b, 0);
+
+  const clearFilters = () => {
+    setDatePreset("all"); setCustomFrom(""); setCustomTo("");
+    setPackageFilter(""); setStatusFilter("all");
+  };
 
   const months = getLast12Months();
   const days = getLast30Days();
@@ -108,117 +179,205 @@ export default function FinancialsTab() {
   const thisMonth = today.slice(0, 7);
 
   const monthlyData = useMemo(() => {
-    const buckets: Record<string, { revenue: number; newMembers: number; active: number }> = {};
-    months.forEach((m) => { buckets[m.key] = { revenue: 0, newMembers: 0, active: 0 }; });
-
-    members.forEach((m) => {
+    const buckets: Record<string, { revenue: number; newMembers: number }> = {};
+    months.forEach((m) => { buckets[m.key] = { revenue: 0, newMembers: 0 }; });
+    allMembers.forEach((m) => {
       if (!m.startDate) return;
-      const monthKey = m.startDate.slice(0, 7);
-      if (buckets[monthKey]) {
-        buckets[monthKey].revenue += inferPrice(m.packageName || "");
-        buckets[monthKey].newMembers += 1;
-      }
+      const mk = m.startDate.slice(0, 7);
+      if (buckets[mk]) { buckets[mk].revenue += inferPrice(m.packageName || ""); buckets[mk].newMembers += 1; }
     });
-
-    // Count active members per month (cumulative)
     let running = 0;
     return months.map((m) => {
       running += buckets[m.key].newMembers;
-      return {
-        label: m.label,
-        Revenue: buckets[m.key].revenue,
-        "New Members": buckets[m.key].newMembers,
-        "Active Members": running,
-        isCurrent: m.key === thisMonth,
-      };
+      return { label: m.label, Revenue: buckets[m.key].revenue, "New Members": buckets[m.key].newMembers, "Active Members": running, isCurrent: m.key === thisMonth };
     });
-  }, [members, months, thisMonth]);
+  }, [allMembers, months, thisMonth]);
 
   const dailyData = useMemo(() => {
     const buckets: Record<string, number> = {};
     days.forEach((d) => { buckets[d.key] = 0; });
-    members.forEach((m) => {
+    allMembers.forEach((m) => {
       if (!m.startDate) return;
-      const dayKey = m.startDate.slice(0, 10);
-      if (buckets[dayKey] !== undefined) {
-        buckets[dayKey] += inferPrice(m.packageName || "");
-      }
+      const dk = m.startDate.slice(0, 10);
+      if (buckets[dk] !== undefined) buckets[dk] += inferPrice(m.packageName || "");
     });
-    return days.map((d) => ({
-      label: d.label,
-      Revenue: buckets[d.key],
-      isToday: d.key === today,
-    }));
-  }, [members, days, today]);
+    return days.map((d) => ({ label: d.label, Revenue: buckets[d.key], isToday: d.key === today }));
+  }, [allMembers, days, today]);
 
   const hourlyData = useMemo(() => {
     const byHour = attendanceStats?.byHour ?? {};
     return Array.from({ length: 24 }, (_, h) => ({
-      label: `${h.toString().padStart(2, "0")}:00`,
-      "Check-ins": (byHour[h] as number) ?? 0,
+      label: `${h.toString().padStart(2, "0")}:00`, "Check-ins": (byHour[h] as number) ?? 0,
     }));
   }, [attendanceStats]);
 
-  const revenueToday = useMemo(
-    () => members.filter((m) => m.startDate?.startsWith(today)).reduce((s, m) => s + inferPrice(m.packageName || ""), 0),
-    [members, today],
-  );
-  const revenueThisMonth = useMemo(
-    () => members.filter((m) => m.startDate?.startsWith(thisMonth)).reduce((s, m) => s + inferPrice(m.packageName || ""), 0),
-    [members, thisMonth],
-  );
-  const revenueYTD = useMemo(
-    () => members.filter((m) => m.startDate?.startsWith(new Date().getFullYear().toString())).reduce((s, m) => s + inferPrice(m.packageName || ""), 0),
-    [members],
-  );
-  const activeMembers = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
-  const expiredMembers = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
-  const churnRate = members.length > 0 ? Math.round((expiredMembers / members.length) * 100) : 0;
+  // KPIs computed from FILTERED members
+  const totalRevenue = useMemo(() => members.reduce((s, m) => s + inferPrice(m.packageName || ""), 0), [members]);
+  const activeCount = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
+  const expiredCount = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
+  const churnRate = members.length > 0 ? Math.round((expiredCount / members.length) * 100) : 0;
+  const avgRevenue = members.length > 0 ? Math.round(totalRevenue / members.length) : 0;
+
+  // Label for the period
+  const periodLabel = useMemo(() => {
+    if (datePreset === "all") return `${members.length} total enrollments`;
+    if (datePreset === "custom" && activeDateRange) return `${activeDateRange.from} → ${activeDateRange.to}`;
+    return DATE_PRESETS.find((p) => p.key === datePreset)?.label ?? "";
+  }, [datePreset, members.length, activeDateRange]);
+
+  const kpis = [
+    { label: "Total Revenue", value: `GH₵${totalRevenue.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: periodLabel },
+    { label: "Avg per Enrollment", value: `GH₵${avgRevenue.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.length} enrollments in view` },
+    { label: "Churn Rate", value: `${churnRate}%`, icon: TrendingDown, color: churnRate > 20 ? "text-destructive" : "text-amber-400", sub: `${expiredCount} expired in view` },
+    { label: "Active Members", value: activeCount.toString(), icon: ArrowUpRight, color: "text-amber-400", sub: `of ${members.length} in current filter` },
+  ];
 
   const transactions = useMemo(
-    () =>
-      members
-        .filter((m) => m.startDate)
-        .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""))
-        .slice(0, 20)
-        .map((m, i) => ({
-          id: `TXN-${String(i + 1).padStart(3, "0")}`,
-          member: m.name || m.employeeNo,
-          type: m.packageName || "Membership",
-          amount: inferPrice(m.packageName || ""),
-          status: m.computedStatus === "active" ? "Paid" : "Expired",
-          date: m.startDate ?? "",
-        })),
+    () => members
+      .filter((m) => m.startDate)
+      .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""))
+      .map((m, i) => ({
+        id: `TXN-${String(i + 1).padStart(3, "0")}`,
+        member: m.name || m.employeeNo,
+        type: m.packageName || "Membership",
+        amount: inferPrice(m.packageName || ""),
+        status: m.computedStatus === "active" ? "Paid" : "Expired",
+        date: m.startDate ?? "",
+      })),
     [members],
   );
 
   const handleRefresh = () => { refetchMembers(); refetchStats(); };
 
-  const kpis = [
-    { label: "Revenue Today", value: `GH₵${revenueToday.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: `${members.filter((m) => m.startDate?.startsWith(today)).length} new enrollments` },
-    { label: "Revenue This Month", value: `GH₵${revenueThisMonth.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.filter((m) => m.startDate?.startsWith(thisMonth)).length} enrollments` },
-    { label: "Churn Rate", value: `${churnRate}%`, icon: TrendingDown, color: churnRate > 20 ? "text-destructive" : "text-amber-400", sub: `${expiredMembers} expired members` },
-    { label: "YTD Revenue", value: `GH₵${revenueYTD.toLocaleString()}`, icon: ArrowUpRight, color: "text-amber-400", sub: `${activeMembers} active members` },
-  ];
-
   return (
     <div className="space-y-6">
+      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Financials & Ledger</h2>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">Live revenue tracking from member enrollment data</p>
+          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking from member enrollment data</p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleRefresh}
-          className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary"
-          data-testid="button-refresh-financials"
-        >
-          <RefreshCw className={`h-3 w-3 mr-1.5 ${membersLoading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => setShowFilters((v) => !v)}
+            className={`rounded-none font-mono text-xs ${showFilters || activeFilterCount > 0 ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
+            <Filter className="h-3 w-3 mr-1.5" />
+            Filters
+            {activeFilterCount > 0 && (
+              <span className="ml-1.5 bg-primary text-black rounded-sm px-1 py-0 text-[9px] font-bold leading-4">{activeFilterCount}</span>
+            )}
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleRefresh}
+            className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${membersLoading ? "animate-spin" : ""}`} /> Refresh
+          </Button>
+        </div>
       </div>
+
+      {/* Filter panel */}
+      {showFilters && (
+        <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono uppercase tracking-widest text-primary flex items-center gap-1.5">
+              <Filter className="h-3 w-3" /> Filter Records
+            </span>
+            {activeFilterCount > 0 && (
+              <button onClick={clearFilters}
+                className="text-[10px] font-mono text-muted-foreground hover:text-destructive flex items-center gap-1 transition-colors">
+                <X className="h-3 w-3" /> Clear all
+              </button>
+            )}
+          </div>
+
+          {/* Date presets */}
+          <div className="space-y-2">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Calendar className="h-3 w-3" /> Enrollment Date Range
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {DATE_PRESETS.map((p) => (
+                <button key={p.key} onClick={() => setDatePreset(p.key)}
+                  className={`px-3 py-1 text-[10px] font-mono rounded-sm border transition-all ${datePreset === p.key ? "bg-primary/15 text-primary border-primary/50" : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"}`}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            {/* Custom date inputs */}
+            {datePreset === "custom" && (
+              <div className="flex gap-3 items-center pt-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-muted-foreground">From</span>
+                  <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary" />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-muted-foreground">To</span>
+                  <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary" />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Package + Status in a row */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
+              <div className="relative">
+                <select value={packageFilter} onChange={(e) => setPackageFilter(e.target.value)}
+                  className="w-full h-8 appearance-none rounded-none border border-border bg-background px-3 pr-7 text-xs font-mono text-foreground focus:outline-none focus:border-primary">
+                  <option value="">All Packages</option>
+                  {packageNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <ChevronDown className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Membership Status</label>
+              <div className="flex gap-1.5">
+                {(["all", "active", "expired"] as StatusFilter[]).map((s) => (
+                  <button key={s} onClick={() => setStatusFilter(s)}
+                    className={`flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${statusFilter === s
+                      ? s === "active" ? "bg-primary/15 text-primary border-primary/50"
+                        : s === "expired" ? "bg-destructive/15 text-destructive border-destructive/50"
+                          : "bg-muted text-foreground border-border"
+                      : "border-border text-muted-foreground hover:border-primary/40"}`}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Active filter summary */}
+          {activeFilterCount > 0 && (
+            <div className="pt-1 flex flex-wrap gap-2">
+              {datePreset !== "all" && (
+                <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[10px] px-2 py-0.5 rounded-sm">
+                  {DATE_PRESETS.find((p) => p.key === datePreset)?.label}
+                  {datePreset === "custom" && activeDateRange ? `: ${activeDateRange.from} → ${activeDateRange.to}` : ""}
+                  <button type="button" onClick={() => { setDatePreset("all"); setCustomFrom(""); setCustomTo(""); }} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
+                </span>
+              )}
+              {packageFilter && (
+                <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[10px] px-2 py-0.5 rounded-sm">
+                  {packageFilter}
+                  <button type="button" onClick={() => setPackageFilter("")} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
+                </span>
+              )}
+              {statusFilter !== "all" && (
+                <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${statusFilter === "active" ? "bg-primary/10 border-primary/20 text-primary" : "bg-destructive/10 border-destructive/20 text-destructive"}`}>
+                  {statusFilter}
+                  <button type="button" onClick={() => setStatusFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
+                </span>
+              )}
+              <span className="font-mono text-[10px] text-muted-foreground self-center">
+                → {members.length} of {allMembers.length} enrollments
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -234,19 +393,18 @@ export default function FinancialsTab() {
         ))}
       </div>
 
-      {/* Main Revenue Chart */}
+      {/* Main Revenue Chart — always shows full timeline regardless of filters */}
       <div className="border border-border bg-card rounded-sm">
         <div className="p-5 border-b border-border flex items-center gap-3">
           <TrendingUp className="h-4 w-4 text-primary" />
           <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Revenue Trend</span>
+          {activeFilterCount > 0 && (
+            <span className="text-[9px] font-mono text-muted-foreground/50 ml-0 italic">full timeline — filters apply to KPIs & table only</span>
+          )}
           <div className="ml-auto flex gap-1">
             {(["monthly", "daily"] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                data-testid={`view-${v}`}
-                className={`px-3 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${view === v ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
-              >
+              <button key={v} onClick={() => setView(v)} data-testid={`view-${v}`}
+                className={`px-3 py-1 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${view === v ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}>
                 {v}
               </button>
             ))}
@@ -292,7 +450,7 @@ export default function FinancialsTab() {
         </div>
       </div>
 
-      {/* Two columns: check-in activity + new enrollments bar */}
+      {/* Two columns: hourly check-ins + enrollment vs churn */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="border border-border bg-card rounded-sm">
           <div className="p-4 border-b border-border flex items-center gap-2">
@@ -331,14 +489,19 @@ export default function FinancialsTab() {
         </div>
       </div>
 
-      {/* Transactions Table */}
+      {/* Transactions table — filtered */}
       <div className="border border-border bg-card rounded-sm">
-        <div className="p-5 border-b border-border flex items-center gap-2">
+        <div className="p-5 border-b border-border flex items-center gap-2 flex-wrap">
           <Banknote className="h-4 w-4 text-primary" />
-          <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Recent Transactions</span>
+          <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Transactions</span>
+          {activeFilterCount > 0 && (
+            <span className="text-[10px] font-mono text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-sm">
+              filtered
+            </span>
+          )}
           <span className="ml-auto text-xs font-mono text-muted-foreground">{transactions.length} records</span>
         </div>
-        <div className="overflow-x-auto max-h-72 overflow-y-auto">
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
           <table className="w-full">
             <thead className="sticky top-0 bg-card z-10">
               <tr className="border-b border-border">
@@ -348,21 +511,17 @@ export default function FinancialsTab() {
               </tr>
             </thead>
             <tbody>
-              {transactions.length === 0 && !membersLoading && (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center text-muted-foreground font-mono text-sm">
-                    No members enrolled yet — add members to see transactions
-                  </td>
-                </tr>
-              )}
               {membersLoading && (
-                <tr>
-                  <td colSpan={6} className="p-8 text-center">
-                    <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
-                      <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
-                    </div>
-                  </td>
-                </tr>
+                <tr><td colSpan={6} className="p-8 text-center">
+                  <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
+                    <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
+                  </div>
+                </td></tr>
+              )}
+              {!membersLoading && transactions.length === 0 && (
+                <tr><td colSpan={6} className="p-8 text-center text-muted-foreground font-mono text-sm">
+                  {activeFilterCount > 0 ? "No records match the current filters" : "No members enrolled yet"}
+                </td></tr>
               )}
               {transactions.map((t) => (
                 <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">

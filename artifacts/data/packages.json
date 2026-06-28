@@ -7,11 +7,12 @@
     "months": 1,
     "features": [
       "Gym access",
-      "Locker"
+      "Locker",
+      "massage"
     ],
     "active": true,
     "createdAt": "2026-06-28T21:19:24.965Z",
-    "updatedAt": "2026-06-28T21:21:18.302Z"
+    "updatedAt": "2026-06-28T21:28:17.522Z"
   },
   {
     "id": "pkg_monthly_premium",
@@ -47,8 +48,11 @@
     "price": 550,
     "duration": 1,
     "months": 1,
-    "features": [],
+    "features": [
+      "massage"
+    ],
     "active": true,
-    "createdAt": "2026-06-28T21:22:07.775Z"
+    "createdAt": "2026-06-28T21:22:07.775Z",
+    "updatedAt": "2026-06-28T21:28:02.854Z"
   }
 ]
