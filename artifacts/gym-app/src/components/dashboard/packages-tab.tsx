@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Package, Plus, Pencil, Trash2, RefreshCw, Check, X, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,33 +38,60 @@ async function apiFetch(path: string, opts?: RequestInit) {
 /* ── Feature list editor ─────────────────────────────────────────────────── */
 function FeaturesEditor({ features, onChange }: { features: string[]; onChange: (f: string[]) => void }) {
   const [draft, setDraft] = useState("");
-  const add = () => {
-    const v = draft.trim();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const commit = (currentDraft: string) => {
+    const v = currentDraft.trim();
     if (v && !features.includes(v)) onChange([...features, v]);
     setDraft("");
+    inputRef.current?.focus();
   };
+
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Input value={draft} onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
-          placeholder="Add feature and press Enter"
-          className="bg-background border-border font-mono text-xs focus-visible:border-primary" />
-        <Button type="button" size="sm" variant="outline" onClick={add}
-          className="rounded-none border-border shrink-0">
-          <Plus className="h-3 w-3" />
-        </Button>
+        <input
+          ref={inputRef}
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              commit(draft);
+            }
+          }}
+          placeholder="Type a feature, then press Enter or +"
+          className="flex h-9 w-full rounded-none border border-border bg-background px-3 py-1 text-xs font-mono shadow-sm transition-colors placeholder:text-muted-foreground/50 focus-visible:outline-none focus-visible:border-primary"
+        />
+        <button
+          type="button"
+          onMouseDown={(e) => {
+            e.preventDefault(); // keep input focused, prevent blur before commit
+            commit(draft);
+          }}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-none border border-border bg-background text-muted-foreground hover:text-primary hover:border-primary transition-colors shrink-0"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         {features.map((f) => (
           <span key={f} className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[11px] px-2 py-0.5 rounded-sm">
             {f}
-            <button onClick={() => onChange(features.filter((x) => x !== f))} className="hover:text-destructive">
+            <button
+              type="button"
+              onClick={() => onChange(features.filter((x) => x !== f))}
+              className="hover:text-destructive leading-none"
+            >
               <X className="h-2.5 w-2.5" />
             </button>
           </span>
         ))}
-        {features.length === 0 && <span className="text-[11px] font-mono text-muted-foreground/50">No features yet</span>}
+        {features.length === 0 && (
+          <span className="text-[11px] font-mono text-muted-foreground/50">No features added yet</span>
+        )}
       </div>
     </div>
   );

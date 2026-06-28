@@ -2,7 +2,7 @@
   {
     "id": "pkg_monthly_basic",
     "name": "Monthly Basic",
-    "price": 2500,
+    "price": 2000,
     "duration": 30,
     "months": 1,
     "features": [
@@ -10,7 +10,8 @@
       "Locker"
     ],
     "active": true,
-    "createdAt": "2026-06-28T21:19:24.965Z"
+    "createdAt": "2026-06-28T21:19:24.965Z",
+    "updatedAt": "2026-06-28T21:21:18.302Z"
   },
   {
     "id": "pkg_monthly_premium",
@@ -41,17 +42,13 @@
     "createdAt": "2026-06-28T21:19:24.965Z"
   },
   {
-    "id": "pkg_annual",
-    "name": "Annual",
-    "price": 35000,
-    "duration": 365,
-    "months": 12,
-    "features": [
-      "All Quarterly",
-      "Unlimited PT",
-      "Nutrition plan"
-    ],
+    "id": "pkg_18bb8c39-57c7-4a7d-924d-b23b821926cc",
+    "name": "Walk-In",
+    "price": 550,
+    "duration": 1,
+    "months": 1,
+    "features": [],
     "active": true,
-    "createdAt": "2026-06-28T21:19:24.965Z"
+    "createdAt": "2026-06-28T21:22:07.775Z"
   }
 ]
