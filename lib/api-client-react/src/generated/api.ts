@@ -22,6 +22,7 @@ import type {
 import type {
   AttendanceList,
   AttendanceStats,
+  BulkSyncResults,
   CardInput,
   CardList,
   CommandResult,
@@ -2053,6 +2054,76 @@ export const useUploadFaceToDevice = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUploadFaceToDeviceMutationOptions(options));
+    }
+
+export const getBulkSyncMembersToDeviceUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/hik/devices/${deviceId}/bulk-sync`
+}
+
+/**
+ * @summary Push all active members (user record + stored card + stored face) to a single Hikvision device
+ */
+export const bulkSyncMembersToDevice = async (deviceId: string, options?: RequestInit): Promise<BulkSyncResults> => {
+
+  return customFetch<BulkSyncResults>(getBulkSyncMembersToDeviceUrl(deviceId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getBulkSyncMembersToDeviceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bulkSyncMembersToDevice>>, TError,{deviceId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof bulkSyncMembersToDevice>>, TError,{deviceId: string}, TContext> => {
+
+const mutationKey = ['bulkSyncMembersToDevice'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof bulkSyncMembersToDevice>>, {deviceId: string}> = (props) => {
+          const {deviceId} = props ?? {};
+
+          return  bulkSyncMembersToDevice(deviceId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BulkSyncMembersToDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof bulkSyncMembersToDevice>>>
+
+    export type BulkSyncMembersToDeviceMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Push all active members (user record + stored card + stored face) to a single Hikvision device
+ */
+export const useBulkSyncMembersToDevice = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof bulkSyncMembersToDevice>>, TError,{deviceId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof bulkSyncMembersToDevice>>,
+        TError,
+        {deviceId: string},
+        TContext
+      > => {
+      return useMutation(getBulkSyncMembersToDeviceMutationOptions(options));
     }
 
 export const getSyncMemberToDevicesUrl = (memberId: string,) => {

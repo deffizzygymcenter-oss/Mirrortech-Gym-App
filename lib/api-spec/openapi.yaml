@@ -505,6 +505,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/SuccessResult"
 
+  /hik/devices/{deviceId}/bulk-sync:
+    post:
+      operationId: bulkSyncMembersToDevice
+      tags: [devices]
+      summary: Push all active members (user record + stored card + stored face) to a single Hikvision device
+      parameters:
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Per-member sync results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkSyncResults"
+
   /hik/members/{memberId}/sync-to-devices:
     post:
       operationId: syncMemberToDevices
@@ -1009,6 +1028,42 @@ components:
         memberName:
           type: string
       required: [statuses, employeeNo, memberName]
+
+    BulkSyncMemberResult:
+      type: object
+      properties:
+        employeeNo:
+          type: string
+        name:
+          type: string
+        pushed:
+          type: boolean
+        cardPushed:
+          type: ["boolean", "null"]
+        facePushed:
+          type: ["boolean", "null"]
+        error:
+          type: ["string", "null"]
+      required: [employeeNo, name, pushed]
+
+    BulkSyncResults:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        deviceName:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkSyncMemberResult"
+        pushed:
+          type: integer
+        failed:
+          type: integer
+        total:
+          type: integer
+      required: [deviceId, deviceName, results, pushed, failed, total]
 
     FingerprintPushInput:
       type: object

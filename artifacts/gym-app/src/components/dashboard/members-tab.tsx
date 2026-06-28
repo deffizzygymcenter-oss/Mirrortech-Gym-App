@@ -34,6 +34,11 @@ import {
   Clock,
   Filter,
   Key,
+  CreditCard,
+  Camera,
+  Fingerprint,
+  QrCode,
+  Wifi,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
@@ -51,6 +56,10 @@ interface Member {
   startDate?: string;
   endDate?: string;
   computedStatus?: string;
+  credentialType?: string;
+  cardNo?: string;
+  hasFaceEnrolled?: boolean;
+  lastSyncedAt?: string;
 }
 
 interface CsvRow {
@@ -811,12 +820,41 @@ export default function MembersTab() {
                 </div>
               </div>
 
-              <div className="mt-3">
+              <div className="mt-3 flex items-center justify-between gap-2 flex-wrap">
                 <Badge
                   className={`text-[10px] font-mono tracking-widest rounded-sm border px-2 ${m.computedStatus === "active" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}
                 >
                   {(m.computedStatus ?? "").toUpperCase()}
                 </Badge>
+                <div className="flex items-center gap-1">
+                  {/* Credential type badge */}
+                  {m.credentialType === "rfid" && (
+                    <span title={m.cardNo ? `Card: ${m.cardNo}` : "RFID — no card enrolled"} className={`flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded border ${m.cardNo ? "border-primary/30 text-primary bg-primary/5" : "border-border text-muted-foreground/40"}`}>
+                      <CreditCard className="h-2.5 w-2.5" /> RFID
+                    </span>
+                  )}
+                  {m.credentialType === "face" && (
+                    <span title={m.hasFaceEnrolled ? "Face enrolled & synced" : "Face — not yet enrolled"} className={`flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded border ${m.hasFaceEnrolled ? "border-secondary/30 text-secondary bg-secondary/5" : "border-border text-muted-foreground/40"}`}>
+                      <Camera className="h-2.5 w-2.5" /> FACE
+                    </span>
+                  )}
+                  {m.credentialType === "fingerprint" && (
+                    <span title="Fingerprint" className="flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded border border-border text-muted-foreground/40">
+                      <Fingerprint className="h-2.5 w-2.5" /> FP
+                    </span>
+                  )}
+                  {(m.credentialType === "qr" || !m.credentialType) && (
+                    <span title="QR Code" className="flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded border border-border text-muted-foreground/40">
+                      <QrCode className="h-2.5 w-2.5" /> QR
+                    </span>
+                  )}
+                  {/* Synced indicator */}
+                  {m.lastSyncedAt && (
+                    <span title={`Last synced ${new Date(m.lastSyncedAt).toLocaleDateString("en-GH")}`} className="flex items-center gap-0.5 text-[9px] font-mono px-1.5 py-0.5 rounded border border-primary/20 text-primary/60 bg-primary/3">
+                      <Wifi className="h-2.5 w-2.5" />
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           ))}

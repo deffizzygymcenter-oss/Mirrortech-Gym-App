@@ -600,6 +600,68 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
   res.json({ statuses, employeeNo: member.employeeNo, memberName: member.name });
 });
 
+/* ── Bulk sync all active members to a single device ────────────────────────── */
+
+router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) => {
+  const { client, device } = getClient(paramStr(req.params.id));
+  const allMembers = readAllMembers() as Array<Record<string, string>>;
+  const now = new Date();
+  const activeMembers = allMembers.filter((m) => {
+    if (!m.endDate) return true;
+    return new Date(m.endDate) >= now;
+  });
+
+  const results: { employeeNo: string; name: string; pushed: boolean; cardPushed?: boolean; facePushed?: boolean; error?: string }[] = [];
+
+  for (const member of activeMembers) {
+    const r: (typeof results)[0] = { employeeNo: member.employeeNo, name: member.name, pushed: false };
+    try {
+      const userRes = await client.createUser({
+        employeeNo: member.employeeNo,
+        name: member.name,
+        startDate: member.startDate,
+        endDate: member.endDate,
+      });
+      r.pushed = userRes.status === 200;
+
+      if (member.cardNo) {
+        const cardRes = await client.addCard({
+          employeeNo: member.employeeNo,
+          cardNo: member.cardNo,
+          cardType: "normalCard",
+          leaderCard: "0",
+          startDate: member.startDate || now.toISOString().slice(0, 10),
+          endDate: member.endDate || new Date(now.getTime() + 31536000000).toISOString().slice(0, 10),
+        });
+        r.cardPushed = cardRes.status === 200;
+      }
+
+      const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
+      if (fs.existsSync(faceFilePath)) {
+        const photoB64 = fs.readFileSync(faceFilePath).toString("base64");
+        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64);
+        r.facePushed = faceRes.status === 200;
+      }
+
+      if (r.pushed) {
+        patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+      }
+    } catch (err) {
+      r.error = (err as Error).message;
+    }
+    results.push(r);
+  }
+
+  res.json({
+    deviceId: device.id,
+    deviceName: device.name,
+    results,
+    pushed: results.filter((r) => r.pushed).length,
+    failed: results.filter((r) => !r.pushed).length,
+    total: results.length,
+  });
+});
+
 /* ── Push fingerprint template to all devices ────────────────────────────────── */
 
 router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request, res: Response) => {

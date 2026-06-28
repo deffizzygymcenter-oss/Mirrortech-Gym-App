@@ -504,6 +504,30 @@ export const UploadFaceToDeviceResponse = zod.object({
 
 
 /**
+ * @summary Push all active members (user record + stored card + stored face) to a single Hikvision device
+ */
+export const BulkSyncMembersToDeviceParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const BulkSyncMembersToDeviceResponse = zod.object({
+  "deviceId": zod.string(),
+  "deviceName": zod.string(),
+  "results": zod.array(zod.object({
+  "employeeNo": zod.string(),
+  "name": zod.string(),
+  "pushed": zod.boolean(),
+  "cardPushed": zod.boolean().nullish(),
+  "facePushed": zod.boolean().nullish(),
+  "error": zod.string().nullish()
+})),
+  "pushed": zod.number(),
+  "failed": zod.number(),
+  "total": zod.number()
+})
+
+
+/**
  * @summary Sync a member's stored credentials (user record, RFID card, face photo) to all configured Hikvision devices
  */
 export const SyncMemberToDevicesParams = zod.object({

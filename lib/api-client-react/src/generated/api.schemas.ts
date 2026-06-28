@@ -273,6 +273,27 @@ export interface MemberSyncStatus {
   memberName: string;
 }
 
+export interface BulkSyncMemberResult {
+  employeeNo: string;
+  name: string;
+  pushed: boolean;
+  /** @nullable */
+  cardPushed?: boolean | null;
+  /** @nullable */
+  facePushed?: boolean | null;
+  /** @nullable */
+  error?: string | null;
+}
+
+export interface BulkSyncResults {
+  deviceId: string;
+  deviceName: string;
+  results: BulkSyncMemberResult[];
+  pushed: number;
+  failed: number;
+  total: number;
+}
+
 export interface FingerprintPushInput {
   /** Base64-encoded Hikvision fingerprint template captured via USB reader */
   templateBase64: string;

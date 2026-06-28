@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, getListDevicesQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Lock, Unlock, ShieldAlert, Plus, Trash2, Server, ServerCrash, RefreshCw } from "lucide-react";
+import { Lock, Unlock, ShieldAlert, Plus, Trash2, Server, ServerCrash, RefreshCw, Users, CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 
@@ -148,6 +148,31 @@ export default function AccessControlTab() {
 
 function DeviceCard({ device, onDelete, onAction }: { device: any, onDelete: (id:string)=>void, onAction: (action:any, id:string)=>void }) {
   const { data: status, isLoading, refetch } = useGetDeviceStatus(device.id, { query: { enabled: true, queryKey: ['deviceStatus', device.id], refetchInterval: 30000 } });
+  const [bulkSyncing, setBulkSyncing] = useState(false);
+  const [bulkResults, setBulkResults] = useState<{employeeNo:string;name:string;pushed:boolean;error?:string}[]|null>(null);
+  const [showBulkResults, setShowBulkResults] = useState(false);
+  const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
+
+  const handleBulkSync = async () => {
+    setBulkSyncing(true);
+    setBulkResults(null);
+    setShowBulkResults(false);
+    try {
+      const r = await fetch(`/api/hik/devices/${device.id}/bulk-sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      setBulkResults(data.results ?? []);
+      setShowBulkResults(true);
+    } catch {
+      setBulkResults([]);
+      setShowBulkResults(true);
+    } finally {
+      setBulkSyncing(false);
+    }
+  };
 
   const isOnline = status?.online;
 
@@ -206,6 +231,43 @@ function DeviceCard({ device, onDelete, onAction }: { device: any, onDelete: (id
             <ShieldAlert className="mr-2 h-3 w-3" /> INITIATE LOCKDOWN
           </Button>
         </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full font-mono text-xs border-primary/30 text-primary hover:bg-primary/10 disabled:opacity-40"
+          onClick={handleBulkSync}
+          disabled={!isOnline || bulkSyncing}
+        >
+          {bulkSyncing ? (
+            <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Syncing Members…</>
+          ) : (
+            <><Users className="mr-2 h-3 w-3" /> Sync All Active Members</>
+          )}
+        </Button>
+
+        {bulkResults !== null && (
+          <div className="space-y-1">
+            <button
+              onClick={() => setShowBulkResults((v) => !v)}
+              className="flex items-center gap-1.5 text-[10px] font-mono text-muted-foreground hover:text-foreground w-full"
+            >
+              {showBulkResults ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              {bulkResults.filter(r => r.pushed).length}/{bulkResults.length} members synced
+            </button>
+            {showBulkResults && (
+              <div className="max-h-32 overflow-y-auto space-y-0.5 rounded border border-border/50 p-1.5">
+                {bulkResults.map((r) => (
+                  <div key={r.employeeNo} className={`flex items-center gap-2 text-[10px] font-mono py-0.5 px-1 rounded ${r.pushed ? "text-primary" : "text-destructive"}`}>
+                    {r.pushed ? <CheckCircle className="h-2.5 w-2.5 flex-shrink-0" /> : <XCircle className="h-2.5 w-2.5 flex-shrink-0" />}
+                    <span className="truncate flex-1">{r.name || r.employeeNo}</span>
+                    {r.error && <span className="truncate text-destructive/70 max-w-[80px]" title={r.error}>err</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <Button 
           variant="ghost" 
