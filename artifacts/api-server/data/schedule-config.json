@@ -1,0 +1,15 @@
+{
+  "enabled": false,
+  "hour": 8,
+  "minute": 0,
+  "days": 7,
+  "channels": [
+    "email",
+    "whatsapp"
+  ],
+  "message": "Hi {name}! 👋\n\nThis is a friendly reminder from iSHIELD Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the iSHIELD family! 💪",
+  "subject": "Membership Renewal Reminder — {name}",
+  "lastRun": "2026-06-28T00:30:26.938Z",
+  "lastRunCount": 0,
+  "lastRunStatus": "ok"
+}
