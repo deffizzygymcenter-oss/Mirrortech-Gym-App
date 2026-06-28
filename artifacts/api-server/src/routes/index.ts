@@ -4,9 +4,13 @@ import membersRouter from "./members.js";
 import attendanceRouter from "./attendance.js";
 import hikvisionRouter from "./hikvision.js";
 import notificationsRouter from "./notifications.js";
+import authRouter from "./auth.js";
+import usersRouter from "./users.js";
 
 const router: IRouter = Router();
 
+router.use(authRouter);
+router.use(usersRouter);
 router.use(healthRouter);
 router.use(membersRouter);
 router.use(attendanceRouter);
