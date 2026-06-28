@@ -207,6 +207,15 @@ router.post("/members/:id/renew", (req: Request, res: Response) => {
   members[idx].renewalHistory!.push(entry);
 
   writeMembers(members);
+
+  // Fire-and-forget Hikvision sync — best effort, does not affect response
+  const hikPort = process.env.PORT ?? "8080";
+  fetch(`http://localhost:${hikPort}/api/hik/members/${encodeURIComponent(members[idx].id)}/sync-to-devices`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  }).catch(() => {});
+
   res.json({
     success: true,
     member: { ...members[idx], computedStatus: computeStatus(members[idx]) },

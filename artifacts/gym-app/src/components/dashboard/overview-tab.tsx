@@ -336,15 +336,20 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
               return (
                 <div
                   key={m.id}
-                  onClick={() => nav("members")}
-                  className={`rounded-sm border p-4 flex items-start gap-3 transition-all cursor-pointer hover:brightness-110 ${c.bg} ${c.border}`}
+                  className={`rounded-sm border p-4 flex items-start gap-3 transition-all ${c.bg} ${c.border}`}
                 >
-                  <div className={`w-9 h-9 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm border ${c.bg} ${c.border} ${c.text}`}>
+                  <div
+                    className={`w-9 h-9 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm border cursor-pointer hover:brightness-110 ${c.bg} ${c.border} ${c.text}`}
+                    onClick={() => nav("members")}
+                  >
                     {(m.name || "?").slice(0, 2).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
+                      <div
+                        className="cursor-pointer hover:opacity-80"
+                        onClick={() => nav("members")}
+                      >
                         <div className="font-display font-bold text-foreground text-sm truncate">{m.name}</div>
                         <div className={`font-mono text-[10px] ${c.text} mt-0.5`}>{m.employeeNo}</div>
                       </div>
@@ -357,6 +362,15 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
                       <span className="text-xs font-mono text-muted-foreground truncate">
                         {m.packageName || "Membership"} — expires {new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}
                       </span>
+                    </div>
+                    <div className="mt-3 pt-3 border-t border-border/30">
+                      <button
+                        onClick={() => nav("onboarding")}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors font-mono text-[10px] font-bold"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                        Renew Membership
+                      </button>
                     </div>
                   </div>
                 </div>

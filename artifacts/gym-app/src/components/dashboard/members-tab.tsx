@@ -603,7 +603,7 @@ export default function MembersTab() {
   };
 
   function openHistory(m: Member) {
-    setHistoryTarget({ employeeNo: m.employeeNo, name: m.name });
+    setHistoryTarget({ employeeNo: m.employeeNo, name: m.name, id: m.id });
     setHistoryOpen(true);
   }
 
