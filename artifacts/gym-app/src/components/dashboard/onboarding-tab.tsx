@@ -5,12 +5,13 @@ import {
   Wand2, Shield, Package, Printer, Download, RefreshCw,
   CheckCircle, AlertTriangle, User, Phone, Mail, Heart,
   Calendar, CreditCard, Zap, Users, Wallet, Receipt, Banknote,
-  Smartphone, Hash,
+  Smartphone, Hash, Key,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useUpsertMember, useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 
 interface FormData {
   name: string; phone: string; email: string;
@@ -488,7 +489,9 @@ function Step5({ f }: { f: FormData }) {
 }
 
 /* ── Step 6 — Pass & Receipt ── */
-function Step6({ f, receiptNumber, onReset }: { f: FormData; receiptNumber: string; onReset: () => void }) {
+function Step6({ f, receiptNumber, onReset, onEnrollCredentials }: {
+  f: FormData; receiptNumber: string; onReset: () => void; onEnrollCredentials?: () => void;
+}) {
   const payload = qrPayload(f);
   return (
     <div className="space-y-6">
@@ -563,7 +566,7 @@ function Step6({ f, receiptNumber, onReset }: { f: FormData; receiptNumber: stri
           { done: true,  label: "QR pass generated",         sub: "Ready to print or download" },
           { done: true,  label: "Payment recorded",          sub: `GH₵${Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()} via ${PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}` },
           { done: f.credentialType === "qr", label: "Credential provisioned",   sub: f.credentialType === "qr" ? "QR pass issued above" : `${f.credentialType.toUpperCase()} — enroll at Access Control terminal` },
-          { done: false, label: "Sync to access hardware",   sub: "Push to Hikvision devices via Access Control tab" },
+          { done: f.credentialType !== "qr", label: "Sync to access hardware", sub: f.credentialType !== "qr" ? "Credential enrolled — sync hardware below" : "Push to Hikvision devices via Access Control tab" },
         ].map((step, i) => (
           <div key={i} className={`flex items-start gap-3 p-3 rounded-sm border ${step.done ? "border-primary/20 bg-primary/5" : "border-border bg-card/50"}`}>
             <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${step.done ? "bg-primary/20 border border-primary/40" : "border border-border"}`}>
@@ -576,6 +579,22 @@ function Step6({ f, receiptNumber, onReset }: { f: FormData; receiptNumber: stri
           </div>
         ))}
       </div>
+
+      {f.credentialType !== "qr" && onEnrollCredentials && (
+        <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 flex items-center justify-between gap-4">
+          <div>
+            <div className="font-mono text-xs font-bold text-amber-400 flex items-center gap-1.5">
+              <Key className="h-3.5 w-3.5" /> {f.credentialType.toUpperCase()} Credential Pending
+            </div>
+            <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
+              Enroll RFID card or capture face photo and push to Hikvision terminals now.
+            </div>
+          </div>
+          <Button onClick={onEnrollCredentials} className="rounded-none bg-amber-400 text-black hover:bg-amber-400/90 font-mono text-xs whitespace-nowrap flex-shrink-0">
+            <Key className="h-3.5 w-3.5 mr-1.5" /> Enroll Now
+          </Button>
+        </div>
+      )}
 
       <Button onClick={onReset} variant="outline" className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
         <UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboard Another Member
@@ -591,6 +610,8 @@ export default function OnboardingTab() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receiptNumber, setReceiptNumber] = useState("");
+  const [newMember, setNewMember] = useState<{ id: string; employeeNo: string; name: string; credentialType?: string; startDate?: string; endDate?: string } | null>(null);
+  const [enrollOpen, setEnrollOpen] = useState(false);
 
   const queryClient = useQueryClient();
   const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -638,8 +659,17 @@ export default function OnboardingTab() {
         },
       },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+          const saved = res as { id?: string; employeeNo?: string; name?: string };
+          setNewMember({
+            id: saved.id ?? "",
+            employeeNo: saved.employeeNo ?? form.employeeNo,
+            name: saved.name ?? form.name,
+            credentialType: form.credentialType,
+            startDate: form.startDate,
+            endDate: form.endDate,
+          });
           setStep(6);
           setSubmitting(false);
         },
@@ -651,7 +681,7 @@ export default function OnboardingTab() {
     );
   };
 
-  const handleReset = () => { setForm(EMPTY); setStep(1); setError(null); setReceiptNumber(""); };
+  const handleReset = () => { setForm(EMPTY); setStep(1); setError(null); setReceiptNumber(""); setNewMember(null); };
   const nextLabel = step === 5 ? (submitting ? "Registering…" : "Confirm & Register") : "Continue";
 
   return (
@@ -708,7 +738,7 @@ export default function OnboardingTab() {
           {step === 3 && <Step3 f={form} set={set} />}
           {step === 4 && <Step4 f={form} set={set} />}
           {step === 5 && <Step5 f={form} />}
-          {step === 6 && <Step6 f={form} receiptNumber={receiptNumber} onReset={handleReset} />}
+          {step === 6 && <Step6 f={form} receiptNumber={receiptNumber} onReset={handleReset} onEnrollCredentials={() => setEnrollOpen(true)} />}
         </div>
 
         {step < 6 && (
@@ -731,6 +761,12 @@ export default function OnboardingTab() {
           </div>
         )}
       </div>
+
+      <CredentialEnrollmentDialog
+        member={newMember}
+        open={enrollOpen}
+        onClose={() => setEnrollOpen(false)}
+      />
     </div>
   );
 }

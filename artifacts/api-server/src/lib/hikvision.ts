@@ -381,6 +381,124 @@ export class HikvisionClient {
     );
   }
 
+  _requestMultipart(
+    method: string,
+    path: string,
+    contentType: string,
+    bodyBuffer: Buffer,
+  ): Promise<HikvisionResponse> {
+    return new Promise((resolve, reject) => {
+      const transport = this.protocol === "https" ? https : http;
+      const baseHeaders: Record<string, string | number> = {
+        "Content-Type": contentType,
+        Accept: "application/json",
+        "Content-Length": bodyBuffer.length,
+      };
+      const options = {
+        hostname: this.host,
+        port: this.port,
+        path,
+        method,
+        timeout: this.timeout,
+        rejectUnauthorized: false,
+        headers: { ...baseHeaders },
+      };
+
+      const req1 = transport.request(options, (res1) => {
+        if (res1.statusCode === 401) {
+          const wwwAuth = res1.headers["www-authenticate"];
+          if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
+          res1.resume();
+          const authParams = this._parseWWWAuth(
+            Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth,
+          );
+          const authHeader = this._buildDigestAuth(method, path, authParams);
+          const req2 = transport.request(
+            { ...options, headers: { ...baseHeaders, Authorization: authHeader } },
+            (res2) => {
+              let data = "";
+              res2.on("data", (chunk) => (data += chunk));
+              res2.on("end", () => {
+                try {
+                  resolve({ status: res2.statusCode ?? 0, data: data ? JSON.parse(data) : {}, raw: data });
+                } catch {
+                  resolve({ status: res2.statusCode ?? 0, data: {}, raw: data });
+                }
+              });
+            },
+          );
+          req2.on("error", reject);
+          req2.on("timeout", () => { req2.destroy(); reject(new Error("Request timed out")); });
+          req2.write(bodyBuffer);
+          req2.end();
+        } else {
+          let data = "";
+          res1.on("data", (chunk) => (data += chunk));
+          res1.on("end", () => {
+            try {
+              resolve({ status: res1.statusCode ?? 0, data: data ? JSON.parse(data) : {}, raw: data });
+            } catch {
+              resolve({ status: res1.statusCode ?? 0, data: {}, raw: data });
+            }
+          });
+        }
+      });
+      req1.on("error", reject);
+      req1.on("timeout", () => { req1.destroy(); reject(new Error("Request timed out")); });
+      req1.write(bodyBuffer);
+      req1.end();
+    });
+  }
+
+  async createUser(user: {
+    employeeNo: string;
+    name: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<HikvisionResponse> {
+    const today = new Date().toISOString().slice(0, 10);
+    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
+      UserInfo: {
+        employeeNo: user.employeeNo,
+        name: user.name,
+        userType: "normal",
+        Valid: {
+          enable: true,
+          beginTime: `${user.startDate || today}T00:00:00`,
+          endTime: `${user.endDate || nextYear}T23:59:59`,
+        },
+      },
+    });
+  }
+
+  async uploadFaceBase64(
+    employeeNo: string,
+    base64Jpeg: string,
+    FDID = "1",
+  ): Promise<HikvisionResponse> {
+    const boundary = `BoundaryMixed${Date.now()}`;
+    const jsonMeta = JSON.stringify({
+      FaceDataRecord: [{ FDID, FPID: employeeNo, faceData: { img: { pictureFormat: "jpg" } } }],
+    });
+    const imgBuffer = Buffer.from(
+      base64Jpeg.replace(/^data:image\/\w+;base64,/, ""),
+      "base64",
+    );
+    const bodyBuffer = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${jsonMeta}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${imgBuffer.length}\r\n\r\n`),
+      imgBuffer,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return this._requestMultipart(
+      "POST",
+      `/ISAPI/Intelligent/FDLib/${FDID}/picture?format=json`,
+      `multipart/mixed; boundary=${boundary}`,
+      bodyBuffer,
+    );
+  }
+
   async ping(): Promise<boolean> {
     try {
       const res = await this.getDeviceInfo();

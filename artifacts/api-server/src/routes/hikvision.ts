@@ -4,6 +4,14 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 
+const MEMBERS_FILE_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../data/members.json",
+);
+function readAllMembers(): Record<string, unknown>[] {
+  try { return JSON.parse(fs.readFileSync(MEMBERS_FILE_PATH, "utf8")); } catch { return []; }
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
 const DEVICES_FILE = path.join(DATA_DIR, "devices.json");
@@ -383,6 +391,142 @@ router.get("/hik/devices/:id/fingerprints/capabilities", async (req: Request, re
   } catch (err) {
     res.json({ supported: false, error: (err as Error).message });
   }
+});
+
+/* ── User provisioning ─────────────────────────────────────────────────────── */
+
+router.post("/hik/devices/:id/users", async (req: Request, res: Response) => {
+  try {
+    const { client } = getClient(paramStr(req.params.id));
+    const { employeeNo, name, startDate, endDate } = req.body;
+    if (!employeeNo || !name) {
+      return void res.status(400).json({ error: "employeeNo and name are required" });
+    }
+    const result = await client.createUser({ employeeNo, name, startDate, endDate });
+    res.json({ success: result.status === 200, result: result.data, raw: result.raw });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── Face photo upload ─────────────────────────────────────────────────────── */
+
+router.post("/hik/devices/:id/faces", async (req: Request, res: Response) => {
+  try {
+    const { client } = getClient(paramStr(req.params.id));
+    const { employeeNo, photoBase64, fdid } = req.body;
+    if (!employeeNo || !photoBase64) {
+      return void res.status(400).json({ error: "employeeNo and photoBase64 are required" });
+    }
+    const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid || "1");
+    res.json({ success: result.status === 200, result: result.data, raw: result.raw });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── Bulk member sync to all devices ──────────────────────────────────────── */
+
+router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: Response) => {
+  const devices = loadDevices();
+  if (!devices.length) {
+    return void res.json({ results: [], message: "No devices configured" });
+  }
+  const members = readAllMembers();
+  const member = members.find(
+    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
+  ) as Record<string, string> | undefined;
+  if (!member) {
+    return void res.status(404).json({ error: "Member not found" });
+  }
+
+  const { photoBase64, cardNo, cardType } = req.body as {
+    photoBase64?: string;
+    cardNo?: string;
+    cardType?: string;
+  };
+
+  const results: { deviceId: string; deviceName: string; userPush: boolean; cardPush?: boolean; facePush?: boolean; error?: string }[] = [];
+
+  for (const device of devices) {
+    const r: (typeof results)[0] = { deviceId: device.id, deviceName: device.name, userPush: false };
+    try {
+      const client = new HikvisionClient(device);
+
+      // 1. Create user record on device
+      const userRes = await client.createUser({
+        employeeNo: member.employeeNo,
+        name: member.name,
+        startDate: member.startDate,
+        endDate: member.endDate,
+      });
+      r.userPush = userRes.status === 200;
+
+      // 2. Push RFID card if provided
+      if (cardNo) {
+        const cardRes = await client.addCard({
+          employeeNo: member.employeeNo,
+          cardNo,
+          cardType: cardType || "normalCard",
+          leaderCard: "0",
+          startDate: member.startDate || new Date().toISOString().slice(0, 10),
+          endDate: member.endDate || new Date(Date.now() + 31536000000).toISOString().slice(0, 10),
+        });
+        r.cardPush = cardRes.status === 200;
+      }
+
+      // 3. Push face photo if provided
+      if (photoBase64) {
+        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoBase64);
+        r.facePush = faceRes.status === 200;
+      }
+    } catch (err) {
+      r.error = (err as Error).message;
+    }
+    results.push(r);
+  }
+
+  res.json({ results, synced: results.filter((r) => r.userPush).length, total: devices.length });
+});
+
+/* ── Member sync status across all devices ────────────────────────────────── */
+
+router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Response) => {
+  const devices = loadDevices();
+  const members = readAllMembers();
+  const member = members.find(
+    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
+  ) as Record<string, string> | undefined;
+  if (!member) return void res.status(404).json({ error: "Member not found" });
+
+  const statuses: { deviceId: string; deviceName: string; online: boolean; hasCard: boolean; hasFace: boolean; error?: string }[] = [];
+
+  for (const device of devices) {
+    const s: (typeof statuses)[0] = { deviceId: device.id, deviceName: device.name, online: false, hasCard: false, hasFace: false };
+    try {
+      const client = new HikvisionClient(device);
+      s.online = await client.ping();
+      if (s.online) {
+        const [cards, faces] = await Promise.allSettled([
+          client.searchCards(1, 5, member.employeeNo),
+          client.searchFaces(member.employeeNo),
+        ]);
+        if (cards.status === "fulfilled") {
+          const cs = cards.value.data?.CardInfoSearch as Record<string, unknown> | undefined;
+          s.hasCard = ((cs?.totalMatches as number) || 0) > 0;
+        }
+        if (faces.status === "fulfilled") {
+          const fr = faces.value.data?.FaceDataRecord as unknown[] | undefined;
+          s.hasFace = Array.isArray(fr) && fr.length > 0;
+        }
+      }
+    } catch (err) {
+      s.error = (err as Error).message;
+    }
+    statuses.push(s);
+  }
+
+  res.json({ statuses, employeeNo: member.employeeNo, memberName: member.name });
 });
 
 export default router;

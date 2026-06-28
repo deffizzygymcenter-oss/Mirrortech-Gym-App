@@ -33,9 +33,11 @@ import {
   History,
   Clock,
   Filter,
+  Key,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
+import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -555,6 +557,8 @@ export default function MembersTab() {
   const [importOpen, setImportOpen] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [credentialMember, setCredentialMember] = useState<Member | null>(null);
+  const [credentialOpen, setCredentialOpen] = useState(false);
 
   const queryClient = useQueryClient();
   const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -784,6 +788,16 @@ export default function MembersTab() {
                 <History className="h-3 w-3" />
               </button>
 
+              {/* Credential button */}
+              <button
+                onClick={() => { setCredentialMember(m); setCredentialOpen(true); }}
+                className="absolute top-3 right-[68px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-amber-400/40 hover:bg-amber-400/10 flex items-center justify-center transition-all text-muted-foreground hover:text-amber-400"
+                title="Enroll credentials"
+                data-testid={`button-credential-${m.id}`}
+              >
+                <Key className="h-3 w-3" />
+              </button>
+
               <div className="mt-3 grid grid-cols-2 gap-2 pt-3 border-t border-border">
                 <div>
                   <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Package</div>
@@ -812,6 +826,11 @@ export default function MembersTab() {
       {/* Dialogs */}
       <AddMemberDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
       <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
+      <CredentialEnrollmentDialog
+        member={credentialMember}
+        open={credentialOpen}
+        onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
+      />
 
       {/* History Sheet */}
       <MemberHistorySheet
