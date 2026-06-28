@@ -19,6 +19,10 @@ import {
   ChevronUp,
   Loader2,
   History,
+  CalendarClock,
+  Play,
+  ToggleLeft,
+  ToggleRight,
 } from "lucide-react";
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
@@ -54,6 +58,19 @@ interface NotifLog {
   channels: string[];
   sentAt: string;
   status: "ok" | "partial" | "failed";
+}
+
+interface ScheduleConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  days: number;
+  channels: ("email" | "whatsapp")[];
+  message: string;
+  subject: string;
+  lastRun: string | null;
+  lastRunCount: number;
+  lastRunStatus: "ok" | "partial" | "failed" | null;
 }
 
 const DEFAULT_MESSAGE =
@@ -191,6 +208,12 @@ export default function MarketingTab() {
   const [log, setLog] = useState<NotifLog[]>([]);
   const [showLog, setShowLog] = useState(false);
   const [preview, setPreview] = useState<ExpiringMember | null>(null);
+  const [schedule, setSchedule] = useState<ScheduleConfig | null>(null);
+  const [scheduleNextRun, setScheduleNextRun] = useState<string | null>(null);
+  const [scheduleExpanded, setScheduleExpanded] = useState(false);
+  const [scheduleSaving, setScheduleSaving] = useState(false);
+  const [runningNow, setRunningNow] = useState(false);
+  const [runNowResult, setRunNowResult] = useState<{ sent: number; failed: number; skipped: number } | null>(null);
 
   function fetchConfig() {
     fetch("/api/notifications/config")
@@ -219,7 +242,58 @@ export default function MarketingTab() {
       .catch(() => {});
   }
 
-  useEffect(() => { fetchConfig(); fetchLog(); }, []);
+  function fetchSchedule() {
+    fetch("/api/notifications/schedule")
+      .then((r) => r.json())
+      .then((d: { config: ScheduleConfig; nextRun: string | null }) => {
+        setSchedule(d.config);
+        setScheduleNextRun(d.nextRun);
+      })
+      .catch(() => {});
+  }
+
+  async function saveSchedule(updates: Partial<ScheduleConfig>) {
+    if (!schedule) return;
+    const updated = { ...schedule, ...updates };
+    setSchedule(updated);
+    setScheduleSaving(true);
+    try {
+      const res = await fetch("/api/notifications/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updated),
+      });
+      const d = (await res.json()) as { config: ScheduleConfig; nextRun: string | null };
+      setSchedule(d.config);
+      setScheduleNextRun(d.nextRun);
+    } catch { /**/ } finally {
+      setScheduleSaving(false);
+    }
+  }
+
+  async function handleRunNow() {
+    setRunningNow(true);
+    setRunNowResult(null);
+    try {
+      const res = await fetch("/api/notifications/schedule/run-now", { method: "POST" });
+      const d = (await res.json()) as { sent: number; failed: number; skipped: number };
+      setRunNowResult(d);
+      fetchLog();
+      fetchSchedule();
+    } catch { /**/ } finally {
+      setRunningNow(false);
+    }
+  }
+
+  function toggleScheduleChannel(ch: "email" | "whatsapp") {
+    if (!schedule) return;
+    const chs = schedule.channels.includes(ch)
+      ? schedule.channels.filter((c) => c !== ch)
+      : [...schedule.channels, ch];
+    void saveSchedule({ channels: chs });
+  }
+
+  useEffect(() => { fetchConfig(); fetchLog(); fetchSchedule(); }, []);
   useEffect(() => { fetchExpiring(); }, [days]);
 
   function toggleMember(id: string) {
@@ -558,6 +632,180 @@ export default function MarketingTab() {
           )}
         </div>
       </div>
+
+      {/* ── Auto-Schedule Panel ── */}
+      {schedule && (
+        <div className="border border-border bg-card rounded-sm overflow-hidden">
+          {/* Header */}
+          <div
+            className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-primary/5 transition-colors"
+            onClick={() => setScheduleExpanded((v) => !v)}
+          >
+            <div className="flex items-center gap-3">
+              <CalendarClock className="h-4 w-4 text-primary" />
+              <span className="font-mono text-xs uppercase tracking-wider text-foreground">Auto-Schedule</span>
+              <div className="flex items-center gap-1.5">
+                {schedule.enabled ? (
+                  <><span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                  <span className="font-mono text-[10px] text-primary">Active</span></>
+                ) : (
+                  <><span className="w-1.5 h-1.5 rounded-full bg-muted-foreground" />
+                  <span className="font-mono text-[10px] text-muted-foreground">Off</span></>
+                )}
+              </div>
+              {scheduleSaving && <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
+            </div>
+            <div className="flex items-center gap-3">
+              {scheduleNextRun && (
+                <span className="font-mono text-[10px] text-muted-foreground hidden sm:block">
+                  Next: {new Date(scheduleNextRun).toLocaleString("en-PH", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
+                </span>
+              )}
+              {scheduleExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+            </div>
+          </div>
+
+          {/* Body */}
+          {scheduleExpanded && (
+            <div className="border-t border-border px-4 py-4 space-y-5">
+              {/* Enable toggle */}
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-mono text-xs text-foreground">Daily auto-send</div>
+                  <div className="font-mono text-[10px] text-muted-foreground mt-0.5">
+                    Automatically send renewal reminders every day at the set time
+                  </div>
+                </div>
+                <button
+                  onClick={() => void saveSchedule({ enabled: !schedule.enabled })}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm border font-mono text-xs transition-all ${schedule.enabled ? "bg-primary/10 text-primary border-primary/40 hover:bg-primary/20" : "border-border text-muted-foreground hover:text-foreground"}`}
+                >
+                  {schedule.enabled
+                    ? <><ToggleRight className="h-4 w-4" /> Enabled</>
+                    : <><ToggleLeft className="h-4 w-4" /> Disabled</>
+                  }
+                </button>
+              </div>
+
+              {/* Time + Days + Channels */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {/* Time */}
+                <div className="space-y-1.5">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Send time (daily)</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={schedule.hour}
+                      onChange={(e) => void saveSchedule({ hour: Number(e.target.value) })}
+                      className="flex-1 bg-background border border-border text-foreground font-mono text-xs px-2 py-1.5 rounded-sm focus:outline-none focus:border-primary"
+                    >
+                      {Array.from({ length: 24 }, (_, i) => (
+                        <option key={i} value={i}>
+                          {String(i).padStart(2, "0")}h
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={schedule.minute}
+                      onChange={(e) => void saveSchedule({ minute: Number(e.target.value) })}
+                      className="flex-1 bg-background border border-border text-foreground font-mono text-xs px-2 py-1.5 rounded-sm focus:outline-none focus:border-primary"
+                    >
+                      {[0, 15, 30, 45].map((m) => (
+                        <option key={m} value={m}>:{String(m).padStart(2, "0")}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Days window */}
+                <div className="space-y-1.5">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Notify expiring within</label>
+                  <div className="flex gap-1">
+                    {([7, 14, 30] as const).map((d) => (
+                      <button
+                        key={d}
+                        onClick={() => void saveSchedule({ days: d })}
+                        className={`flex-1 py-1.5 text-xs font-mono rounded-sm border transition-all ${schedule.days === d ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Channels */}
+                <div className="space-y-1.5">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
+                  <div className="flex gap-2">
+                    {(["email", "whatsapp"] as const).map((ch) => {
+                      const active = schedule.channels.includes(ch);
+                      return (
+                        <button
+                          key={ch}
+                          onClick={() => toggleScheduleChannel(ch)}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 text-xs font-mono rounded-sm border transition-all ${active ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
+                        >
+                          {ch === "email" ? <Mail className="h-3 w-3" /> : <MessageSquare className="h-3 w-3" />}
+                          {ch === "email" ? "Email" : "WA"}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Last run + Next run info */}
+              <div className="flex flex-wrap gap-4 pt-1">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    Last run: {schedule.lastRun
+                      ? `${new Date(schedule.lastRun).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${schedule.lastRunCount} sent`
+                      : "Never"}
+                  </span>
+                  {schedule.lastRunStatus && (
+                    <span className={`font-mono text-[9px] uppercase ${schedule.lastRunStatus === "ok" ? "text-primary" : schedule.lastRunStatus === "partial" ? "text-amber-400" : "text-destructive"}`}>
+                      {schedule.lastRunStatus}
+                    </span>
+                  )}
+                </div>
+                {scheduleNextRun && (
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      Next: {new Date(scheduleNextRun).toLocaleString("en-PH", { weekday: "long", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Run now */}
+              <div className="flex items-center gap-3 pt-1 border-t border-border">
+                <Button
+                  onClick={() => void handleRunNow()}
+                  disabled={runningNow}
+                  variant="outline"
+                  className="font-mono text-xs uppercase tracking-wider h-9 px-4 border-primary/40 text-primary hover:bg-primary/10"
+                >
+                  {runningNow
+                    ? <><Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />Running…</>
+                    : <><Play className="h-3.5 w-3.5 mr-2" />Run Now</>
+                  }
+                </Button>
+                {runNowResult && (
+                  <div className="flex items-center gap-3 font-mono text-xs">
+                    <span className="text-primary">✓ {runNowResult.sent} sent</span>
+                    {runNowResult.failed > 0 && <span className="text-destructive">✗ {runNowResult.failed} failed</span>}
+                    {runNowResult.skipped > 0 && <span className="text-muted-foreground">{runNowResult.skipped} skipped</span>}
+                  </div>
+                )}
+                <span className="font-mono text-[10px] text-muted-foreground ml-auto">
+                  Uses the current message template from the Compose panel above
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Send Log ── */}
       {showLog && (

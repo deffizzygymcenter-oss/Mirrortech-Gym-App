@@ -3,6 +3,14 @@ import fs from "fs";
 import path from "path";
 import nodemailer from "nodemailer";
 import { fileURLToPath } from "url";
+import {
+  readScheduleConfig,
+  writeScheduleConfig,
+  computeNextRun,
+  runNotificationJob,
+  restartScheduler,
+  type ScheduleConfig,
+} from "../scheduler.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -318,6 +326,36 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
   }
 
   res.json({ results });
+});
+
+/* ── Schedule endpoints ─────────────────────────────────────────────────── */
+
+/* GET /api/notifications/schedule */
+router.get("/notifications/schedule", (_req: Request, res: Response) => {
+  const config = readScheduleConfig();
+  const nextRun = computeNextRun(config);
+  res.json({ config, nextRun });
+});
+
+/* POST /api/notifications/schedule */
+router.post("/notifications/schedule", (req: Request, res: Response) => {
+  const current = readScheduleConfig();
+  const updates = req.body as Partial<ScheduleConfig>;
+  const updated: ScheduleConfig = { ...current, ...updates };
+  writeScheduleConfig(updated);
+  restartScheduler();
+  const nextRun = computeNextRun(updated);
+  res.json({ config: updated, nextRun });
+});
+
+/* POST /api/notifications/schedule/run-now */
+router.post("/notifications/schedule/run-now", async (_req: Request, res: Response) => {
+  try {
+    const result = await runNotificationJob();
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: (err as Error).message });
+  }
 });
 
 export default router;
