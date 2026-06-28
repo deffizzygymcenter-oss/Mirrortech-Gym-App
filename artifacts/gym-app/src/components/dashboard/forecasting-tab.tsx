@@ -77,7 +77,7 @@ function CustomTooltip({ active, payload, label }: TTProps) {
           <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: p.color }} />
           <span className="font-mono text-muted-foreground">{p.name}:</span>
           <span className="font-display font-bold" style={{ color: p.color }}>
-            {p.name === "Renewals" || p.name === "New Enrollments" ? p.value : `₱${Math.round(p.value).toLocaleString()}`}
+            {p.name === "Renewals" || p.name === "New Enrollments" ? p.value : `GH₵${Math.round(p.value).toLocaleString()}`}
           </span>
         </div>
       ))}
@@ -253,7 +253,7 @@ export default function ForecastingTab() {
   const kpis = [
     {
       label: "Projected MRR",
-      value: `₱${projectedMRR.toLocaleString()}`,
+      value: `GH₵${projectedMRR.toLocaleString()}`,
       sub: `based on ${active.length} active members`,
       icon: TrendingUp,
       color: "text-primary",
@@ -271,7 +271,7 @@ export default function ForecastingTab() {
     },
     {
       label: "At-Risk Revenue",
-      value: `₱${atRiskRevenue.toLocaleString()}`,
+      value: `GH₵${atRiskRevenue.toLocaleString()}`,
       sub: `if 0% renew in 30d`,
       icon: AlertTriangle,
       color: "text-destructive",
@@ -280,12 +280,12 @@ export default function ForecastingTab() {
     },
     {
       label: "Expected Renewal Rev",
-      value: `₱${projectedRenewalRevenue.toLocaleString()}`,
+      value: `GH₵${projectedRenewalRevenue.toLocaleString()}`,
       sub: `at ${renewalRate}% renewal rate`,
       icon: ArrowUpRight,
       color: "text-amber-400",
       trend: null,
-      trendVal: `₱${(atRiskRevenue - projectedRenewalRevenue).toLocaleString()} at risk`,
+      trendVal: `GH₵${(atRiskRevenue - projectedRenewalRevenue).toLocaleString()} at risk`,
     },
   ];
 
@@ -296,7 +296,7 @@ export default function ForecastingTab() {
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Revenue Forecasting</h2>
           <p className="text-muted-foreground mt-1 font-mono text-sm">
-            6-month projection · {active.length} active members · avg ₱{Math.round(avgPrice).toLocaleString()} / enrollment
+            6-month projection · {active.length} active members · avg GH₵{Math.round(avgPrice).toLocaleString()} / enrollment
           </p>
         </div>
         <button
@@ -382,10 +382,10 @@ export default function ForecastingTab() {
         {/* Assumption summary */}
         <div className="mt-4 pt-4 border-t border-border flex flex-wrap gap-4 text-xs font-mono text-muted-foreground">
           <span>Avg new/month: <span className="text-foreground font-bold">{Math.round(avgNewPerMonth)}</span></span>
-          <span>Avg enrollment value: <span className="text-foreground font-bold">₱{Math.round(avgPrice).toLocaleString()}</span></span>
-          <span>Projected losses (30d): <span className="text-destructive font-bold">₱{(atRiskRevenue - projectedRenewalRevenue).toLocaleString()}</span></span>
+          <span>Avg enrollment value: <span className="text-foreground font-bold">GH₵{Math.round(avgPrice).toLocaleString()}</span></span>
+          <span>Projected losses (30d): <span className="text-destructive font-bold">GH₵{(atRiskRevenue - projectedRenewalRevenue).toLocaleString()}</span></span>
           <span>Projected 6-mo revenue: <span className="text-primary font-bold">
-            ₱{(chartData.filter((d) => d.type === "projected").reduce((s, d) => s + (d["Projected Revenue"] as number ?? 0), 0)).toLocaleString()}
+            GH₵{(chartData.filter((d) => d.type === "projected").reduce((s, d) => s + (d["Projected Revenue"] as number ?? 0), 0)).toLocaleString()}
           </span></span>
         </div>
       </div>
@@ -419,7 +419,7 @@ export default function ForecastingTab() {
                 yAxisId="rev"
                 tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }}
                 axisLine={false} tickLine={false}
-                tickFormatter={(v) => `₱${(v / 1000).toFixed(0)}k`}
+                tickFormatter={(v) => `GH₵${(v / 1000).toFixed(0)}k`}
                 width={48}
               />
               <YAxis
@@ -518,9 +518,9 @@ export default function ForecastingTab() {
                         <div className="text-[10px] font-mono text-muted-foreground/60">{m.employeeNo}</div>
                       </td>
                       <td className="p-4 text-sm font-mono text-muted-foreground">{m.packageName || "—"}</td>
-                      <td className="p-4 font-mono text-sm text-secondary font-bold">₱{m.renewalValue.toLocaleString()}</td>
+                      <td className="p-4 font-mono text-sm text-secondary font-bold">GH₵{m.renewalValue.toLocaleString()}</td>
                       <td className="p-4 text-xs font-mono text-muted-foreground">
-                        {new Date(m.endDate!).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })}
+                        {new Date(m.endDate!).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}
                       </td>
                       <td className="p-4">
                         <span className={`font-mono text-sm font-bold ${urgent ? "text-destructive" : warning ? "text-amber-400" : "text-foreground"}`}>

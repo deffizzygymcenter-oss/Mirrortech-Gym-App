@@ -80,7 +80,7 @@ function daysUntil(dateStr: string): number {
 function renderTemplate(tpl: string, member: Member): string {
   const days = daysUntil(member.endDate);
   const expDate = member.endDate
-    ? new Date(member.endDate).toLocaleDateString("en-PH", {
+    ? new Date(member.endDate).toLocaleDateString("en-GH", {
         year: "numeric",
         month: "long",
         day: "numeric",

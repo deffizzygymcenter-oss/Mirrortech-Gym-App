@@ -2,7 +2,7 @@ import { useGetAttendanceStats, useGetMemberStats, useListMembers } from "@works
 import {
   Activity, Users, UserCheck, AlertTriangle, Clock, ShieldAlert,
   ArrowRight, Banknote, TrendingUp, TrendingDown, Megaphone,
-  Bell, BellOff, PhilippinePeso, CalendarClock, BarChart3, Send,
+  Bell, BellOff, CalendarClock, BarChart3, Send,
 } from "lucide-react";
 import { useExpiringMembers } from "./expiry-alert-banner";
 import { useMemo } from "react";
@@ -24,10 +24,10 @@ function inferPrice(pkg: string): number {
   if (m) return parseInt(m[0].replace(",", ""));
   return 3000;
 }
-function peso(n: number) {
-  if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
-  return `₱${n.toLocaleString()}`;
+function cedi(n: number) {
+  if (n >= 1_000_000) return `GH₵${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `GH₵${(n / 1_000).toFixed(1)}K`;
+  return `GH₵${n.toLocaleString()}`;
 }
 function urgencyColor(days: number) {
   if (days <= 2) return { text: "text-destructive", bg: "bg-destructive/10", border: "border-destructive/40", badge: "bg-destructive/20 text-destructive border-destructive/40" };
@@ -215,16 +215,16 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
             label="Revenue This Month"
-            value={peso(finStats.revenueMonth)}
+            value={cedi(finStats.revenueMonth)}
             sub="new enrollments collected"
-            icon={<PhilippinePeso className="h-5 w-5" />}
+            icon={<Banknote className="h-5 w-5" />}
             accent="green"
             trend="up"
             onClick={() => nav("financials")}
           />
           <StatCard
             label="Revenue This Year"
-            value={peso(finStats.revenueYear)}
+            value={cedi(finStats.revenueYear)}
             sub="year-to-date enrollments"
             icon={<BarChart3 className="h-5 w-5" />}
             accent="green"
@@ -232,7 +232,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
           />
           <StatCard
             label="Avg. per Active Member"
-            value={peso(finStats.avgRevPerMember)}
+            value={cedi(finStats.avgRevPerMember)}
             sub="across all active packages"
             icon={<TrendingUp className="h-5 w-5" />}
             accent="primary"
@@ -240,7 +240,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
           />
           <StatCard
             label="Revenue at Risk"
-            value={peso(finStats.revenueAtRisk)}
+            value={cedi(finStats.revenueAtRisk)}
             sub={`${expiring30.length} memberships expire in 30d`}
             icon={<TrendingDown className="h-5 w-5" />}
             accent={finStats.revenueAtRisk > 50000 ? "destructive" : "amber"}
@@ -355,7 +355,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
                     <div className="mt-2 flex items-center gap-2">
                       <Clock className={`h-3 w-3 ${c.text} flex-shrink-0`} />
                       <span className="text-xs font-mono text-muted-foreground truncate">
-                        {m.packageName || "Membership"} — expires {new Date(m.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })}
+                        {m.packageName || "Membership"} — expires {new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}
                       </span>
                     </div>
                   </div>

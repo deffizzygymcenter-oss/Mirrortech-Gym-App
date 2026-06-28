@@ -101,7 +101,7 @@ function printQrCard(f: FormData) {
   <div class="name">${f.name}</div>
   <div class="meta">${f.employeeNo}</div>
   ${f.packageName ? `<div class="pkg">${f.packageName}</div>` : ""}
-  ${f.endDate ? `<div class="exp">Expires ${new Date(f.endDate).toLocaleDateString("en-PH",{month:"short",day:"numeric",year:"numeric"})}</div>` : ""}
+  ${f.endDate ? `<div class="exp">Expires ${new Date(f.endDate).toLocaleDateString("en-GH",{month:"short",day:"numeric",year:"numeric"})}</div>` : ""}
 </div>
 <script>new QRCode(document.getElementById("qr"),{text:decodeURIComponent("${payload}"),width:180,height:180,colorDark:"#000",colorLight:"#fff",correctLevel:QRCode.CorrectLevel.M});setTimeout(function(){window.print()},600);<\/script>
 </body></html>`);
@@ -271,7 +271,7 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
                 </div>
               </div>
               <div className={`mt-3 text-2xl font-display font-bold ${selected ? "text-primary" : "text-foreground"}`}>
-                ₱{pkg.price.toLocaleString()}
+                GH₵{pkg.price.toLocaleString()}
                 <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {pkg.months === 1 ? "month" : `${pkg.months} months`}</span>
               </div>
             </button>
@@ -318,8 +318,8 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
           <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
           <span className="text-xs font-mono text-muted-foreground">
             <span className="text-primary font-bold">{f.packageName}</span> — active from{" "}
-            {new Date(f.startDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })} to{" "}
-            {new Date(f.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })}
+            {new Date(f.startDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })} to{" "}
+            {new Date(f.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}
           </span>
         </div>
       )}
@@ -337,9 +337,9 @@ function Step4({ f }: { f: FormData }) {
     { label: "Employee No.",     value: f.employeeNo,    icon: <CreditCard className="h-3.5 w-3.5" /> },
     { label: "Credential",       value: f.credentialType.toUpperCase(), icon: <Shield className="h-3.5 w-3.5" /> },
     { label: "Package",          value: f.packageName,   icon: <Package className="h-3.5 w-3.5" /> },
-    { label: "Price",            value: pkg ? `₱${pkg.price.toLocaleString()}` : "—", icon: <Zap className="h-3.5 w-3.5" /> },
-    { label: "Start",            value: f.startDate ? new Date(f.startDate).toLocaleDateString("en-PH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5" /> },
-    { label: "Expiry",           value: f.endDate   ? new Date(f.endDate).toLocaleDateString(  "en-PH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5 text-destructive" /> },
+    { label: "Price",            value: pkg ? `GH₵${pkg.price.toLocaleString()}` : "—", icon: <Zap className="h-3.5 w-3.5" /> },
+    { label: "Start",            value: f.startDate ? new Date(f.startDate).toLocaleDateString("en-GH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5" /> },
+    { label: "Expiry",           value: f.endDate   ? new Date(f.endDate).toLocaleDateString(  "en-GH", { month: "long", day: "numeric", year: "numeric" }) : "—", icon: <Calendar className="h-3.5 w-3.5 text-destructive" /> },
   ];
 
   return (
@@ -378,7 +378,7 @@ function Step5({ f, onReset }: { f: FormData; onReset: () => void }) {
         <div>
           <div className="font-display font-bold text-lg text-foreground">{f.name} enrolled successfully</div>
           <div className="text-xs font-mono text-muted-foreground mt-0.5">
-            {f.employeeNo} · {f.packageName} · expires {f.endDate ? new Date(f.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+            {f.employeeNo} · {f.packageName} · expires {f.endDate ? new Date(f.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" }) : "—"}
           </div>
         </div>
       </div>

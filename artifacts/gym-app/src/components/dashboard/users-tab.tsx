@@ -41,7 +41,7 @@ const PERM_GROUPS = [
 /* ── helpers ── */
 function fmt(iso: string | null) {
   if (!iso) return "Never";
-  return new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString("en-GH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 function mergedPerms(role: RoleName, custom: UserPermissions, presets: RolePreset[]): UserPermissions {

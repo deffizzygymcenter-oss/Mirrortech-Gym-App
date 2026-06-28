@@ -35,7 +35,7 @@ export default function PackagesTab() {
               </Badge>
             </div>
             <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-display font-bold text-secondary">₱{pkg.price.toLocaleString()}</span>
+              <span className="text-2xl font-display font-bold text-secondary">GH₵{pkg.price.toLocaleString()}</span>
               <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
             </div>
             <ul className="space-y-1">

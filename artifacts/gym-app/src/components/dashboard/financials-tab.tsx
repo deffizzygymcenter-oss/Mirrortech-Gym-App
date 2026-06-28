@@ -81,7 +81,7 @@ function CustomTooltip({ active, payload, label }: TooltipProps) {
           <div className="w-2 h-2 rounded-full" style={{ background: p.color }} />
           <span className="font-mono text-muted-foreground text-xs">{p.name}:</span>
           <span className="font-display font-bold" style={{ color: p.color }}>
-            {p.name.includes("Members") || p.name.includes("Check") ? p.value : `₱${p.value.toLocaleString()}`}
+            {p.name.includes("Members") || p.name.includes("Check") ? p.value : `GH₵${p.value.toLocaleString()}`}
           </span>
         </div>
       ))}
@@ -195,10 +195,10 @@ export default function FinancialsTab() {
   const handleRefresh = () => { refetchMembers(); refetchStats(); };
 
   const kpis = [
-    { label: "Revenue Today", value: `₱${revenueToday.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: `${members.filter((m) => m.startDate?.startsWith(today)).length} new enrollments` },
-    { label: "Revenue This Month", value: `₱${revenueThisMonth.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.filter((m) => m.startDate?.startsWith(thisMonth)).length} enrollments` },
+    { label: "Revenue Today", value: `GH₵${revenueToday.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: `${members.filter((m) => m.startDate?.startsWith(today)).length} new enrollments` },
+    { label: "Revenue This Month", value: `GH₵${revenueThisMonth.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.filter((m) => m.startDate?.startsWith(thisMonth)).length} enrollments` },
     { label: "Churn Rate", value: `${churnRate}%`, icon: TrendingDown, color: churnRate > 20 ? "text-destructive" : "text-amber-400", sub: `${expiredMembers} expired members` },
-    { label: "YTD Revenue", value: `₱${revenueYTD.toLocaleString()}`, icon: ArrowUpRight, color: "text-amber-400", sub: `${activeMembers} active members` },
+    { label: "YTD Revenue", value: `GH₵${revenueYTD.toLocaleString()}`, icon: ArrowUpRight, color: "text-amber-400", sub: `${activeMembers} active members` },
   ];
 
   return (
@@ -268,7 +268,7 @@ export default function FinancialsTab() {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
                 <XAxis dataKey="label" tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                <YAxis yAxisId="rev" tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₱${(v / 1000).toFixed(0)}k`} width={45} />
+                <YAxis yAxisId="rev" tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} tickFormatter={(v) => `GH₵${(v / 1000).toFixed(0)}k`} width={45} />
                 <YAxis yAxisId="mem" orientation="right" tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} width={30} />
                 <Tooltip content={<CustomTooltip />} cursor={{ stroke: "hsl(var(--primary))", strokeWidth: 1, strokeOpacity: 0.3 }} />
                 <Legend wrapperStyle={{ fontSize: "10px", fontFamily: "monospace" }} />
@@ -282,7 +282,7 @@ export default function FinancialsTab() {
               <BarChart data={dailyData} margin={{ top: 5, right: 10, left: 10, bottom: 0 }} barSize={8}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 9, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} interval={4} />
-                <YAxis tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₱${(v / 1000).toFixed(0)}k`} width={45} />
+                <YAxis tick={{ fontSize: 10, fontFamily: "monospace", fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} tickFormatter={(v) => `GH₵${(v / 1000).toFixed(0)}k`} width={45} />
                 <Tooltip content={<CustomTooltip />} cursor={{ fill: "hsl(var(--primary))", fillOpacity: 0.05 }} />
                 <Bar dataKey="Revenue" fill="hsl(var(--primary))" fillOpacity={0.8} radius={[2, 2, 0, 0]} />
                 <ReferenceLine x={dailyData.find((d) => d.isToday)?.label} stroke="hsl(var(--secondary))" strokeDasharray="4 4" label={{ value: "Today", fill: "hsl(var(--secondary))", fontSize: 9 }} />
@@ -369,7 +369,7 @@ export default function FinancialsTab() {
                   <td className="p-4 font-mono text-xs text-primary">{t.id}</td>
                   <td className="p-4 text-sm text-foreground font-medium">{t.member}</td>
                   <td className="p-4 text-sm text-muted-foreground">{t.type || "—"}</td>
-                  <td className="p-4 font-mono text-sm text-secondary font-bold">₱{t.amount.toLocaleString()}</td>
+                  <td className="p-4 font-mono text-sm text-secondary font-bold">GH₵{t.amount.toLocaleString()}</td>
                   <td className="p-4">
                     <span className={`text-xs font-mono px-2 py-0.5 rounded-sm border ${t.status === "Paid" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}>
                       {t.status}

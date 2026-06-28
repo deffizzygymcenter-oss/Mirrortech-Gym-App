@@ -325,7 +325,7 @@ export default function MarketingTab() {
   }
 
   function renderPreview(m: ExpiringMember): string {
-    const expDate = new Date(m.endDate).toLocaleDateString("en-PH", {
+    const expDate = new Date(m.endDate).toLocaleDateString("en-GH", {
       year: "numeric", month: "long", day: "numeric",
     });
     return message
@@ -658,7 +658,7 @@ export default function MarketingTab() {
             <div className="flex items-center gap-3">
               {scheduleNextRun && (
                 <span className="font-mono text-[10px] text-muted-foreground hidden sm:block">
-                  Next: {new Date(scheduleNextRun).toLocaleString("en-PH", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
+                  Next: {new Date(scheduleNextRun).toLocaleString("en-GH", { weekday: "short", hour: "2-digit", minute: "2-digit" })}
                 </span>
               )}
               {scheduleExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
@@ -759,7 +759,7 @@ export default function MarketingTab() {
                   <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                   <span className="font-mono text-[10px] text-muted-foreground">
                     Last run: {schedule.lastRun
-                      ? `${new Date(schedule.lastRun).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${schedule.lastRunCount} sent`
+                      ? `${new Date(schedule.lastRun).toLocaleString("en-GH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${schedule.lastRunCount} sent`
                       : "Never"}
                   </span>
                   {schedule.lastRunStatus && (
@@ -772,7 +772,7 @@ export default function MarketingTab() {
                   <div className="flex items-center gap-2">
                     <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
                     <span className="font-mono text-[10px] text-muted-foreground">
-                      Next: {new Date(scheduleNextRun).toLocaleString("en-PH", { weekday: "long", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      Next: {new Date(scheduleNextRun).toLocaleString("en-GH", { weekday: "long", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                     </span>
                   </div>
                 )}
@@ -831,7 +831,7 @@ export default function MarketingTab() {
                       </span>
                     </div>
                     <span className="font-mono text-[10px] text-muted-foreground flex-shrink-0">
-                      {new Date(entry.sentAt).toLocaleString("en-PH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      {new Date(entry.sentAt).toLocaleString("en-GH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                     </span>
                     <span className={`font-mono text-[9px] uppercase flex-shrink-0 ${entry.status === "ok" ? "text-primary" : entry.status === "partial" ? "text-amber-400" : "text-destructive"}`}>
                       {entry.status}

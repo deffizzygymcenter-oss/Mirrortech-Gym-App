@@ -77,7 +77,7 @@ function printCards(members: Member[], cfg: QrConfig, mode: PayloadMode) {
         <div class="name">${m.name}</div>
         <div class="meta">${m.employeeNo}</div>
         ${m.packageName ? `<div class="pkg">${m.packageName}</div>` : ""}
-        ${m.endDate ? `<div class="exp">Expires ${new Date(m.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })}</div>` : ""}
+        ${m.endDate ? `<div class="exp">Expires ${new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}</div>` : ""}
       </div>`;
   }).join("");
 
@@ -208,7 +208,7 @@ function SingleQrCard({ member, manual, cfg }: SingleQrProps) {
             {member.endDate && (
               <span className="flex items-center gap-1">
                 <Calendar className="h-3 w-3" />
-                exp {new Date(member.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "2-digit" })}
+                exp {new Date(member.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "2-digit" })}
               </span>
             )}
           </div>
@@ -619,7 +619,7 @@ export default function QrStudioTab() {
 
                       {m.endDate && (
                         <div className="text-[10px] font-mono text-muted-foreground/50 flex-shrink-0 hidden sm:block">
-                          exp {new Date(m.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric" })}
+                          exp {new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}
                         </div>
                       )}
                     </button>

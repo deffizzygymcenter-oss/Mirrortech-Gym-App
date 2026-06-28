@@ -84,7 +84,7 @@ function exportDay(record: DayRecord) {
   const rows = record.transactions.map((t) => {
     running += t.type === "in" ? t.amount : -t.amount;
     return [
-      new Date(t.ts).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" }),
+      new Date(t.ts).toLocaleTimeString("en-GH", { hour: "2-digit", minute: "2-digit" }),
       t.type.toUpperCase(),
       t.category,
       t.description,
@@ -100,12 +100,12 @@ function exportDay(record: DayRecord) {
 
   const summary = [
     `"Date","${record.date}"`,
-    `"Opening Balance","₱${(record.openingBalance ?? 0).toLocaleString()}"`,
-    `"Total Cash In","₱${record.transactions.filter((t) => t.type === "in").reduce((s, t) => s + t.amount, 0).toLocaleString()}"`,
-    `"Total Cash Out","₱${record.transactions.filter((t) => t.type === "out").reduce((s, t) => s + t.amount, 0).toLocaleString()}"`,
-    `"Expected Closing","₱${expected.toLocaleString()}"`,
-    `"Actual Closing","${record.closingBalance !== null ? `₱${record.closingBalance.toLocaleString()}` : "Not set"}"`,
-    `"Discrepancy","${discrepancy !== null ? `₱${discrepancy.toLocaleString()}` : "N/A"}"`,
+    `"Opening Balance","GH₵${(record.openingBalance ?? 0).toLocaleString()}"`,
+    `"Total Cash In","GH₵${record.transactions.filter((t) => t.type === "in").reduce((s, t) => s + t.amount, 0).toLocaleString()}"`,
+    `"Total Cash Out","GH₵${record.transactions.filter((t) => t.type === "out").reduce((s, t) => s + t.amount, 0).toLocaleString()}"`,
+    `"Expected Closing","GH₵${expected.toLocaleString()}"`,
+    `"Actual Closing","${record.closingBalance !== null ? `GH₵${record.closingBalance.toLocaleString()}` : "Not set"}"`,
+    `"Discrepancy","${discrepancy !== null ? `GH₵${discrepancy.toLocaleString()}` : "N/A"}"`,
     `"Status","${record.locked ? "LOCKED" : "OPEN"}"`,
     "",
     header.map((h) => `"${h}"`).join(","),
@@ -184,7 +184,7 @@ function AddTxDialog({ open, type, cashier, onClose, onAdd }: AddTxDialogProps) 
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Amount (₱) *</label>
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Amount (GH₵) *</label>
             <Input
               type="number"
               min={1}
@@ -217,7 +217,7 @@ function AddTxDialog({ open, type, cashier, onClose, onAdd }: AddTxDialogProps) 
             data-testid="button-add-tx"
           >
             {type === "in" ? <Plus className="h-3 w-3 mr-1.5" /> : <Minus className="h-3 w-3 mr-1.5" />}
-            Record ₱{Number(form.amount || 0).toLocaleString()}
+            Record GH₵{Number(form.amount || 0).toLocaleString()}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -323,7 +323,7 @@ export default function CashAuditTab() {
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Cash Audit</h2>
           <p className="text-muted-foreground mt-1 font-mono text-sm">
-            Daily till reconciliation — <span className="text-foreground font-medium">{new Date().toLocaleDateString("en-PH", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
+            Daily till reconciliation — <span className="text-foreground font-medium">{new Date().toLocaleDateString("en-GH", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}</span>
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -352,7 +352,7 @@ export default function CashAuditTab() {
           </div>
           {record.openingBalance !== null ? (
             <>
-              <div className="text-2xl font-display font-bold text-foreground">₱{record.openingBalance.toLocaleString()}</div>
+              <div className="text-2xl font-display font-bold text-foreground">GH₵{record.openingBalance.toLocaleString()}</div>
               {!isLocked && (
                 <button onClick={() => { setOpeningInput(String(record.openingBalance)); setSettingOpening(true); }} className="text-[10px] font-mono text-muted-foreground/50 hover:text-primary mt-1 transition-colors">
                   Edit
@@ -391,7 +391,7 @@ export default function CashAuditTab() {
             <span className="text-[10px] font-mono text-muted-foreground tracking-wider uppercase">Cash In</span>
             <TrendingUp className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-display font-bold text-primary">₱{cashIn.toLocaleString()}</div>
+          <div className="text-2xl font-display font-bold text-primary">GH₵{cashIn.toLocaleString()}</div>
           <div className="text-[10px] font-mono text-muted-foreground/60 mt-1">{record.transactions.filter((t) => t.type === "in").length} transactions</div>
         </div>
 
@@ -401,7 +401,7 @@ export default function CashAuditTab() {
             <span className="text-[10px] font-mono text-muted-foreground tracking-wider uppercase">Cash Out</span>
             <TrendingDown className="h-4 w-4 text-destructive" />
           </div>
-          <div className="text-2xl font-display font-bold text-destructive">₱{cashOut.toLocaleString()}</div>
+          <div className="text-2xl font-display font-bold text-destructive">GH₵{cashOut.toLocaleString()}</div>
           <div className="text-[10px] font-mono text-muted-foreground/60 mt-1">{record.transactions.filter((t) => t.type === "out").length} transactions</div>
         </div>
 
@@ -416,7 +416,7 @@ export default function CashAuditTab() {
           {discrepancy !== null ? (
             <>
               <div className={`text-2xl font-display font-bold ${discrepancy !== 0 ? "text-destructive" : "text-primary"}`}>
-                {discrepancy > 0 ? "+" : ""}₱{discrepancy.toLocaleString()}
+                {discrepancy > 0 ? "+" : ""}GH₵{discrepancy.toLocaleString()}
               </div>
               <div className="text-[10px] font-mono text-muted-foreground/60 mt-1">
                 {discrepancy === 0 ? "Balanced ✓" : discrepancy > 0 ? "Overage" : "Shortage"}
@@ -435,7 +435,7 @@ export default function CashAuditTab() {
       <div className="border border-border bg-card rounded-sm p-5 flex flex-wrap items-center gap-6">
         <div>
           <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">Expected Closing</div>
-          <div className="text-xl font-display font-bold text-foreground">₱{expectedClosing.toLocaleString()}</div>
+          <div className="text-xl font-display font-bold text-foreground">GH₵{expectedClosing.toLocaleString()}</div>
           <div className="text-[10px] font-mono text-muted-foreground/50 mt-0.5">Opening + Cash In − Cash Out</div>
         </div>
 
@@ -446,7 +446,7 @@ export default function CashAuditTab() {
           {record.closingBalance !== null ? (
             <div className="flex items-center gap-3">
               <div className={`text-xl font-display font-bold ${discrepancy !== 0 ? "text-destructive" : "text-primary"}`}>
-                ₱{record.closingBalance.toLocaleString()}
+                GH₵{record.closingBalance.toLocaleString()}
               </div>
               {!isLocked && (
                 <button onClick={() => { setClosingInput(String(record.closingBalance)); setSettingClosing(true); }} className="text-[10px] font-mono text-muted-foreground/50 hover:text-primary transition-colors">
@@ -560,8 +560,8 @@ export default function CashAuditTab() {
               <div className="px-4 py-3 border-b border-border/50 flex items-center gap-4 bg-primary/3">
                 <span className="font-mono text-[10px] text-muted-foreground w-14 flex-shrink-0">OPEN</span>
                 <span className="text-xs font-mono text-muted-foreground flex-1">Opening Balance</span>
-                <span className="font-mono text-sm font-bold text-foreground">₱{record.openingBalance.toLocaleString()}</span>
-                <span className="font-mono text-sm font-bold text-primary w-28 text-right">₱{record.openingBalance.toLocaleString()}</span>
+                <span className="font-mono text-sm font-bold text-foreground">GH₵{record.openingBalance.toLocaleString()}</span>
+                <span className="font-mono text-sm font-bold text-primary w-28 text-right">GH₵{record.openingBalance.toLocaleString()}</span>
                 <div className="w-6" />
               </div>
             )}
@@ -585,7 +585,7 @@ export default function CashAuditTab() {
               return (
                 <div key={tx.id} className={`px-4 py-3 border-b border-border/50 flex items-center gap-4 group hover:bg-primary/3 transition-colors ${isIn ? "" : "bg-destructive/3"}`}>
                   <span className="font-mono text-[10px] text-muted-foreground w-14 flex-shrink-0">
-                    {new Date(tx.ts).toLocaleTimeString("en-PH", { hour: "2-digit", minute: "2-digit" })}
+                    {new Date(tx.ts).toLocaleTimeString("en-GH", { hour: "2-digit", minute: "2-digit" })}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-mono text-foreground truncate">{tx.category}</div>
@@ -593,9 +593,9 @@ export default function CashAuditTab() {
                   </div>
                   <span className="text-[10px] font-mono text-muted-foreground/40 w-16 text-right hidden sm:block">{tx.cashier}</span>
                   <span className={`font-mono text-sm font-bold w-24 text-right ${isIn ? "text-primary" : "text-destructive"}`}>
-                    {isIn ? "+" : "−"}₱{tx.amount.toLocaleString()}
+                    {isIn ? "+" : "−"}GH₵{tx.amount.toLocaleString()}
                   </span>
-                  <span className="font-mono text-sm text-foreground w-28 text-right">₱{running.toLocaleString()}</span>
+                  <span className="font-mono text-sm text-foreground w-28 text-right">GH₵{running.toLocaleString()}</span>
                   {!isLocked && (
                     <button
                       onClick={() => handleDeleteTx(tx.id)}
@@ -614,11 +614,11 @@ export default function CashAuditTab() {
               <div className={`px-4 py-3 flex items-center gap-4 border-t border-border ${discrepancy !== 0 ? "bg-destructive/5" : "bg-primary/5"}`}>
                 <span className="font-mono text-[10px] text-muted-foreground w-14 flex-shrink-0">CLOSE</span>
                 <span className="text-xs font-mono text-muted-foreground flex-1">Closing Balance (Actual)</span>
-                <span className="font-mono text-sm font-bold text-foreground w-24 text-right">₱{record.closingBalance.toLocaleString()}</span>
+                <span className="font-mono text-sm font-bold text-foreground w-24 text-right">GH₵{record.closingBalance.toLocaleString()}</span>
                 <div className="flex items-center gap-1 w-28 justify-end">
                   {discrepancy !== null && discrepancy !== 0 && (
                     <span className="font-mono text-xs text-destructive font-bold">
-                      {discrepancy > 0 ? "+" : ""}₱{discrepancy.toLocaleString()} variance
+                      {discrepancy > 0 ? "+" : ""}GH₵{discrepancy.toLocaleString()} variance
                     </span>
                   )}
                   {discrepancy === 0 && <CheckCircle className="h-4 w-4 text-primary" />}
@@ -647,7 +647,7 @@ export default function CashAuditTab() {
                   <div key={cat}>
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-[10px] font-mono text-muted-foreground truncate flex-1 pr-2">{cat}</span>
-                      <span className="text-[10px] font-mono text-foreground font-bold flex-shrink-0">₱{total.toLocaleString()}</span>
+                      <span className="text-[10px] font-mono text-foreground font-bold flex-shrink-0">GH₵{total.toLocaleString()}</span>
                     </div>
                     <div className="h-1.5 bg-border rounded-full overflow-hidden">
                       <div
@@ -656,8 +656,8 @@ export default function CashAuditTab() {
                       />
                     </div>
                     <div className="flex gap-3 mt-0.5 text-[9px] font-mono text-muted-foreground/50">
-                      {vals.in > 0 && <span className="text-primary/60">+₱{vals.in.toLocaleString()}</span>}
-                      {vals.out > 0 && <span className="text-destructive/60">−₱{vals.out.toLocaleString()}</span>}
+                      {vals.in > 0 && <span className="text-primary/60">+GH₵{vals.in.toLocaleString()}</span>}
+                      {vals.out > 0 && <span className="text-destructive/60">−GH₵{vals.out.toLocaleString()}</span>}
                     </div>
                   </div>
                 );
@@ -669,12 +669,12 @@ export default function CashAuditTab() {
                 <div className="flex items-center justify-between text-xs font-mono">
                   <span className="text-muted-foreground">Net Flow</span>
                   <span className={`font-bold ${cashIn - cashOut >= 0 ? "text-primary" : "text-destructive"}`}>
-                    {cashIn - cashOut >= 0 ? "+" : ""}₱{(cashIn - cashOut).toLocaleString()}
+                    {cashIn - cashOut >= 0 ? "+" : ""}GH₵{(cashIn - cashOut).toLocaleString()}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-xs font-mono">
                   <span className="text-muted-foreground">Expected Close</span>
-                  <span className="font-bold text-foreground">₱{expectedClosing.toLocaleString()}</span>
+                  <span className="font-bold text-foreground">GH₵{expectedClosing.toLocaleString()}</span>
                 </div>
               </div>
             )}
@@ -707,7 +707,7 @@ export default function CashAuditTab() {
               <div className="p-3 border border-destructive/30 bg-destructive/10 rounded-sm flex items-start gap-2">
                 <AlertTriangle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
                 <span className="text-xs font-mono text-destructive">
-                  Warning: there is a discrepancy of ₱{Math.abs(discrepancy).toLocaleString()}. This will be locked into the record.
+                  Warning: there is a discrepancy of GH₵{Math.abs(discrepancy).toLocaleString()}. This will be locked into the record.
                 </span>
               </div>
             )}

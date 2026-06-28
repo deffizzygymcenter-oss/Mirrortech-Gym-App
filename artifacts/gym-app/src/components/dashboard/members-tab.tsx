@@ -792,7 +792,7 @@ export default function MembersTab() {
                 <div>
                   <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Expiry</div>
                   <div className="text-xs font-mono text-foreground mt-0.5">
-                    {m.endDate ? new Date(m.endDate).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
+                    {m.endDate ? new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "2-digit" }) : "—"}
                   </div>
                 </div>
               </div>
