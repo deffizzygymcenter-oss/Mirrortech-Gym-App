@@ -11,6 +11,16 @@ const MEMBERS_FILE_PATH = path.join(
 function readAllMembers(): Record<string, unknown>[] {
   try { return JSON.parse(fs.readFileSync(MEMBERS_FILE_PATH, "utf8")); } catch { return []; }
 }
+function patchMember(employeeNo: string, fields: Record<string, unknown>): void {
+  try {
+    const members = readAllMembers();
+    const idx = members.findIndex((m) => m.employeeNo === employeeNo);
+    if (idx !== -1) {
+      Object.assign(members[idx], fields);
+      fs.writeFileSync(MEMBERS_FILE_PATH, JSON.stringify(members, null, 2));
+    }
+  } catch { /* non-fatal */ }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -440,11 +450,12 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     return void res.status(404).json({ error: "Member not found" });
   }
 
-  const { photoBase64, cardNo, cardType } = req.body as {
+  const { photoBase64, cardType } = req.body as {
     photoBase64?: string;
-    cardNo?: string;
     cardType?: string;
   };
+  // Use card from request body OR from stored member credential
+  const cardNo: string | undefined = (req.body as { cardNo?: string }).cardNo ?? (member.cardNo as string | undefined);
 
   const results: { deviceId: string; deviceName: string; userPush: boolean; cardPush?: boolean; facePush?: boolean; error?: string }[] = [];
 
@@ -462,7 +473,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
       });
       r.userPush = userRes.status === 200;
 
-      // 2. Push RFID card if provided
+      // 2. Push RFID card if available
       if (cardNo) {
         const cardRes = await client.addCard({
           employeeNo: member.employeeNo,
@@ -484,6 +495,15 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
       r.error = (err as Error).message;
     }
     results.push(r);
+  }
+
+  // Persist credential metadata back to member record
+  const anySynced = results.some((r) => r.userPush);
+  if (anySynced) {
+    const patch: Record<string, unknown> = { lastSyncedAt: new Date().toISOString() };
+    if (cardNo) patch.cardNo = cardNo;
+    if (photoBase64 && results.some((r) => r.facePush)) patch.hasFaceEnrolled = true;
+    patchMember(member.employeeNo, patch);
   }
 
   res.json({ results, synced: results.filter((r) => r.userPush).length, total: devices.length });
@@ -516,8 +536,13 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
           s.hasCard = ((cs?.totalMatches as number) || 0) > 0;
         }
         if (faces.status === "fulfilled") {
-          const fr = faces.value.data?.FaceDataRecord as unknown[] | undefined;
-          s.hasFace = Array.isArray(fr) && fr.length > 0;
+          const fd = faces.value.data as Record<string, unknown> | undefined;
+          // Hikvision face response shapes vary by firmware — check all known paths
+          const fr = (fd?.FaceDataRecord ?? fd?.FaceInfo ?? fd?.FaceData) as unknown[] | undefined;
+          const totalMatches = (fd?.FaceDataSearch as Record<string, unknown> | undefined)?.totalMatches;
+          s.hasFace =
+            (Array.isArray(fr) && fr.length > 0) ||
+            (typeof totalMatches === "number" && totalMatches > 0);
         }
       }
     } catch (err) {
@@ -527,6 +552,53 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
   }
 
   res.json({ statuses, employeeNo: member.employeeNo, memberName: member.name });
+});
+
+/* ── Push fingerprint template to all devices ────────────────────────────────── */
+
+router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request, res: Response) => {
+  const devices = loadDevices();
+  if (!devices.length) {
+    return void res.json({ results: [], message: "No devices configured" });
+  }
+  const members = readAllMembers();
+  const member = members.find(
+    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
+  ) as Record<string, string> | undefined;
+  if (!member) return void res.status(404).json({ error: "Member not found" });
+
+  const { templateBase64, fingerNo, fingerType } = req.body as {
+    templateBase64: string;
+    fingerNo?: number;
+    fingerType?: string;
+  };
+  if (!templateBase64) {
+    return void res.status(400).json({ error: "templateBase64 is required" });
+  }
+
+  const results: { deviceId: string; deviceName: string; pushed: boolean; error?: string }[] = [];
+  for (const device of devices) {
+    const r: (typeof results)[0] = { deviceId: device.id, deviceName: device.name, pushed: false };
+    try {
+      const client = new HikvisionClient(device);
+      const fpRes = await client.addFingerprint({
+        employeeNo: member.employeeNo,
+        fingerData: templateBase64,
+        fingerType: fingerType || "normalFP",
+        fingerID: fingerNo ?? 1,
+      });
+      r.pushed = fpRes.status === 200;
+    } catch (err) {
+      r.error = (err as Error).message;
+    }
+    results.push(r);
+  }
+
+  if (results.some((r) => r.pushed)) {
+    patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+  }
+
+  res.json({ results, pushed: results.filter((r) => r.pushed).length, total: devices.length });
 });
 
 /* ── Trigger fingerprint capture on device ──────────────────────────────────── */

@@ -26,6 +26,9 @@ interface Member {
   paymentDate: string;
   createdAt: string;
   updatedAt?: string;
+  cardNo?: string;
+  hasFaceEnrolled?: boolean;
+  lastSyncedAt?: string;
 }
 
 interface MemberWithStatus extends Member {

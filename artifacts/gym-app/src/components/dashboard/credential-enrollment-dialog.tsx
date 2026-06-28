@@ -70,10 +70,45 @@ async function apiGet(url: string) {
 function FingerprintSection({
   member, deviceStatuses, onTriggered,
 }: { member: Member; deviceStatuses: DeviceStatus[]; onTriggered: () => void }) {
+  const [fpMode, setFpMode] = useState<"template" | "terminal">("template");
+  const [templateB64, setTemplateB64] = useState<string | null>(null);
+  const [fingerNo, setFingerNo] = useState(1);
+  const [pushing, setPushing] = useState(false);
+  const [pushResults, setPushResults] = useState<{ deviceId: string; deviceName: string; pushed: boolean; error?: string }[] | null>(null);
   const [triggering, setTriggering] = useState<string | null>(null);
   const [triggerResult, setTriggerResult] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const fpFileRef = useRef<HTMLInputElement>(null);
 
   const onlineDevices = deviceStatuses.filter((d) => d.online);
+
+  const loadTemplate = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const ab = e.target?.result as ArrayBuffer;
+      const b64 = btoa(Array.from(new Uint8Array(ab)).map((b) => String.fromCharCode(b)).join(""));
+      setTemplateB64(b64);
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  const pushTemplate = async () => {
+    if (!templateB64) return;
+    setPushing(true);
+    setPushResults(null);
+    try {
+      const res = await apiPost(`/api/hik/members/${member.id}/fingerprint-to-devices`, {
+        templateBase64: templateB64,
+        fingerNo,
+        fingerType: "normalFP",
+      });
+      setPushResults(res.results ?? []);
+      if (res.pushed > 0) onTriggered();
+    } catch {
+      setPushResults([]);
+    } finally {
+      setPushing(false);
+    }
+  };
 
   const triggerCapture = async (deviceId: string) => {
     setTriggering(deviceId);
@@ -99,60 +134,126 @@ function FingerprintSection({
 
   return (
     <div className="space-y-4">
-      <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
-        <span className="text-primary font-bold">How it works: </span>
-        Click "Trigger Enrollment" on a terminal below. The Hikvision device will enter fingerprint capture mode — the member then places their finger on the sensor at the terminal to complete enrollment. No USB scanner is needed at this desk.
+      {/* Mode selector */}
+      <div className="grid grid-cols-2 gap-2">
+        {[
+          { key: "template" as const, label: "Upload Template", sub: "USB reader + iVMS captures template" },
+          { key: "terminal" as const, label: "Terminal Trigger", sub: "Member places finger at sensor" },
+        ].map(({ key, label, sub }) => (
+          <button key={key} onClick={() => setFpMode(key)}
+            className={`p-3 rounded-sm border text-left transition-all ${fpMode === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
+            <div className="font-mono text-xs font-bold">{label}</div>
+            <div className="text-[9px] font-mono text-muted-foreground/60 mt-0.5">{sub}</div>
+          </button>
+        ))}
       </div>
 
-      {onlineDevices.length === 0 ? (
-        <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 flex items-start gap-3">
-          <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
-          <div className="text-xs font-mono text-muted-foreground">
-            No Hikvision terminals are currently online. Ensure at least one access control device is online and that the member's user record has been pushed to the device first (via the User Push step above).
+      {/* ── Template Upload Mode ── */}
+      {fpMode === "template" && (
+        <div className="space-y-3">
+          <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
+            <span className="text-primary font-bold">How it works: </span>
+            Capture the fingerprint template using a Hikvision USB reader (DS-K1F820F) via iVMS-4200 or the biometric SDK on this desk PC, export the template file (.bin / .dat), then upload it here to push directly to all Hikvision access terminals via API.
           </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Select terminal to trigger</div>
-          {onlineDevices.map((d) => {
-            const result = triggerResult[d.deviceId];
-            return (
-              <div key={d.deviceId} className={`border rounded-sm p-3 flex items-center gap-3 ${result?.ok ? "border-primary/20 bg-primary/5" : result?.ok === false ? "border-destructive/20 bg-destructive/5" : "border-border bg-card/40"}`}>
-                <Fingerprint className="h-4 w-4 text-primary flex-shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <div className="font-mono text-xs font-bold text-foreground">{d.deviceName}</div>
-                  {result && (
-                    <div className={`text-[10px] font-mono mt-0.5 ${result.ok ? "text-primary" : "text-destructive"}`}>
-                      {result.message}
-                    </div>
-                  )}
-                  {!result && <div className="text-[10px] font-mono text-muted-foreground/50">Ready — member must be provisioned on this device</div>}
+
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <select
+                value={fingerNo}
+                onChange={(e) => setFingerNo(Number(e.target.value))}
+                className="bg-background border border-border rounded-sm px-3 py-2 text-xs font-mono text-foreground focus:border-primary outline-none w-44"
+              >
+                {Array.from({ length: 10 }, (_, i) => (
+                  <option key={i + 1} value={i + 1}>Finger {i + 1}</option>
+                ))}
+              </select>
+              <Button variant="outline" onClick={() => fpFileRef.current?.click()} className="flex-1 rounded-none font-mono text-xs">
+                <Upload className="h-3.5 w-3.5 mr-1.5" /> {templateB64 ? "Replace Template" : "Load Template File"}
+              </Button>
+            </div>
+            <input ref={fpFileRef} type="file" accept=".bin,.dat,.fp,.raw" className="hidden"
+              onChange={(e) => { if (e.target.files?.[0]) loadTemplate(e.target.files[0]); }} />
+
+            {templateB64 && (
+              <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
+                <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
+                <div className="flex-1 min-w-0 text-xs font-mono">
+                  <div className="text-primary font-bold">Template loaded</div>
+                  <div className="text-muted-foreground">{Math.round((templateB64.length * 3) / 4)} bytes · Finger {fingerNo}</div>
                 </div>
-                <Button
-                  size="sm"
-                  onClick={() => triggerCapture(d.deviceId)}
-                  disabled={triggering === d.deviceId}
-                  className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] flex-shrink-0"
-                >
-                  {triggering === d.deviceId ? (
-                    <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Triggering…</>
-                  ) : result?.ok ? (
-                    <><CheckCircle className="h-3 w-3 mr-1" /> Triggered</>
-                  ) : (
-                    <><Fingerprint className="h-3 w-3 mr-1" /> Trigger Enrollment</>
-                  )}
-                </Button>
+                <button onClick={() => setTemplateB64(null)} className="text-muted-foreground hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
               </div>
-            );
-          })}
+            )}
+
+            {pushResults && (
+              <div className="space-y-1.5">
+                {pushResults.map((r) => (
+                  <div key={r.deviceId} className={`flex items-center gap-2 p-2 rounded-sm border text-xs font-mono ${r.pushed ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
+                    {r.pushed ? <CheckCircle className="h-3.5 w-3.5 text-primary flex-shrink-0" /> : <XCircle className="h-3.5 w-3.5 text-destructive flex-shrink-0" />}
+                    <span className="flex-1 truncate">{r.deviceName}</span>
+                    {r.error && <span className="text-destructive text-[10px] truncate">{r.error}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <Button
+              onClick={pushTemplate}
+              disabled={!templateB64 || pushing || onlineDevices.length === 0}
+              className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
+            >
+              {pushing ? (
+                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Pushing to Devices…</>
+              ) : (
+                <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Push Fingerprint to All Devices</>
+              )}
+            </Button>
+          </div>
         </div>
       )}
 
-      <div className="border border-border/50 rounded-sm p-3 text-[10px] font-mono text-muted-foreground/60 space-y-1">
-        <div className="font-bold text-muted-foreground">Important</div>
-        <p>The member must be provisioned on the device first — use "Push to Devices" on the RFID tab to create the user record, then return here to trigger fingerprint capture.</p>
-        <p>Each finger must be scanned twice for template verification. The terminal will beep when complete.</p>
-      </div>
+      {/* ── Terminal Trigger Mode ── */}
+      {fpMode === "terminal" && (
+        <div className="space-y-3">
+          <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
+            <span className="text-primary font-bold">How it works: </span>
+            Click "Trigger" on a terminal below. The device enters fingerprint capture mode — the member walks to that terminal and places their finger on the sensor to complete enrollment. No template file or USB scanner needed.
+          </div>
+
+          {onlineDevices.length === 0 ? (
+            <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+              <p className="text-xs font-mono text-muted-foreground">No terminals online. Push the member's user record to a device first (RFID tab), then trigger enrollment here.</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {onlineDevices.map((d) => {
+                const result = triggerResult[d.deviceId];
+                return (
+                  <div key={d.deviceId} className={`border rounded-sm p-3 flex items-center gap-3 ${result?.ok ? "border-primary/20 bg-primary/5" : result?.ok === false ? "border-destructive/20 bg-destructive/5" : "border-border bg-card/40"}`}>
+                    <Fingerprint className="h-4 w-4 text-primary flex-shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-mono text-xs font-bold text-foreground">{d.deviceName}</div>
+                      {result ? (
+                        <div className={`text-[10px] font-mono mt-0.5 ${result.ok ? "text-primary" : "text-destructive"}`}>{result.message}</div>
+                      ) : (
+                        <div className="text-[10px] font-mono text-muted-foreground/50">Member must be provisioned on this device first</div>
+                      )}
+                    </div>
+                    <Button size="sm" onClick={() => triggerCapture(d.deviceId)} disabled={triggering === d.deviceId}
+                      className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] flex-shrink-0">
+                      {triggering === d.deviceId ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Triggering…</> :
+                       result?.ok ? <><CheckCircle className="h-3 w-3 mr-1" /> Triggered</> :
+                       <><Fingerprint className="h-3 w-3 mr-1" /> Trigger</>}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10px] font-mono text-muted-foreground/50">Each finger must be scanned twice for template verification. Terminal will beep on completion.</p>
+        </div>
+      )}
     </div>
   );
 }
