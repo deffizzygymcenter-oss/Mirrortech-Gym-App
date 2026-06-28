@@ -66,6 +66,97 @@ async function apiGet(url: string) {
   return r.json();
 }
 
+/* ── Fingerprint section ── */
+function FingerprintSection({
+  member, deviceStatuses, onTriggered,
+}: { member: Member; deviceStatuses: DeviceStatus[]; onTriggered: () => void }) {
+  const [triggering, setTriggering] = useState<string | null>(null);
+  const [triggerResult, setTriggerResult] = useState<Record<string, { ok: boolean; message: string }>>({});
+
+  const onlineDevices = deviceStatuses.filter((d) => d.online);
+
+  const triggerCapture = async (deviceId: string) => {
+    setTriggering(deviceId);
+    try {
+      const res = await apiPost(`/api/hik/devices/${deviceId}/fingerprints/capture`, {
+        employeeNo: member.employeeNo,
+        fingerNo: 0,
+      });
+      setTriggerResult((prev) => ({
+        ...prev,
+        [deviceId]: { ok: !!res.triggered, message: res.message || (res.error ?? "Unknown response") },
+      }));
+      if (res.triggered) onTriggered();
+    } catch (err) {
+      setTriggerResult((prev) => ({
+        ...prev,
+        [deviceId]: { ok: false, message: String(err) },
+      }));
+    } finally {
+      setTriggering(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
+        <span className="text-primary font-bold">How it works: </span>
+        Click "Trigger Enrollment" on a terminal below. The Hikvision device will enter fingerprint capture mode — the member then places their finger on the sensor at the terminal to complete enrollment. No USB scanner is needed at this desk.
+      </div>
+
+      {onlineDevices.length === 0 ? (
+        <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 flex items-start gap-3">
+          <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+          <div className="text-xs font-mono text-muted-foreground">
+            No Hikvision terminals are currently online. Ensure at least one access control device is online and that the member's user record has been pushed to the device first (via the User Push step above).
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Select terminal to trigger</div>
+          {onlineDevices.map((d) => {
+            const result = triggerResult[d.deviceId];
+            return (
+              <div key={d.deviceId} className={`border rounded-sm p-3 flex items-center gap-3 ${result?.ok ? "border-primary/20 bg-primary/5" : result?.ok === false ? "border-destructive/20 bg-destructive/5" : "border-border bg-card/40"}`}>
+                <Fingerprint className="h-4 w-4 text-primary flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-xs font-bold text-foreground">{d.deviceName}</div>
+                  {result && (
+                    <div className={`text-[10px] font-mono mt-0.5 ${result.ok ? "text-primary" : "text-destructive"}`}>
+                      {result.message}
+                    </div>
+                  )}
+                  {!result && <div className="text-[10px] font-mono text-muted-foreground/50">Ready — member must be provisioned on this device</div>}
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => triggerCapture(d.deviceId)}
+                  disabled={triggering === d.deviceId}
+                  className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] flex-shrink-0"
+                >
+                  {triggering === d.deviceId ? (
+                    <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Triggering…</>
+                  ) : result?.ok ? (
+                    <><CheckCircle className="h-3 w-3 mr-1" /> Triggered</>
+                  ) : (
+                    <><Fingerprint className="h-3 w-3 mr-1" /> Trigger Enrollment</>
+                  )}
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="border border-border/50 rounded-sm p-3 text-[10px] font-mono text-muted-foreground/60 space-y-1">
+        <div className="font-bold text-muted-foreground">Important</div>
+        <p>The member must be provisioned on the device first — use "Push to Devices" on the RFID tab to create the user record, then return here to trigger fingerprint capture.</p>
+        <p>Each finger must be scanned twice for template verification. The terminal will beep when complete.</p>
+      </div>
+    </div>
+  );
+}
+
 /* ── Webcam capture ── */
 function WebcamCapture({
   onCapture, onCancel,
@@ -380,26 +471,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
 
         {/* ── Fingerprint Section ── */}
         {section === "fingerprint" && (
-          <div className="space-y-4">
-            <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 flex items-start gap-3">
-              <AlertTriangle className="h-5 w-5 text-amber-400 flex-shrink-0 mt-0.5" />
-              <div className="text-xs font-mono text-muted-foreground space-y-2">
-                <div><span className="text-amber-400 font-bold">USB Fingerprint Scanner Required</span></div>
-                <p>Fingerprint enrollment requires a Hikvision-compatible USB fingerprint reader (e.g. DS-K1F820F) plugged into this computer.</p>
-                <p>The scanner captures the fingerprint template in the correct proprietary format, which is then pushed to Hikvision access control devices via API.</p>
-                <div className="pt-1 space-y-1">
-                  <div className="font-bold text-foreground">Setup steps:</div>
-                  <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground/80">
-                    <li>Plug USB fingerprint scanner into this PC</li>
-                    <li>Install Hikvision's biometric SDK / device driver</li>
-                    <li>Use Hikvision's iVMS or a compatible integration to capture the template</li>
-                    <li>Template push to devices is handled automatically</li>
-                  </ol>
-                </div>
-                <p className="text-muted-foreground/60">Direct browser-based fingerprint capture is not yet supported — browser WebHID/WebUSB support for biometric readers is pending.</p>
-              </div>
-            </div>
-          </div>
+          <FingerprintSection member={member} deviceStatuses={deviceStatuses ?? []} onTriggered={loadStatus} />
         )}
 
         {/* ── Sync results ── */}

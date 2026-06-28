@@ -661,9 +661,10 @@ export default function OnboardingTab() {
       {
         onSuccess: (res) => {
           queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
-          const saved = res as { id?: string; employeeNo?: string; name?: string };
+          const r = res as { member?: { id?: string; employeeNo?: string; name?: string }; id?: string; employeeNo?: string; name?: string };
+          const saved = r.member ?? r;
           setNewMember({
-            id: saved.id ?? "",
+            id: saved.id ?? saved.employeeNo ?? form.employeeNo,
             employeeNo: saved.employeeNo ?? form.employeeNo,
             name: saved.name ?? form.name,
             credentialType: form.credentialType,

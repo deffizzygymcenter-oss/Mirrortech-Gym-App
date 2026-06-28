@@ -529,4 +529,32 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
   res.json({ statuses, employeeNo: member.employeeNo, memberName: member.name });
 });
 
+/* ── Trigger fingerprint capture on device ──────────────────────────────────── */
+
+router.post("/hik/devices/:id/fingerprints/capture", async (req: Request, res: Response) => {
+  try {
+    const { client } = getClient(paramStr(req.params.id));
+    const { employeeNo, fingerNo } = req.body as { employeeNo: string; fingerNo?: number };
+    if (!employeeNo) {
+      return void res.status(400).json({ error: "employeeNo is required" });
+    }
+    // Hikvision ISAPI: trigger device to enter fingerprint capture mode for this user
+    const result = await client._request(
+      "PUT",
+      "/ISAPI/AccessControl/CaptureFingerPrint?format=json",
+      { CaptureFingerPrint: { employeeNo, fingerNo: fingerNo ?? 0 } },
+    );
+    res.json({
+      triggered: result.status === 200,
+      message: result.status === 200
+        ? "Device is now in fingerprint capture mode. Ask member to place finger on the terminal sensor."
+        : "Device did not acknowledge — check that member is provisioned on this device first.",
+      result: result.data,
+      raw: result.raw,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 export default router;
