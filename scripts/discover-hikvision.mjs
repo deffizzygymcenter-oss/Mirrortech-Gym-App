@@ -7,7 +7,7 @@
  * control devices and prints a table of what it finds.
  *
  * Requirements: Node.js 18+ (no extra packages needed)
- * Usage:        node discover-hikvision.mjs [--subnet 192.168.1] [--port 80] [--timeout 1500]
+ * Usage:        node discover-hikvision.mjs [--subnet 192.168.1] [--port 80] [--timeout 1000]
  *
  * Once you have the IP, go to Access Control → Register Hardware in iSHIELD
  * and enter your router's PUBLIC IP (or DDNS hostname) + the forwarded port.
@@ -25,8 +25,8 @@ function getArg(flag, def) {
 }
 const FORCED_SUBNET = getArg("--subnet", null);   // e.g. "192.168.0"
 const PORT          = parseInt(getArg("--port", "80"), 10);
-const TIMEOUT_MS    = parseInt(getArg("--timeout", "1500"), 10);
-const CONCURRENCY   = parseInt(getArg("--concurrency", "50"), 10);
+const TIMEOUT_MS    = parseInt(getArg("--timeout", "1000"), 10);
+const CONCURRENCY   = parseInt(getArg("--concurrency", "254"), 10);
 
 // ── Detect local subnet ───────────────────────────────────────────────────────
 function detectSubnets() {
@@ -129,7 +129,7 @@ function printResults(all) {
           String(d.port).padEnd(6),
           (d.name   || "(unknown)").padEnd(22),
           (d.model  || "(unknown)").padEnd(22),
-          (d.serial || d.authRequired ? "(login required)" : "(unknown)").padEnd(20),
+          (d.serial ? d.serial : d.authRequired ? "(login required)" : "(unknown)").padEnd(20),
           d.authRequired ? "yes" : "no",
         ].join("  "),
       );
