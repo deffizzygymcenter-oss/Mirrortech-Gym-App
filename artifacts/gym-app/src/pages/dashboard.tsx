@@ -148,7 +148,7 @@ export default function Dashboard() {
         {/* Logo + collapse toggle */}
         <div className={`border-b border-border flex items-center flex-shrink-0 ${sidebarCollapsed ? "justify-center p-3" : "px-4 py-3 gap-2"}`}>
           <img
-            src="/ishield-logo.jpeg"
+            src="https://i.imgur.com/1XVdmzb.jpeg"
             alt="iSHIELD"
             className="h-10 w-10 object-contain drop-shadow-[0_0_8px_rgba(0,255,255,0.5)] rounded-sm flex-shrink-0"
             onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}

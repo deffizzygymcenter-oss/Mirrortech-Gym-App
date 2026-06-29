@@ -93,7 +93,7 @@ export default function Login() {
       {/* Content */}
       <div className="z-10 flex flex-col items-center gap-8 w-full max-w-sm px-6">
         <img
-          src="/ishield-logo.jpeg"
+          src="https://i.imgur.com/1XVdmzb.jpeg"
           alt="iSHIELD Gym and Fitness Center"
           className="h-36 w-36 object-contain drop-shadow-[0_0_20px_rgba(0,255,255,0.4)] rounded-sm"
         />
@@ -179,7 +179,7 @@ export default function Login() {
       {/* Footer */}
       <div className="absolute bottom-6 z-10 flex flex-col items-center gap-2 opacity-50 hover:opacity-100 transition-opacity">
         <span className="text-[10px] tracking-widest uppercase font-mono text-muted-foreground">Powered By</span>
-        <img src="/mirrortech-logo.jpeg" alt="Mirror Tech I.T Solution" className="h-7 w-auto object-contain" />
+        <img src="https://i.imgur.com/SKz2KVC.jpeg" alt="Mirror Tech I.T Solution" className="h-7 w-auto object-contain" />
       </div>
     </div>
   );
