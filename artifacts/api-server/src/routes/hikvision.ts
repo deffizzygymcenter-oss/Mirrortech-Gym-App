@@ -4,36 +4,40 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
+import { db, membersTable, devicesTable, eq } from "@workspace/db";
 
 import multer from "multer";
 
-const MEMBERS_FILE_PATH = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../data/members.json",
-);
 const FACES_DIR = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../data/faces",
 );
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
-function readAllMembers(): Record<string, unknown>[] {
-  try { return JSON.parse(fs.readFileSync(MEMBERS_FILE_PATH, "utf8")); } catch { return []; }
-}
-function patchMember(employeeNo: string, fields: Record<string, unknown>): void {
+
+async function readAllMembers(): Promise<Record<string, unknown>[]> {
   try {
-    const members = readAllMembers();
-    const idx = members.findIndex((m) => m.employeeNo === employeeNo);
-    if (idx !== -1) {
-      Object.assign(members[idx], fields);
-      fs.writeFileSync(MEMBERS_FILE_PATH, JSON.stringify(members, null, 2));
-    }
-  } catch { /* non-fatal */ }
+    const rows = await db.select().from(membersTable);
+    return rows.map((r) => ({
+      ...r,
+      paymentAmount: Number(r.paymentAmount ?? 0),
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : (r.updatedAt ?? null),
+    })) as unknown as Record<string, unknown>[];
+  } catch { return []; }
 }
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "../../data");
-const DEVICES_FILE = path.join(DATA_DIR, "devices.json");
+async function patchMember(employeeNo: string, fields: Record<string, unknown>): Promise<void> {
+  try {
+    const patch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      if (k === "paymentAmount") patch[k] = String(v);
+      else if (k === "updatedAt" || k === "lastSyncedAt") patch[k] = v;
+      else patch[k] = v;
+    }
+    await db.update(membersTable).set(patch).where(eq(membersTable.employeeNo, employeeNo));
+  } catch { /* non-fatal */ }
+}
 
 interface Device {
   id: string;
@@ -48,25 +52,40 @@ interface Device {
   addedAt: string;
 }
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-function loadDevices(): Device[] {
+async function loadDevices(): Promise<Device[]> {
   try {
-    return JSON.parse(fs.readFileSync(DEVICES_FILE, "utf8"));
-  } catch {
-    return [];
-  }
+    const rows = await db.select().from(devicesTable);
+    return rows.map((r) => ({
+      id: r.id, name: r.name, host: r.host,
+      port: r.port ?? 80, username: r.username, password: r.password,
+      protocol: (r.protocol as "http" | "https") ?? "http",
+      location: r.location ?? "Main Entrance",
+      localIp: r.localIp ?? undefined,
+      addedAt: r.addedAt instanceof Date ? r.addedAt.toISOString() : String(r.addedAt ?? new Date().toISOString()),
+    }));
+  } catch { return []; }
 }
 
-function saveDevices(devices: Device[]): void {
-  ensureDataDir();
-  fs.writeFileSync(DEVICES_FILE, JSON.stringify(devices, null, 2));
+async function saveDevice(device: Device): Promise<void> {
+  await db.insert(devicesTable).values({
+    id: device.id, name: device.name, host: device.host, port: device.port,
+    username: device.username, password: device.password,
+    protocol: device.protocol, location: device.location,
+    localIp: device.localIp,
+  }).onConflictDoUpdate({ target: devicesTable.id, set: {
+    name: device.name, host: device.host, port: device.port,
+    username: device.username, password: device.password,
+    protocol: device.protocol, location: device.location,
+    localIp: device.localIp,
+  }});
 }
 
-function getClient(deviceId: string | string[]): { client: HikvisionClient; device: Device } {
-  const devices = loadDevices();
+async function deleteDevice(id: string): Promise<void> {
+  await db.delete(devicesTable).where(eq(devicesTable.id, id));
+}
+
+async function getClient(deviceId: string | string[]): Promise<{ client: HikvisionClient; device: Device }> {
+  const devices = await loadDevices();
   const id = Array.isArray(deviceId) ? deviceId[0] : deviceId;
   const device = devices.find((d) => d.id === id);
   if (!device) throw new Error("Device not found");
@@ -102,19 +121,18 @@ function serveDiscoveryScript(_req: Request, res: Response): void {
 router.get("/hik/discover-script", serveDiscoveryScript);
 router.get("/discover-script", serveDiscoveryScript);
 
-router.get("/hik/devices", (_req: Request, res: Response) => {
-  const devices = loadDevices().map((d) => ({ ...d, password: "***" }));
+router.get("/hik/devices", async (_req: Request, res: Response) => {
+  const devices = (await loadDevices()).map((d) => ({ ...d, password: "***" }));
   res.json({ devices });
 });
 
-router.post("/hik/devices", (req: Request, res: Response) => {
+router.post("/hik/devices", async (req: Request, res: Response) => {
   const { name, host, port, username, password, protocol, location } = req.body;
   if (!host || !username || !password) {
     return void res
       .status(400)
       .json({ error: "host, username, and password are required" });
   }
-  const devices = loadDevices();
   const device: Device = {
     id: `dev_${Date.now()}`,
     name: name || `Device @ ${host}`,
@@ -127,24 +145,22 @@ router.post("/hik/devices", (req: Request, res: Response) => {
     ...(req.body.localIp ? { localIp: String(req.body.localIp) } : {}),
     addedAt: new Date().toISOString(),
   };
-  devices.push(device);
-  saveDevices(devices);
+  await saveDevice(device);
   res.json({ success: true, device: { ...device, password: "***" } });
 });
 
-router.delete("/hik/devices/:id", (req: Request, res: Response) => {
-  let devices = loadDevices();
+router.delete("/hik/devices/:id", async (req: Request, res: Response) => {
+  const devices = await loadDevices();
   const exists = devices.find((d) => d.id === paramStr(req.params.id));
   if (!exists)
     return void res.status(404).json({ error: "Device not found" });
-  devices = devices.filter((d) => d.id !== paramStr(req.params.id));
-  saveDevices(devices);
+  await deleteDevice(paramStr(req.params.id));
   res.json({ success: true });
 });
 
 router.get("/hik/devices/:id/status", async (req: Request, res: Response) => {
   try {
-    const { client, device } = getClient(paramStr(req.params.id));
+    const { client, device } = await getClient(paramStr(req.params.id));
     const info = await client.getDeviceInfo();
     const online = info.status === 200;
     const di = info.data?.DeviceInfo as Record<string, unknown> | undefined;
@@ -163,7 +179,7 @@ router.get("/hik/devices/:id/status", async (req: Request, res: Response) => {
 
 router.get("/hik/devices/:id/cards", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const page = parseInt((req.query.page as string) || "1");
     const pageSize = parseInt((req.query.pageSize as string) || "20");
     const result = await client.searchCards(
@@ -182,7 +198,7 @@ router.get("/hik/devices/:id/cards", async (req: Request, res: Response) => {
 
 router.get("/hik/devices/:id/cards/export", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const cards = await client.getAllCards();
     if (req.query.format === "csv") {
       const header = "employeeNo,cardNo,cardType,startDate,endDate\n";
@@ -212,7 +228,7 @@ router.get("/hik/devices/:id/cards/export", async (req: Request, res: Response) 
 
 router.post("/hik/devices/:id/cards", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const { employeeNo, cardNo, cardType, startDate, endDate } = req.body;
     if (!employeeNo || !cardNo) {
       return void res
@@ -238,7 +254,7 @@ router.post("/hik/devices/:id/cards", async (req: Request, res: Response) => {
 
 router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const { cards } = req.body;
     if (!Array.isArray(cards) || !cards.length) {
       return void res
@@ -277,7 +293,7 @@ router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response)
 
 router.delete("/hik/devices/:id/cards/:cardNo", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.deleteCard(paramStr(req.params.cardNo));
     res.json({ success: result.status === 200, result: result.data });
   } catch (err) {
@@ -287,7 +303,7 @@ router.delete("/hik/devices/:id/cards/:cardNo", async (req: Request, res: Respon
 
 router.post("/hik/devices/:id/door/:doorNo/unlock", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.unlockDoor(
       parseInt(paramStr(req.params.doorNo)),
     );
@@ -299,7 +315,7 @@ router.post("/hik/devices/:id/door/:doorNo/unlock", async (req: Request, res: Re
 
 router.post("/hik/devices/:id/door/:doorNo/lock", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.lockDoor(
       parseInt(paramStr(req.params.doorNo)),
     );
@@ -311,7 +327,7 @@ router.post("/hik/devices/:id/door/:doorNo/lock", async (req: Request, res: Resp
 
 router.post("/hik/devices/:id/lockdown", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.lockdownAll();
     res.json({ success: result.status === 200, result: result.data });
   } catch (err) {
@@ -321,7 +337,7 @@ router.post("/hik/devices/:id/lockdown", async (req: Request, res: Response) => 
 
 router.post("/hik/devices/:id/normalmode", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.normalMode(0);
     res.json({ success: result.status === 200, result: result.data });
   } catch (err) {
@@ -331,7 +347,7 @@ router.post("/hik/devices/:id/normalmode", async (req: Request, res: Response) =
 
 router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.searchEvents({
       startTime: req.query.startTime as string,
       endTime: req.query.endTime as string,
@@ -349,7 +365,7 @@ router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
 
 router.get("/hik/devices/:id/events/alerts", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const now = new Date();
     const hoursBack = parseInt((req.query.hours as string) || "4", 10);
     const start = new Date(now.getTime() - hoursBack * 3600000).toISOString().replace("Z", "+00:00");
@@ -384,7 +400,7 @@ router.get("/hik/devices/:id/events/alerts", async (req: Request, res: Response)
 
 router.get("/hik/devices/:id/fingerprints", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.searchFingerprints(
       (req.query.employeeNo as string) || "",
     );
@@ -398,7 +414,7 @@ router.get("/hik/devices/:id/fingerprints", async (req: Request, res: Response) 
 
 router.delete("/hik/devices/:id/fingerprints/:employeeNo", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const fingerIDsParam = req.query.fingerIDs as string | undefined;
     let result;
     if (fingerIDsParam) {
@@ -418,7 +434,7 @@ router.delete("/hik/devices/:id/fingerprints/:employeeNo", async (req: Request, 
 
 router.get("/hik/devices/:id/faces", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const fdid = (req.query.fdid as string) || "1";
     const result = await client.searchFaces(
       (req.query.employeeNo as string) || "",
@@ -439,7 +455,7 @@ router.get("/hik/devices/:id/faces", async (req: Request, res: Response) => {
 
 router.delete("/hik/devices/:id/faces/:employeeNo", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const fdid = (req.query.fdid as string) || "1";
     const result = await client.deleteFace(paramStr(req.params.employeeNo), fdid);
     res.json({ success: result.status === 200, result: result.data });
@@ -450,7 +466,7 @@ router.delete("/hik/devices/:id/faces/:employeeNo", async (req: Request, res: Re
 
 router.get("/hik/devices/:id/faces/libraries", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.getFaceLibraries();
     res.json({ data: result.data, raw: result.raw });
   } catch (err) {
@@ -460,7 +476,7 @@ router.get("/hik/devices/:id/faces/libraries", async (req: Request, res: Respons
 
 router.get("/hik/devices/:id/fingerprints/capabilities", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const result = await client.getBiometricCapabilities();
     res.json({
       supported: result.status === 200,
@@ -476,7 +492,7 @@ router.get("/hik/devices/:id/fingerprints/capabilities", async (req: Request, re
 
 router.post("/hik/devices/:id/users", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const { employeeNo, name, startDate, endDate } = req.body;
     if (!employeeNo || !name) {
       return void res.status(400).json({ error: "employeeNo and name are required" });
@@ -501,7 +517,7 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
   }
 }, async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const fdid = (req.body?.fdid as string | undefined) || "1";
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const multerFile = (req as any).file as { buffer: Buffer } | undefined;
@@ -528,11 +544,11 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
 /* ── Bulk member sync to all devices ──────────────────────────────────────── */
 
 router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: Response) => {
-  const devices = loadDevices();
+  const devices = await loadDevices();
   if (!devices.length) {
     return void res.json({ results: [], message: "No devices configured" });
   }
-  const members = readAllMembers();
+  const members = await readAllMembers();
   const member = members.find(
     (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
   ) as Record<string, string> | undefined;
@@ -622,7 +638,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
         } catch { /* non-fatal — disk copy is the fallback */ }
       }
     }
-    patchMember(member.employeeNo, patch);
+    await patchMember(member.employeeNo, patch);
   }
 
   res.json({ results, synced: results.filter((r) => r.userPush).length, total: devices.length });
@@ -631,8 +647,8 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
 /* ── Member sync status across all devices ────────────────────────────────── */
 
 router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Response) => {
-  const devices = loadDevices();
-  const members = readAllMembers();
+  const devices = await loadDevices();
+  const members = await readAllMembers();
   const member = members.find(
     (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
   ) as Record<string, string> | undefined;
@@ -676,8 +692,8 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
 /* ── Bulk sync all active members to a single device ────────────────────────── */
 
 router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) => {
-  const { client, device } = getClient(paramStr(req.params.id));
-  const allMembers = readAllMembers() as Array<Record<string, string>>;
+  const { client, device } = await getClient(paramStr(req.params.id));
+  const allMembers = await readAllMembers() as Array<Record<string, string>>;
   const now = new Date();
   const activeMembers = allMembers.filter((m) => {
     if (!m.endDate) return true;
@@ -717,7 +733,7 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
       }
 
       if (r.pushed) {
-        patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+        await patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
       }
     } catch (err) {
       r.error = (err as Error).message;
@@ -738,11 +754,11 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
 /* ── Push fingerprint template to all devices ────────────────────────────────── */
 
 router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request, res: Response) => {
-  const devices = loadDevices();
+  const devices = await loadDevices();
   if (!devices.length) {
     return void res.json({ results: [], message: "No devices configured" });
   }
-  const members = readAllMembers();
+  const members = await readAllMembers();
   const member = members.find(
     (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
   ) as Record<string, string> | undefined;
@@ -776,7 +792,7 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
   }
 
   if (results.some((r) => r.pushed)) {
-    patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+    await patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
   }
 
   res.json({ results, pushed: results.filter((r) => r.pushed).length, total: devices.length });
@@ -786,7 +802,7 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
 
 router.post("/hik/devices/:id/fingerprints/capture", async (req: Request, res: Response) => {
   try {
-    const { client } = getClient(paramStr(req.params.id));
+    const { client } = await getClient(paramStr(req.params.id));
     const { employeeNo, fingerNo } = req.body as { employeeNo: string; fingerNo?: number };
     if (!employeeNo) {
       return void res.status(400).json({ error: "employeeNo is required" });
@@ -811,25 +827,23 @@ router.post("/hik/devices/:id/fingerprints/capture", async (req: Request, res: R
 });
 
 /* ── GET /hikvision/sync-data — members with Cloudinary photos pending Hikvision sync ── */
-router.get("/hikvision/sync-data", (_req: Request, res: Response) => {
-  type RawMember = Record<string, unknown>;
-  let members: RawMember[] = [];
-  try {
-    const raw = fs.readFileSync(MEMBERS_FILE_PATH, "utf8").trim();
-    members = raw ? (JSON.parse(raw) as RawMember[]) : [];
-  } catch {
-    return void res.json({ members: [] });
-  }
+router.get("/hikvision/sync-data", async (_req: Request, res: Response) => {
+  const rows = await db.select({
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    startDate: membersTable.startDate,
+    endDate: membersTable.endDate,
+    photoUrl: membersTable.photoUrl,
+    hasFaceEnrolled: membersTable.hasFaceEnrolled,
+  }).from(membersTable);
 
-  // Return members who have a Cloudinary photo but haven't been enrolled on
-  // a Hikvision device yet (hasFaceEnrolled is falsy)
-  const pending = members
+  const pending = rows
     .filter((m) => m.photoUrl && !m.hasFaceEnrolled)
     .map((m) => ({
-      employeeNo: m.employeeNo as string,
-      name: m.name as string,
-      startDate: m.startDate as string,
-      endDate: m.endDate as string,
+      employeeNo: m.employeeNo,
+      name: m.name,
+      startDate: m.startDate,
+      endDate: m.endDate,
       photoUrl: m.photoUrl as string,
     }));
 
@@ -837,31 +851,19 @@ router.get("/hikvision/sync-data", (_req: Request, res: Response) => {
 });
 
 /* ── POST /hikvision/mark-synced — called by hikvision_sync.py after successful device push ── */
-router.post("/hikvision/mark-synced", (req: Request, res: Response) => {
+router.post("/hikvision/mark-synced", async (req: Request, res: Response) => {
   const { employeeNo } = req.body as { employeeNo?: string };
   if (!employeeNo) return void res.status(400).json({ error: "employeeNo is required" });
 
-  type RawMember = Record<string, unknown>;
-  let members: RawMember[] = [];
-  try {
-    const raw = fs.readFileSync(MEMBERS_FILE_PATH, "utf8").trim();
-    members = raw ? (JSON.parse(raw) as RawMember[]) : [];
-  } catch {
-    return void res.status(500).json({ error: "Could not read members data" });
-  }
+  const rows = await db.select({ id: membersTable.id }).from(membersTable)
+    .where(eq(membersTable.employeeNo, employeeNo)).limit(1);
+  if (!rows.length) return void res.status(404).json({ error: "Member not found" });
 
-  const idx = members.findIndex((m) => m.employeeNo === employeeNo);
-  if (idx === -1) return void res.status(404).json({ error: "Member not found" });
-
-  members[idx].hasFaceEnrolled = true;
-  members[idx].lastSyncedAt = new Date().toISOString();
-  members[idx].updatedAt = new Date().toISOString();
-
-  try {
-    fs.writeFileSync(MEMBERS_FILE_PATH, JSON.stringify(members, null, 2));
-  } catch {
-    return void res.status(500).json({ error: "Could not write members data" });
-  }
+  await db.update(membersTable).set({
+    hasFaceEnrolled: true,
+    lastSyncedAt: new Date().toISOString(),
+    updatedAt: new Date(),
+  }).where(eq(membersTable.employeeNo, employeeNo));
 
   res.json({ success: true, employeeNo, hasFaceEnrolled: true });
 });

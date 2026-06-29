@@ -24,6 +24,6 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  seedDefaultAdmin();
+  seedDefaultAdmin().catch((err) => logger.error({ err }, "seedDefaultAdmin failed"));
   initScheduler();
 });
