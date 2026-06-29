@@ -25,6 +25,8 @@ export * from './cardList';
 export * from './commandResult';
 export * from './commandResultResult';
 export * from './device';
+export * from './deviceAlert';
+export * from './deviceAlertList';
 export * from './deviceInput';
 export * from './deviceList';
 export * from './deviceResult';

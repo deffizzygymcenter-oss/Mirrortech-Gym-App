@@ -478,6 +478,7 @@ export const ListDevicesResponse = zod.object({
   "username": zod.string(),
   "location": zod.string().optional(),
   "protocol": zod.string().optional(),
+  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access when cloud link is down'),
   "addedAt": zod.string().optional()
 }))
 })
@@ -493,7 +494,8 @@ export const AddDeviceBody = zod.object({
   "username": zod.string(),
   "password": zod.string(),
   "protocol": zod.string().optional(),
-  "location": zod.string().optional()
+  "location": zod.string().optional(),
+  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access')
 })
 
 export const AddDeviceResponse = zod.object({
@@ -506,6 +508,7 @@ export const AddDeviceResponse = zod.object({
   "username": zod.string(),
   "location": zod.string().optional(),
   "protocol": zod.string().optional(),
+  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access when cloud link is down'),
   "addedAt": zod.string().optional()
 })
 })
@@ -582,6 +585,28 @@ export const NormalModeDeviceResponse = zod.object({
   "result": zod.object({
 
 }).passthrough().optional()
+})
+
+
+/**
+ * @summary Get recent door alarm events (forced open, held open) from device
+ */
+export const GetDeviceAlertsParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const GetDeviceAlertsResponse = zod.object({
+  "alerts": zod.array(zod.object({
+  "eventId": zod.string(),
+  "major": zod.number(),
+  "minor": zod.number(),
+  "time": zod.string(),
+  "name": zod.string(),
+  "doorNo": zod.number().optional(),
+  "employeeNo": zod.string().optional()
+})),
+  "deviceOnline": zod.boolean(),
+  "error": zod.string().nullish()
 })
 
 

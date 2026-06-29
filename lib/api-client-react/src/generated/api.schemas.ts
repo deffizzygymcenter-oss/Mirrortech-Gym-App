@@ -141,6 +141,8 @@ export interface Device {
   username: string;
   location?: string;
   protocol?: string;
+  /** Optional local LAN IP for on-site direct access when cloud link is down */
+  localIp?: string;
   addedAt?: string;
 }
 
@@ -152,6 +154,8 @@ export interface DeviceInput {
   password: string;
   protocol?: string;
   location?: string;
+  /** Optional local LAN IP for on-site direct access */
+  localIp?: string;
 }
 
 export interface DeviceList {
@@ -184,6 +188,23 @@ export type CommandResultResult = { [key: string]: unknown };
 export interface CommandResult {
   success: boolean;
   result?: CommandResultResult;
+}
+
+export interface DeviceAlert {
+  eventId: string;
+  major: number;
+  minor: number;
+  time: string;
+  name: string;
+  doorNo?: number;
+  employeeNo?: string;
+}
+
+export interface DeviceAlertList {
+  alerts: DeviceAlert[];
+  deviceOnline: boolean;
+  /** @nullable */
+  error?: string | null;
 }
 
 export interface Card {

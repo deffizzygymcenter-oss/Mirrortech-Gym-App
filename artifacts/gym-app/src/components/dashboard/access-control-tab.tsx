@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, getListDevicesQueryKey } from "@workspace/api-client-react";
+import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, useGetDeviceAlerts, getListDevicesQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import {
   Lock, Unlock, ShieldAlert, Plus, Trash2, RefreshCw, Users,
   CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp,
   Wifi, WifiOff, Info, AlertTriangle, Globe, Download, Search, Terminal,
+  Bell, ExternalLink, Smartphone,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -73,7 +74,7 @@ export default function AccessControlTab() {
   const [showNetInfo, setShowNetInfo] = useState(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
   const [formData, setFormData] = useState({
-    name: "", host: "", username: "", password: "", port: 80, protocol: "http",
+    name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "",
   });
 
   const devices = data?.devices || [];
@@ -81,11 +82,11 @@ export default function AccessControlTab() {
   const handleAddDevice = () => {
     if (!formData.host || !formData.username || !formData.password) return;
     addDevice.mutate(
-      { data: { name: formData.name || formData.host, host: formData.host, port: Number(formData.port), username: formData.username, password: formData.password } },
+      { data: { name: formData.name || formData.host, host: formData.host, port: Number(formData.port), username: formData.username, password: formData.password, ...(formData.localIp ? { localIp: formData.localIp } : {}) } },
       {
         onSuccess: () => {
           setIsAddOpen(false);
-          setFormData({ name: "", host: "", username: "", password: "", port: 80, protocol: "http" });
+          setFormData({ name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "" });
           queryClient.invalidateQueries({ queryKey: getListDevicesQueryKey() });
         },
       },
@@ -118,6 +119,15 @@ export default function AccessControlTab() {
           <p className="text-muted-foreground font-mono text-sm">Access control endpoints</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/control"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-sm border text-secondary/80 bg-secondary/5 border-secondary/20 hover:bg-secondary/15 transition-colors"
+            title="Open mobile-optimized staff control panel"
+          >
+            <Smartphone className="h-3 w-3" /> Staff Control
+          </a>
           <button
             onClick={() => { setShowDiscovery((v) => !v); setShowNetInfo(false); }}
             className={`flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-sm border transition-colors ${showDiscovery ? "bg-primary/20 border-primary/40 text-primary" : "text-primary/70 bg-primary/5 border-primary/20 hover:bg-primary/15"}`}
@@ -168,6 +178,11 @@ export default function AccessControlTab() {
                     <label className="text-xs uppercase text-muted-foreground">Password</label>
                     <Input type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="bg-black/50 border-border" />
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-muted-foreground">Local LAN IP <span className="normal-case text-muted-foreground/60">(optional — for on-site backup access)</span></label>
+                  <Input value={formData.localIp} onChange={(e) => setFormData({ ...formData, localIp: e.target.value })} className="bg-black/50 border-border" placeholder="192.168.1.108" />
+                  <p className="text-[10px] text-muted-foreground/60 leading-relaxed">When the cloud link is down, staff on-site can use this address to reach the device's web interface directly.</p>
                 </div>
               </div>
               <DialogFooter>
@@ -350,6 +365,16 @@ function DeviceCard({
   const isOnline = status?.online;
   const diag = diagnoseError(status?.error);
 
+  const { data: alertsData } = useGetDeviceAlerts(device.id, {
+    query: {
+      enabled: !!isOnline,
+      refetchInterval: 30000,
+      queryKey: ["deviceAlerts", device.id],
+    },
+  });
+  const [showAlerts, setShowAlerts] = useState(false);
+  const alertCount = alertsData?.alerts?.length ?? 0;
+
   return (
     <Card className="bg-card/40 border-border relative overflow-hidden group">
       <div className={`absolute top-0 left-0 w-full h-1 ${isOnline ? "bg-primary shadow-[0_0_10px_hsl(var(--primary))]" : "bg-destructive shadow-[0_0_10px_hsl(var(--destructive))]"}`} />
@@ -364,18 +389,49 @@ function DeviceCard({
             </button>
           </div>
         </div>
-        <Badge variant="outline" className={`font-mono text-[10px] uppercase tracking-wider flex-shrink-0 flex items-center gap-1 ${isOnline ? "border-primary text-primary bg-primary/10" : "border-destructive text-destructive bg-destructive/10"}`}>
-          {isLoading ? (
-            <><Loader2 className="h-2.5 w-2.5 animate-spin" /> PINGING</>
-          ) : isOnline ? (
-            <><Wifi className="h-2.5 w-2.5" /> ONLINE</>
-          ) : (
-            <><WifiOff className="h-2.5 w-2.5" /> OFFLINE</>
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          {alertCount > 0 && (
+            <button
+              onClick={() => setShowAlerts((v) => !v)}
+              className="flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider border border-amber-400/50 text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded animate-pulse"
+              title={`${alertCount} door alert${alertCount !== 1 ? "s" : ""}`}
+            >
+              <Bell className="h-2.5 w-2.5" /> {alertCount}
+            </button>
           )}
-        </Badge>
+          <Badge variant="outline" className={`font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 ${isOnline ? "border-primary text-primary bg-primary/10" : "border-destructive text-destructive bg-destructive/10"}`}>
+            {isLoading ? (
+              <><Loader2 className="h-2.5 w-2.5 animate-spin" /> PINGING</>
+            ) : isOnline ? (
+              <><Wifi className="h-2.5 w-2.5" /> ONLINE</>
+            ) : (
+              <><WifiOff className="h-2.5 w-2.5" /> OFFLINE</>
+            )}
+          </Badge>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-3">
+        {/* Alert panel */}
+        {alertCount > 0 && showAlerts && (
+          <div className="bg-amber-400/5 border border-amber-400/30 rounded p-2.5 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-amber-400 text-[11px] font-mono font-bold uppercase tracking-wider">
+              <Bell className="h-3 w-3" /> Door Alerts — last 4h
+            </div>
+            <div className="max-h-28 overflow-y-auto space-y-1">
+              {alertsData?.alerts?.map((a) => (
+                <div key={a.eventId} className="flex items-start gap-2 text-[10px] font-mono">
+                  <span className="text-amber-400/70 flex-shrink-0 mt-0.5">
+                    {new Date(a.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                  <span className="text-foreground/80">{a.name}</span>
+                  {(a.doorNo ?? 0) > 0 && <span className="text-muted-foreground/60 flex-shrink-0">Door {a.doorNo}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Info / Error box */}
         {isOnline ? (
           <div className="text-xs font-mono text-muted-foreground bg-black/40 p-2 rounded border border-white/5">
@@ -396,6 +452,18 @@ function DeviceCard({
                 <Globe className="h-3 w-3 flex-shrink-0" />
                 Registered host: <span className="font-bold text-amber-400">{device.host}</span>
               </div>
+            )}
+            {device.localIp && (
+              <a
+                href={`http://${device.localIp}:${device.port}/`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1.5 text-primary text-[10px] font-mono hover:underline pt-0.5"
+                title="Open device web interface on your local network"
+              >
+                <ExternalLink className="h-3 w-3 flex-shrink-0" />
+                Direct access via local IP ({device.localIp})
+              </a>
             )}
             {status.error != null && (
               <button

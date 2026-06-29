@@ -8,6 +8,7 @@ import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
 import Dashboard from "@/pages/dashboard";
 import JoinPage from "@/pages/join";
+import StaffControl from "@/pages/staff-control";
 
 const queryClient = new QueryClient();
 
@@ -17,6 +18,7 @@ function Router() {
       <Route path="/" component={Login} />
       <Route path="/dashboard" component={Dashboard} />
       <Route path="/join" component={JoinPage} />
+      <Route path="/control" component={StaffControl} />
       <Route component={NotFound} />
     </Switch>
   );

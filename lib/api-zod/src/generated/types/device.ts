@@ -14,5 +14,7 @@ export interface Device {
   username: string;
   location?: string;
   protocol?: string;
+  /** Optional local LAN IP for on-site direct access when cloud link is down */
+  localIp?: string;
   addedAt?: string;
 }

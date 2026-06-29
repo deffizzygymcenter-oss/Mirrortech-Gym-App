@@ -43,6 +43,7 @@ interface Device {
   password: string;
   protocol: "http" | "https";
   location: string;
+  localIp?: string;
   addedAt: string;
 }
 
@@ -122,6 +123,7 @@ router.post("/hik/devices", (req: Request, res: Response) => {
     password,
     protocol: protocol || "http",
     location: location || "Main Entrance",
+    ...(req.body.localIp ? { localIp: String(req.body.localIp) } : {}),
     addedAt: new Date().toISOString(),
   };
   devices.push(device);
@@ -341,6 +343,41 @@ router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
     res.json({ events, total });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/events/alerts", async (req: Request, res: Response) => {
+  try {
+    const { client } = getClient(paramStr(req.params.id));
+    const now = new Date();
+    const hoursBack = parseInt((req.query.hours as string) || "4", 10);
+    const start = new Date(now.getTime() - hoursBack * 3600000).toISOString().replace("Z", "+00:00");
+    const end = now.toISOString().replace("Z", "+00:00");
+    const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 100 });
+    const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
+    const raw = (ae?.InfoList as Record<string, unknown>[]) || [];
+    const ALARM_MAJOR = 5;
+    const ALARM_KEYWORDS = /force|forced|held|overtime|alarm|tamper|intrusion|lockout/i;
+    const alerts = raw
+      .filter((e) => {
+        const major = Number(e.major ?? e.majorEventType) || 0;
+        const name = String(e.eventName ?? e.eventType ?? "");
+        return major === ALARM_MAJOR || ALARM_KEYWORDS.test(name);
+      })
+      .slice(0, 20)
+      .map((e) => ({
+        eventId: String(e.searchID ?? e.eventId ?? `${Date.now()}-${Math.random()}`),
+        major: Number(e.major ?? e.majorEventType) || 0,
+        minor: Number(e.minor ?? e.minorEventType) || 0,
+        time: String(e.time ?? e.Time ?? new Date().toISOString()),
+        name: String(e.eventName ?? e.eventType ?? "Alert"),
+        doorNo: Number(e.doorNo ?? 1),
+        employeeNo: String(e.employeeNoString ?? e.employeeNo ?? ""),
+      }));
+    res.json({ alerts, deviceOnline: true });
+  } catch (err) {
+    const msg = (err as Error).message || "";
+    res.json({ alerts: [], deviceOnline: false, error: msg });
   }
 });
 

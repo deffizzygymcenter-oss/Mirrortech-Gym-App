@@ -14,4 +14,6 @@ export interface DeviceInput {
   password: string;
   protocol?: string;
   location?: string;
+  /** Optional local LAN IP for on-site direct access */
+  localIp?: string;
 }

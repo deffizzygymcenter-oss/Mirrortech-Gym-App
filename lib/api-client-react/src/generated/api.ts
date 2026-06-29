@@ -31,6 +31,7 @@ import type {
   CardInput,
   CardList,
   CommandResult,
+  DeviceAlertList,
   DeviceInput,
   DeviceList,
   DeviceResult,
@@ -2070,6 +2071,83 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getNormalModeDeviceMutationOptions(options));
     }
+
+export const getGetDeviceAlertsUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/hik/devices/${deviceId}/events/alerts`
+}
+
+/**
+ * @summary Get recent door alarm events (forced open, held open) from device
+ */
+export const getDeviceAlerts = async (deviceId: string, options?: RequestInit): Promise<DeviceAlertList> => {
+
+  return customFetch<DeviceAlertList>(getGetDeviceAlertsUrl(deviceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDeviceAlertsQueryKey = (deviceId: string,) => {
+    return [
+    `/api/hik/devices/${deviceId}/events/alerts`
+    ] as const;
+    }
+
+
+export const getGetDeviceAlertsQueryOptions = <TData = Awaited<ReturnType<typeof getDeviceAlerts>>, TError = ErrorType<unknown>>(deviceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDeviceAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDeviceAlertsQueryKey(deviceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDeviceAlerts>>> = ({ signal }) => getDeviceAlerts(deviceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: deviceId !== null && deviceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDeviceAlerts>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDeviceAlertsQueryResult = NonNullable<Awaited<ReturnType<typeof getDeviceAlerts>>>
+export type GetDeviceAlertsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get recent door alarm events (forced open, held open) from device
+ */
+
+export function useGetDeviceAlerts<TData = Awaited<ReturnType<typeof getDeviceAlerts>>, TError = ErrorType<unknown>>(
+ deviceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDeviceAlerts>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDeviceAlertsQueryOptions(deviceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetDeviceCardsUrl = (deviceId: string,) => {
 
