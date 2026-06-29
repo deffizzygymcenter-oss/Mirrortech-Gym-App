@@ -3,6 +3,8 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
+import multer from "multer";
+import { v2 as cloudinary } from "cloudinary";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -339,6 +341,117 @@ router.delete("/members/:id", (req: Request, res: Response) => {
   );
   writeMembers(members);
   res.json({ success: members.length < before });
+});
+
+/* ── POST /members/register — multipart face photo upload → Cloudinary ─────── */
+const registerUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+}).single("photo");
+
+router.post("/members/register", (req: Request, res: Response) => {
+  (registerUpload as any)(req, res, async (err: unknown) => {
+    if (err) return void res.status(400).json({ error: "File upload error", detail: String(err) });
+
+    const {
+      employeeNo, name, phone, email,
+      emergencyName, emergencyPhone,
+      packageName, startDate, endDate,
+      credentialType, paymentMethod, paymentAmount, paymentRef, paymentDate,
+    } = req.body as Record<string, string>;
+
+    if (!employeeNo) return void res.status(400).json({ error: "employeeNo is required" });
+
+    // Upload face photo to Cloudinary 'gym_face_id' folder (600×600 crop)
+    let photoUrl: string | undefined;
+    const file = (req as any).file as { buffer: Buffer; mimetype: string } | undefined;
+    if (file) {
+      if (!isCloudinaryConfigured()) {
+        return void res.status(500).json({
+          error: "Cloudinary is not configured. Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET.",
+        });
+      }
+      try {
+        const uploadResult = await new Promise<{ secure_url: string }>((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              folder: "gym_face_id",
+              public_id: `member_${employeeNo}`,
+              overwrite: true,
+              resource_type: "image",
+              transformation: [
+                { width: 600, height: 600, crop: "limit" },
+                { quality: "auto:good" },
+                { fetch_format: "auto" },
+              ],
+            },
+            (error, result) => {
+              if (error || !result) return reject(error ?? new Error("Cloudinary upload failed"));
+              resolve(result as { secure_url: string });
+            }
+          );
+          stream.end(file.buffer);
+        });
+        photoUrl = uploadResult.secure_url;
+      } catch (uploadErr) {
+        return void res.status(500).json({ error: "Photo upload failed", detail: String(uploadErr) });
+      }
+    }
+
+    // Upsert member record
+    const members = readMembers();
+    const idx = members.findIndex((m) => m.employeeNo === employeeNo);
+    if (idx !== -1) {
+      const patch: Partial<Member> = {
+        name, phone, email, emergencyName, emergencyPhone,
+        packageName, startDate, endDate, credentialType,
+        paymentMethod, paymentAmount: Number(paymentAmount) || 0,
+        paymentRef, paymentDate,
+        updatedAt: new Date().toISOString(),
+        ...(photoUrl ? { photoUrl, hasFaceEnrolled: false } : {}),
+      };
+      (Object.entries(patch) as [keyof Member, unknown][]).forEach(([k, v]) => {
+        if (v !== undefined) (members[idx] as unknown as Record<string, unknown>)[k] = v;
+      });
+      writeMembers(members);
+      return void res.json({
+        success: true,
+        created: false,
+        cloudinaryUploaded: !!photoUrl,
+        photoUrl,
+        member: { ...members[idx], computedStatus: computeStatus(members[idx]) },
+      });
+    }
+
+    const member: Member = {
+      id: makeId(),
+      employeeNo,
+      name: name || "",
+      phone: phone || "",
+      email: email || "",
+      emergencyName: emergencyName || "",
+      emergencyPhone: emergencyPhone || "",
+      packageName: packageName || "",
+      startDate: startDate || "",
+      endDate: endDate || "",
+      credentialType: credentialType || "qr",
+      paymentMethod: paymentMethod || "",
+      paymentAmount: Number(paymentAmount) || 0,
+      paymentRef: paymentRef || "",
+      paymentDate: paymentDate || new Date().toISOString().slice(0, 10),
+      createdAt: new Date().toISOString(),
+      ...(photoUrl ? { photoUrl, hasFaceEnrolled: false } : {}),
+    };
+    members.push(member);
+    writeMembers(members);
+    res.json({
+      success: true,
+      created: true,
+      cloudinaryUploaded: !!photoUrl,
+      photoUrl,
+      member: { ...member, computedStatus: computeStatus(member) },
+    });
+  });
 });
 
 export default router;

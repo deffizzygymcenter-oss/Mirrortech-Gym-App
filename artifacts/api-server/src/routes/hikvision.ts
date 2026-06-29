@@ -810,4 +810,60 @@ router.post("/hik/devices/:id/fingerprints/capture", async (req: Request, res: R
   }
 });
 
+/* ── GET /hikvision/sync-data — members with Cloudinary photos pending Hikvision sync ── */
+router.get("/hikvision/sync-data", (_req: Request, res: Response) => {
+  type RawMember = Record<string, unknown>;
+  let members: RawMember[] = [];
+  try {
+    const raw = fs.readFileSync(MEMBERS_FILE_PATH, "utf8").trim();
+    members = raw ? (JSON.parse(raw) as RawMember[]) : [];
+  } catch {
+    return void res.json({ members: [] });
+  }
+
+  // Return members who have a Cloudinary photo but haven't been enrolled on
+  // a Hikvision device yet (hasFaceEnrolled is falsy)
+  const pending = members
+    .filter((m) => m.photoUrl && !m.hasFaceEnrolled)
+    .map((m) => ({
+      employeeNo: m.employeeNo as string,
+      name: m.name as string,
+      startDate: m.startDate as string,
+      endDate: m.endDate as string,
+      photoUrl: m.photoUrl as string,
+    }));
+
+  res.json({ members: pending, total: pending.length });
+});
+
+/* ── POST /hikvision/mark-synced — called by hikvision_sync.py after successful device push ── */
+router.post("/hikvision/mark-synced", (req: Request, res: Response) => {
+  const { employeeNo } = req.body as { employeeNo?: string };
+  if (!employeeNo) return void res.status(400).json({ error: "employeeNo is required" });
+
+  type RawMember = Record<string, unknown>;
+  let members: RawMember[] = [];
+  try {
+    const raw = fs.readFileSync(MEMBERS_FILE_PATH, "utf8").trim();
+    members = raw ? (JSON.parse(raw) as RawMember[]) : [];
+  } catch {
+    return void res.status(500).json({ error: "Could not read members data" });
+  }
+
+  const idx = members.findIndex((m) => m.employeeNo === employeeNo);
+  if (idx === -1) return void res.status(404).json({ error: "Member not found" });
+
+  members[idx].hasFaceEnrolled = true;
+  members[idx].lastSyncedAt = new Date().toISOString();
+  members[idx].updatedAt = new Date().toISOString();
+
+  try {
+    fs.writeFileSync(MEMBERS_FILE_PATH, JSON.stringify(members, null, 2));
+  } catch {
+    return void res.status(500).json({ error: "Could not write members data" });
+  }
+
+  res.json({ success: true, employeeNo, hasFaceEnrolled: true });
+});
+
 export default router;

@@ -1,0 +1,27 @@
+Please help me upgrade my Gym Management App to separate member data from image storage, and set up a sync pipeline for my physical Hikvision access control hardware. 
+
+Please perform the following steps in my codebase:
+
+### STEP 1: Update the Node.js/Express Backend
+1. Install the `cloudinary` and `multer` npm packages.
+2. In my main server file, configure Cloudinary using these environment variables: `process.env.CLOUDINARY_CLOUD_NAME`, `process.env.CLOUDINARY_API_KEY`, and `process.env.CLOUDINARY_API_SECRET`.
+3. Create a member registration POST endpoint at `/api/members/register` that:
+   - Uses `multer.memoryStorage()` to accept a face image upload.
+   - Uploads the image buffer directly to a Cloudinary folder named 'gym_face_id'.
+   - Limits the uploaded image size to 600x600 pixels using Cloudinary transformations to save space.
+   - Saves the member's details (ID, name) alongside the returned secure Cloudinary image URL into my database (please adapt this to match my existing database setup or provide placeholders if needed).
+4. Create a GET endpoint at `/api/hikvision/sync-data` that returns an array of members who need to be synced to the gym hardware (including their ID, name, and Cloudinary face URL).
+
+### STEP 2: Create the Local Python Sync Script
+1. Create a brand new file in my project root directory named `hikvision_sync.py`.
+2. Inside this file, write a Python script using the `requests` library that will eventually run on our local gym reception PC.
+3. The script must:
+   - Fetch the pending member data from my Render app's `/api/hikvision/sync-data` endpoint.
+   - Loop through each member, download their face image from the Cloudinary URL into memory, and bundle it with a `FaceInfo` JSON object payload matching the Hikvision ISAPI protocol format.
+   - POST the multipart form payload directly to the local Hikvision device endpoint (`/ISAPI/AccessControl/Snapshot/Face/Storage`) using HTTP Digest Authentication.
+   - Use configurable variables at the top of the file for the Render URL, Hikvision IP address, username, and password.
+
+### STEP 3: Provide Setup Documentation
+Once the code is written, give me a markdown text summary listing:
+1. The exact environment variables I need to paste into my Render dashboard settings for Cloudinary.
+2. The terminal commands to commit these changes to git and push them to GitHub so Render can auto-deploy.
