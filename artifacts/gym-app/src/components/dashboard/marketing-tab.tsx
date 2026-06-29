@@ -139,7 +139,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
       {showSetup && (
         <div className="mt-4 pt-4 border-t border-border space-y-4">
           <p className="text-xs font-mono text-muted-foreground">
-            Add these environment variables in your Replit project secrets:
+            Add these environment variables to your server configuration:
           </p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
