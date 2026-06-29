@@ -18,3 +18,8 @@ expertMode = true
 [postMerge]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
+
+[userenv]
+
+[userenv.shared]
+RESEND_API_KEY = "re_2MNxdVx6_Bs6vPoYKGmkU7eV9eFQoezfi"
