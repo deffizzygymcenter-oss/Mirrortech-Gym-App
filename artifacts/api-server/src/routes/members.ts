@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
+import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -39,6 +40,7 @@ interface Member {
   cardNo?: string;
   hasFaceEnrolled?: boolean;
   lastSyncedAt?: string;
+  photoUrl?: string;
   renewalHistory?: RenewalEntry[];
 }
 
@@ -222,23 +224,44 @@ router.post("/members/:id/renew", (req: Request, res: Response) => {
   });
 });
 
-router.post("/members", (req: Request, res: Response) => {
+router.post("/members", async (req: Request, res: Response) => {
   const members = readMembers();
   const {
     employeeNo, name, phone, email,
     emergencyName, emergencyPhone,
     packageName, startDate, endDate,
     credentialType, paymentMethod, paymentAmount, paymentRef, paymentDate,
-  } = req.body;
+    photoBase64,
+  } = req.body as Record<string, string | number | undefined>;
   if (!employeeNo)
     return void res.status(400).json({ error: "employeeNo is required" });
+
+  // Upload photo to Cloudinary if provided
+  let photoUrl: string | undefined;
+  if (photoBase64 && isCloudinaryConfigured()) {
+    try {
+      const result = await uploadToCloudinary(
+        String(photoBase64),
+        `member_${String(employeeNo)}`,
+        "ishield-gym/members"
+      );
+      if (result) photoUrl = result.url;
+    } catch (err) {
+      // Non-fatal: log and continue — member is still saved
+      console.error("Cloudinary upload failed during member registration:", err);
+    }
+  }
+
   const idx = members.findIndex((m) => m.employeeNo === employeeNo);
   if (idx !== -1) {
     const allowed: Partial<Member> = {
-      name, phone, email,
-      emergencyName, emergencyPhone,
-      packageName, startDate, endDate,
-      credentialType, paymentMethod, paymentAmount, paymentRef, paymentDate,
+      name: name as string, phone: phone as string, email: email as string,
+      emergencyName: emergencyName as string, emergencyPhone: emergencyPhone as string,
+      packageName: packageName as string, startDate: startDate as string, endDate: endDate as string,
+      credentialType: credentialType as string, paymentMethod: paymentMethod as string,
+      paymentAmount: paymentAmount as number, paymentRef: paymentRef as string,
+      paymentDate: paymentDate as string,
+      ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
     };
     (Object.entries(allowed) as [keyof Member, unknown][]).forEach(([k, v]) => {
       if (v !== undefined)
@@ -249,32 +272,36 @@ router.post("/members", (req: Request, res: Response) => {
     return void res.json({
       success: true,
       created: false,
+      cloudinaryUploaded: !!photoUrl,
       member: { ...members[idx], computedStatus: computeStatus(members[idx]) },
     });
   }
+
   const member: Member = {
     id: makeId(),
-    employeeNo,
-    name: name || "",
-    phone: phone || "",
-    email: email || "",
-    emergencyName: emergencyName || "",
-    emergencyPhone: emergencyPhone || "",
-    packageName: packageName || "",
-    startDate: startDate || "",
-    endDate: endDate || "",
-    credentialType: credentialType || "qr",
-    paymentMethod: paymentMethod || "",
-    paymentAmount: paymentAmount || 0,
-    paymentRef: paymentRef || "",
-    paymentDate: paymentDate || new Date().toISOString().slice(0, 10),
+    employeeNo: String(employeeNo),
+    name: String(name || ""),
+    phone: String(phone || ""),
+    email: String(email || ""),
+    emergencyName: String(emergencyName || ""),
+    emergencyPhone: String(emergencyPhone || ""),
+    packageName: String(packageName || ""),
+    startDate: String(startDate || ""),
+    endDate: String(endDate || ""),
+    credentialType: String(credentialType || "qr"),
+    paymentMethod: String(paymentMethod || ""),
+    paymentAmount: Number(paymentAmount || 0),
+    paymentRef: String(paymentRef || ""),
+    paymentDate: String(paymentDate || new Date().toISOString().slice(0, 10)),
     createdAt: new Date().toISOString(),
+    ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
   };
   members.push(member);
   writeMembers(members);
   res.json({
     success: true,
     created: true,
+    cloudinaryUploaded: !!photoUrl,
     member: { ...member, computedStatus: computeStatus(member) },
   });
 });

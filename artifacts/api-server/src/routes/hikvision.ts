@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
+import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 
 import multer from "multer";
 
@@ -608,6 +609,18 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
         fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
       } catch { /* non-fatal */ }
       patch.hasFaceEnrolled = true;
+
+      // Also upload to Cloudinary for permanent cloud storage of face photo
+      if (isCloudinaryConfigured()) {
+        try {
+          const cloudResult = await uploadToCloudinary(
+            bodyPhoto,
+            `member_${member.employeeNo}`,
+            "ishield-gym/members"
+          );
+          if (cloudResult) patch.photoUrl = cloudResult.url;
+        } catch { /* non-fatal — disk copy is the fallback */ }
+      }
     }
     patchMember(member.employeeNo, patch);
   }
