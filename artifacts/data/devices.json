@@ -1,0 +1,13 @@
+[
+  {
+    "id": "dev_1782747246122",
+    "name": "Ishield Gym",
+    "host": "10.58.231.79",
+    "port": 80,
+    "username": "admin",
+    "password": "Mirror156",
+    "protocol": "http",
+    "location": "Main Entrance",
+    "addedAt": "2026-06-29T15:34:06.122Z"
+  }
+]
