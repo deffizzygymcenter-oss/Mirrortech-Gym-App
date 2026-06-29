@@ -19,13 +19,14 @@ import ChangeRequestsTab from "@/components/dashboard/change-requests-tab";
 import TeamTab from "@/components/dashboard/team-tab";
 import LogsTab from "@/components/dashboard/logs-tab";
 import UsersTab from "@/components/dashboard/users-tab";
+import ExpensesTab from "@/components/dashboard/expenses-tab";
 import { ROLE_LABELS, ROLE_COLORS, ROLE_BADGE_COLORS, type RoleName } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
   TrendingUp, LockOpen, UserCheck, Users, Megaphone, ClipboardList,
   ShieldCheck, Terminal, Camera, ChevronRight, KeyRound, Loader2,
-  Lock, Menu, X, PanelLeftClose, PanelLeftOpen,
+  Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt,
 } from "lucide-react";
 
 const NAV_SECTIONS = [
@@ -44,6 +45,7 @@ const NAV_SECTIONS = [
       { value: "financials", label: "Financials & Ledger", Icon: Banknote },
       { value: "cash-audit", label: "Cash Audit", Icon: Wallet },
       { value: "forecasting", label: "Revenue Forecasting", Icon: TrendingUp },
+      { value: "expenses", label: "Expenses", Icon: Receipt },
     ],
   },
   {
@@ -338,6 +340,7 @@ export default function Dashboard() {
             {activeTab === "team" && <TeamTab />}
             {activeTab === "logs" && <LogsTab />}
             {activeTab === "users" && <UsersTab />}
+            {activeTab === "expenses" && <ExpensesTab />}
           </div>
         </div>
       </div>

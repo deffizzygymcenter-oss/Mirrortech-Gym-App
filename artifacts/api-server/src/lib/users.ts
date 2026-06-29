@@ -34,7 +34,8 @@ const VIEW: TabPerm = { view: true, edit: false, manage: false };
 
 const ALL_TABS = [
   "dashboard","onboarding","qr-studio","packages","financials",
-  "cash-audit","forecasting","access","attendance","members",
+  "cash-audit","forecasting","expenses",
+  "access","attendance","members",
   "cards","marketing","change-requests","team","logs","users",
 ];
 
@@ -60,6 +61,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
     defaultPermissions: {
       dashboard: VIEW, attendance: EDIT, members: EDIT,
       onboarding: FULL, "qr-studio": VIEW, cards: VIEW,
+      expenses: EDIT,
     },
   },
   cashier: {
@@ -67,6 +69,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
     defaultPermissions: {
       dashboard: VIEW, attendance: VIEW, members: VIEW,
       financials: VIEW, "cash-audit": FULL, packages: VIEW,
+      expenses: EDIT,
     },
   },
   trainer: {
