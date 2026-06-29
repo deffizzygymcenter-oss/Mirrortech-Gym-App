@@ -4,6 +4,7 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { db, membersTable, eq, or } from "@workspace/db";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
+import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isResendConfigured } from "../lib/email.js";
 
 const router: IRouter = Router();
 
@@ -165,6 +166,22 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
 
   const updated = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);
 
+  // Fire-and-forget renewal email + receipt
+  if (isResendConfigured() && updated.email) {
+    sendRenewalEmail({
+      name: updated.name, email: updated.email,
+      packageName: updated.packageName, endDate: updated.endDate,
+    }).catch(() => {});
+    if (paymentAmount && Number(paymentAmount) > 0) {
+      sendPaymentReceiptEmail({
+        name: updated.name, email: updated.email, packageName: updated.packageName,
+        paymentAmount: paymentAmount ?? 0, paymentMethod: paymentMethod ?? "",
+        paymentRef: paymentRef ?? "", paymentDate: new Date().toISOString().slice(0, 10),
+        endDate: updated.endDate,
+      }).catch(() => {});
+    }
+  }
+
   // Fire-and-forget Hikvision sync
   const hikPort = process.env.PORT ?? "8080";
   fetch(`http://localhost:${hikPort}/api/hik/members/${encodeURIComponent(row.id)}/sync-to-devices`, {
@@ -229,6 +246,22 @@ router.post("/members", async (req: Request, res: Response) => {
     ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
   });
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, id)).limit(1))[0]);
+
+  // Fire-and-forget welcome email
+  if (isResendConfigured() && m.email) {
+    sendWelcomeEmail({
+      name: m.name, email: m.email, employeeNo: m.employeeNo,
+      packageName: m.packageName, startDate: m.startDate, endDate: m.endDate,
+    }).catch(() => {});
+    if (m.paymentAmount && Number(m.paymentAmount) > 0) {
+      sendPaymentReceiptEmail({
+        name: m.name, email: m.email, packageName: m.packageName,
+        paymentAmount: m.paymentAmount, paymentMethod: m.paymentMethod,
+        paymentRef: m.paymentRef, paymentDate: m.paymentDate, endDate: m.endDate,
+      }).catch(() => {});
+    }
+  }
+
   res.json({ success: true, created: true, cloudinaryUploaded: !!photoUrl, member: { ...m, computedStatus: computeStatus(m) } });
 });
 

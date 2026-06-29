@@ -1,75 +1,28 @@
 import { Router, type Request, type Response } from "express";
 import fs from "fs";
 import path from "path";
-import nodemailer from "nodemailer";
 import { fileURLToPath } from "url";
+import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
+import { sendEmail, isResendConfigured } from "../lib/email.js";
 import {
   readScheduleConfig,
   writeScheduleConfig,
   computeNextRun,
   runNotificationJob,
   restartScheduler,
+  renderTemplate,
+  appendLog,
   type ScheduleConfig,
+  type Member,
 } from "../scheduler.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
-const MEMBERS_FILE = path.join(DATA_DIR, "members.json");
-const LOG_FILE = path.join(DATA_DIR, "notifications-log.json");
+const SCHEDULE_FILE = path.join(DATA_DIR, "schedule-config.json");
 
 const router = Router();
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
-
-interface Member {
-  id: string;
-  employeeNo: string;
-  name: string;
-  phone: string;
-  email: string;
-  packageName: string;
-  startDate: string;
-  endDate: string;
-}
-
-interface NotifLog {
-  id: string;
-  memberId: string;
-  memberName: string;
-  channels: string[];
-  sentAt: string;
-  status: "ok" | "partial" | "failed";
-  emailOk?: boolean;
-  waOk?: boolean;
-  error?: string;
-}
-
-/* ── Helpers ────────────────────────────────────────────────────────────── */
-
-function readMembers(): Member[] {
-  try {
-    if (!fs.existsSync(MEMBERS_FILE)) return [];
-    return JSON.parse(fs.readFileSync(MEMBERS_FILE, "utf8")) as Member[];
-  } catch {
-    return [];
-  }
-}
-
-function readLog(): NotifLog[] {
-  try {
-    if (!fs.existsSync(LOG_FILE)) return [];
-    return JSON.parse(fs.readFileSync(LOG_FILE, "utf8")) as NotifLog[];
-  } catch {
-    return [];
-  }
-}
-
-function appendLog(entry: NotifLog): void {
-  const log = readLog();
-  log.unshift(entry);
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(LOG_FILE, JSON.stringify(log.slice(0, 500), null, 2));
-}
 
 function daysUntil(dateStr: string): number {
   const exp = new Date(dateStr);
@@ -77,114 +30,62 @@ function daysUntil(dateStr: string): number {
   return Math.ceil((exp.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
 }
 
-function renderTemplate(tpl: string, member: Member): string {
-  const days = daysUntil(member.endDate);
-  const expDate = member.endDate
-    ? new Date(member.endDate).toLocaleDateString("en-GH", {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : "—";
-  return tpl
-    .replace(/\{name\}/gi, member.name || "Member")
-    .replace(/\{package\}/gi, member.packageName || "membership")
-    .replace(/\{days\}/gi, String(Math.max(days, 0)))
-    .replace(/\{expiry_date\}/gi, expDate)
-    .replace(/\{employee_no\}/gi, member.employeeNo || "")
-    .replace(/\{phone\}/gi, member.phone || "");
-}
-
-/* ── Email sender (SMTP / nodemailer) ────────────────────────────────────── */
-
-async function sendEmail(to: string, subject: string, text: string): Promise<void> {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || user;
-
-  if (!host || !user || !pass) throw new Error("SMTP not configured");
-  if (!to || !to.includes("@")) throw new Error("Invalid email address");
-
-  const transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    auth: { user, pass },
-    tls: { rejectUnauthorized: false },
-  });
-
-  await transporter.sendMail({
-    from: `"iSHIELD Gym" <${from}>`,
-    to,
-    subject,
-    text,
-    html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px;background:#0a0a0f;color:#e2e8f0">
-      <div style="border-bottom:2px solid #00ffff33;padding-bottom:16px;margin-bottom:20px">
-        <h1 style="color:#00ffff;font-size:18px;letter-spacing:.2em;text-transform:uppercase;margin:0">iSHIELD GYM &amp; FITNESS CENTER</h1>
-        <p style="color:#64748b;font-size:11px;margin:4px 0 0">Membership Renewal Notice</p>
-      </div>
-      <div style="white-space:pre-wrap;line-height:1.7;color:#cbd5e1;font-size:14px">${text.replace(/</g, "&lt;")}</div>
-      <div style="border-top:1px solid #1e293b;margin-top:24px;padding-top:12px;font-size:10px;color:#475569">
-        iSHIELD Gym Management System · This is an automated notification.
-      </div>
-    </div>`,
-  });
-}
-
-/* ── WhatsApp sender (imported from shared lib) ──────────────────────────── */
-import { sendWhatsApp } from "../lib/whatsapp.js";
-
-/* ── Routes ─────────────────────────────────────────────────────────────── */
-
-/* GET /api/notifications/config */
+/* ── GET /api/notifications/config ─────────────────────────────────────── */
 router.get("/notifications/config", (_req: Request, res: Response) => {
-  const emailOk = !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
-  const waProvider = process.env.FONNTE_TOKEN
-    ? "fonnte"
-    : process.env.TWILIO_ACCOUNT_SID
-    ? "twilio"
-    : null;
-
-  res.json({ email: emailOk, whatsapp: waProvider });
+  const emailOk = isResendConfigured();
+  res.json({ email: emailOk, whatsapp: null, resend: emailOk });
 });
 
-/* GET /api/notifications/expiring?days=30 */
-router.get("/notifications/expiring", (req: Request, res: Response) => {
+/* ── GET /api/notifications/expiring?days=30 ───────────────────────────── */
+router.get("/notifications/expiring", async (req: Request, res: Response) => {
   const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 90);
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() + days);
   cutoff.setHours(23, 59, 59, 999);
-
-  const members = readMembers();
   const now = new Date();
 
-  const expiring = members
+  const rows = await db.select().from(membersTable);
+  const expiring = rows
     .filter((m) => {
       if (!m.endDate) return false;
       const exp = new Date(m.endDate);
       return exp >= now && exp <= cutoff;
     })
-    .map((m) => ({
-      ...m,
-      daysLeft: daysUntil(m.endDate),
-    }))
+    .map((m) => ({ ...m, daysLeft: daysUntil(m.endDate) }))
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
   res.json({ expiring, total: expiring.length, days });
 });
 
-/* GET /api/notifications/log */
-router.get("/notifications/log", (_req: Request, res: Response) => {
-  res.json({ log: readLog() });
+/* ── GET /api/notifications/expired ───────────────────────────────────── */
+router.get("/notifications/expired", async (_req: Request, res: Response) => {
+  const now = new Date();
+  const rows = await db.select().from(membersTable);
+  const expired = rows
+    .filter((m) => m.endDate && new Date(m.endDate) < now)
+    .map((m) => ({ ...m, daysLeft: daysUntil(m.endDate) }))
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  res.json({ expired, total: expired.length });
 });
 
-/* POST /api/notifications/send */
+/* ── GET /api/notifications/log ─────────────────────────────────────────── */
+router.get("/notifications/log", async (_req: Request, res: Response) => {
+  const rows = await db.select().from(notificationLogsTable)
+    .orderBy(desc(notificationLogsTable.sentAt))
+    .limit(500);
+  const log = rows.map((r) => ({
+    ...r,
+    sentAt: r.sentAt.toISOString(),
+    channels: r.channels as string[],
+  }));
+  res.json({ log });
+});
+
+/* ── POST /api/notifications/send ───────────────────────────────────────── */
 router.post("/notifications/send", async (req: Request, res: Response) => {
   const {
     memberIds,
-    channels = ["email", "whatsapp"],
+    channels = ["email"],
     message,
     subject = "Membership Renewal Reminder — {name}",
   } = req.body as {
@@ -194,66 +95,60 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     subject?: string;
   };
 
-  if (!memberIds?.length) {
-    res.status(400).json({ error: "No members selected" });
-    return;
-  }
-  if (!message?.trim()) {
-    res.status(400).json({ error: "Message template is required" });
-    return;
-  }
+  if (!memberIds?.length) return void res.status(400).json({ error: "No members selected" });
+  if (!message?.trim()) return void res.status(400).json({ error: "Message template is required" });
 
-  const allMembers = readMembers();
+  const allRows = await db.select().from(membersTable);
   const results: {
     memberId: string;
     name: string;
     emailOk?: boolean;
     emailError?: string;
-    waOk?: boolean;
-    waError?: string;
   }[] = [];
 
   for (const id of memberIds) {
-    const member = allMembers.find((m) => m.id === id || m.employeeNo === id);
-    if (!member) {
-      results.push({ memberId: id, name: "Unknown", emailError: "Member not found", waError: "Member not found" });
+    const row = allRows.find((m) => m.id === id || m.employeeNo === id);
+    if (!row) {
+      results.push({ memberId: id, name: "Unknown", emailError: "Member not found" });
       continue;
     }
+
+    const member: Member = {
+      id: row.id,
+      employeeNo: row.employeeNo,
+      name: row.name,
+      phone: row.phone,
+      email: row.email,
+      packageName: row.packageName,
+      startDate: row.startDate,
+      endDate: row.endDate,
+    };
 
     const renderedMsg = renderTemplate(message, member);
     const renderedSubject = renderTemplate(subject, member);
 
     let emailOk: boolean | undefined;
     let emailError: string | undefined;
-    let waOk: boolean | undefined;
-    let waError: string | undefined;
 
     if (channels.includes("email")) {
-      try {
-        await sendEmail(member.email, renderedSubject, renderedMsg);
-        emailOk = true;
-      } catch (e) {
-        emailError = (e as Error).message;
+      if (!member.email) {
+        emailError = "No email on file";
+      } else if (!isResendConfigured()) {
+        emailError = "RESEND_API_KEY not configured";
+      } else {
+        try {
+          await sendEmail(member.email, renderedSubject, renderedMsg);
+          emailOk = true;
+        } catch (e) {
+          emailError = (e as Error).message;
+        }
       }
     }
 
-    if (channels.includes("whatsapp")) {
-      try {
-        await sendWhatsApp(member.phone, renderedMsg);
-        waOk = true;
-      } catch (e) {
-        waError = (e as Error).message;
-      }
-    }
+    const allOk = !channels.includes("email") || emailOk;
+    const allFail = channels.includes("email") && !emailOk;
 
-    const allOk =
-      (!channels.includes("email") || emailOk) &&
-      (!channels.includes("whatsapp") || waOk);
-    const allFail =
-      (!channels.includes("email") || emailError) &&
-      (!channels.includes("whatsapp") || waError);
-
-    appendLog({
+    await appendLog({
       id: `${Date.now()}-${member.id}`,
       memberId: member.id,
       memberName: member.name,
@@ -261,29 +156,24 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
       sentAt: new Date().toISOString(),
       status: allOk ? "ok" : allFail ? "failed" : "partial",
       emailOk,
-      waOk,
-      error: emailError || waError,
+      error: emailError,
     });
 
-    results.push({ memberId: member.id, name: member.name, emailOk, emailError, waOk, waError });
-
-    /* small delay to avoid rate limits */
+    results.push({ memberId: member.id, name: member.name, emailOk, emailError });
     await new Promise((r) => setTimeout(r, 150));
   }
 
   res.json({ results });
 });
 
-/* ── Schedule endpoints ─────────────────────────────────────────────────── */
-
-/* GET /api/notifications/schedule */
+/* ── GET /api/notifications/schedule ───────────────────────────────────── */
 router.get("/notifications/schedule", (_req: Request, res: Response) => {
   const config = readScheduleConfig();
   const nextRun = computeNextRun(config);
   res.json({ config, nextRun });
 });
 
-/* POST /api/notifications/schedule */
+/* ── POST /api/notifications/schedule ──────────────────────────────────── */
 router.post("/notifications/schedule", (req: Request, res: Response) => {
   const current = readScheduleConfig();
   const updates = req.body as Partial<ScheduleConfig>;
@@ -294,7 +184,7 @@ router.post("/notifications/schedule", (req: Request, res: Response) => {
   res.json({ config: updated, nextRun });
 });
 
-/* POST /api/notifications/schedule/run-now */
+/* ── POST /api/notifications/schedule/run-now ──────────────────────────── */
 router.post("/notifications/schedule/run-now", async (_req: Request, res: Response) => {
   try {
     const result = await runNotificationJob();
