@@ -117,18 +117,19 @@ function printResults(all) {
   } else {
     console.log(`  Found ${all.length} Hikvision device(s):\n`);
     console.log(
-      "  " + ["IP Address", "Port", "Device Name", "Model", "Auth?"]
-        .map((h, i) => h.padEnd([17, 6, 24, 24, 6][i]))
+      "  " + ["IP Address", "Port", "Device Name", "Model", "Serial Number", "Auth?"]
+        .map((h, i) => h.padEnd([17, 6, 22, 22, 20, 6][i]))
         .join("  "),
     );
-    console.log("  " + "-".repeat(85));
+    console.log("  " + "-".repeat(99));
     for (const d of all) {
       console.log(
         "  " + [
           d.host.padEnd(17),
           String(d.port).padEnd(6),
-          (d.name  || "(unknown)").padEnd(24),
-          (d.model || "(unknown)").padEnd(24),
+          (d.name   || "(unknown)").padEnd(22),
+          (d.model  || "(unknown)").padEnd(22),
+          (d.serial || d.authRequired ? "(login required)" : "(unknown)").padEnd(20),
           d.authRequired ? "yes" : "no",
         ].join("  "),
       );

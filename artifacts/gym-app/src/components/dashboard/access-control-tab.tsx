@@ -221,11 +221,12 @@ Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
 
   Found 1 Hikvision device(s):
 
-  IP Address         Port    Device Name              Model
-  192.168.1.108      80      iSHIELD Access Door      DS-K1T671TM-3XF
+  IP Address         Port    Device Name              Model                   Serial Number         Auth?
+  ---------------------------------------------------------------------------------------------------
+  192.168.1.108      80      iSHIELD Access Door      DS-K1T671TM-3XF        DS-K1T0502FU2026001   no
 
   ✓ Next steps:
-    1. Note the IP address above (this is your local LAN address).
+    1. Note the IP address above (this is your LOCAL LAN address).
     2. Port-forward port 80 → that IP on your router.
     3. Register with your PUBLIC IP in iSHIELD.`}</pre>
             </div>

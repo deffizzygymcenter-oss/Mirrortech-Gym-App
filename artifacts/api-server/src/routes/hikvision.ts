@@ -75,15 +75,19 @@ function paramStr(p: string | string[]): string {
   return Array.isArray(p) ? p[0] : p;
 }
 
-const SCRIPT_PATH = path.join(process.cwd(), "../../scripts/discover-hikvision.mjs");
+const SCRIPT_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../scripts/discover-hikvision.mjs",
+);
 
 const router: IRouter = Router();
 
 /* ── Discovery script download ─────────────────────────────────────────────── */
-router.get("/hik/discover-script", (_req: Request, res: Response) => {
+function serveDiscoveryScript(_req: Request, res: Response): void {
   try {
     if (!fs.existsSync(SCRIPT_PATH)) {
-      return void res.status(404).json({ error: "Discovery script not found" });
+      res.status(404).json({ error: "Discovery script not found" });
+      return;
     }
     res.setHeader("Content-Type", "application/javascript");
     res.setHeader("Content-Disposition", 'attachment; filename="discover-hikvision.mjs"');
@@ -91,7 +95,10 @@ router.get("/hik/discover-script", (_req: Request, res: Response) => {
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
-});
+}
+
+router.get("/hik/discover-script", serveDiscoveryScript);
+router.get("/discover-script", serveDiscoveryScript);
 
 router.get("/hik/devices", (_req: Request, res: Response) => {
   const devices = loadDevices().map((d) => ({ ...d, password: "***" }));
