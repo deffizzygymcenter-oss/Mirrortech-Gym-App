@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Lock, Unlock, ShieldAlert, Plus, Trash2, RefreshCw, Users,
   CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp,
-  Wifi, WifiOff, Info, AlertTriangle, Globe,
+  Wifi, WifiOff, Info, AlertTriangle, Globe, Download, Search, Terminal,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -71,6 +71,7 @@ export default function AccessControlTab() {
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [showNetInfo, setShowNetInfo] = useState(false);
+  const [showDiscovery, setShowDiscovery] = useState(false);
   const [formData, setFormData] = useState({
     name: "", host: "", username: "", password: "", port: 80, protocol: "http",
   });
@@ -116,10 +117,16 @@ export default function AccessControlTab() {
           <h2 className="text-2xl font-display font-bold text-white">HARDWARE UPLINK</h2>
           <p className="text-muted-foreground font-mono text-sm">Access control endpoints</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setShowNetInfo((v) => !v)}
-            className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-amber-400 bg-amber-400/10 border border-amber-400/20 px-3 py-1.5 rounded-sm hover:bg-amber-400/20 transition-colors"
+            onClick={() => { setShowDiscovery((v) => !v); setShowNetInfo(false); }}
+            className={`flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-sm border transition-colors ${showDiscovery ? "bg-primary/20 border-primary/40 text-primary" : "text-primary/70 bg-primary/5 border-primary/20 hover:bg-primary/15"}`}
+          >
+            <Search className="h-3 w-3" /> Find Device
+          </button>
+          <button
+            onClick={() => { setShowNetInfo((v) => !v); setShowDiscovery(false); }}
+            className={`flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider px-3 py-1.5 rounded-sm border transition-colors ${showNetInfo ? "bg-amber-400/20 border-amber-400/40 text-amber-400" : "text-amber-400/70 bg-amber-400/5 border-amber-400/20 hover:bg-amber-400/15"}`}
           >
             <Info className="h-3 w-3" /> Network Help
           </button>
@@ -173,6 +180,81 @@ export default function AccessControlTab() {
           </Dialog>
         </div>
       </div>
+
+      {/* ── Find Your Device panel ── */}
+      {showDiscovery && (
+        <div className="border border-primary/30 bg-primary/5 rounded-lg p-4 space-y-4 font-mono text-sm">
+          <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider">
+            <Search className="h-4 w-4" /> Find Your Hikvision Device on the Network
+          </div>
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            Because this app runs in the cloud, it cannot scan your gym's local Wi-Fi directly.
+            Use one of these two methods to find your device's IP address:
+          </p>
+
+          {/* Option 1 — Script */}
+          <div className="rounded border border-primary/20 bg-black/30 p-3 space-y-3">
+            <div className="flex items-center gap-2 text-primary text-[11px] font-bold uppercase tracking-wider">
+              <Terminal className="h-3.5 w-3.5" />
+              Option 1 — Run the discovery script (recommended)
+            </div>
+            <ol className="text-muted-foreground text-xs space-y-1.5 pl-1 list-none">
+              <li className="flex gap-2"><span className="text-primary font-bold flex-shrink-0">1.</span>Make sure <strong className="text-foreground">Node.js 18+</strong> is installed on a PC connected to your gym's Wi-Fi.</li>
+              <li className="flex gap-2"><span className="text-primary font-bold flex-shrink-0">2.</span>Download the script below and open a terminal in the same folder.</li>
+              <li className="flex gap-2"><span className="text-primary font-bold flex-shrink-0">3.</span>Run: <code className="bg-black/50 px-1.5 py-0.5 rounded text-primary border border-primary/20">node discover-hikvision.mjs</code></li>
+              <li className="flex gap-2"><span className="text-primary font-bold flex-shrink-0">4.</span>The script prints a table of found devices. Note the <strong className="text-foreground">IP address</strong>.</li>
+            </ol>
+            <a
+              href="/api/hik/discover-script"
+              download="discover-hikvision.mjs"
+              className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider bg-primary text-black hover:bg-primary/80 px-3 py-1.5 rounded-sm transition-colors font-bold"
+            >
+              <Download className="h-3.5 w-3.5" /> Download discover-hikvision.mjs
+            </a>
+            {/* Sample output */}
+            <div>
+              <div className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Sample output:</div>
+              <pre className="text-[10px] leading-relaxed text-primary/80 bg-black/50 border border-primary/10 rounded p-2 overflow-x-auto">{`iSHIELD — Hikvision Network Discovery
+Detected subnet(s): 192.168.1
+Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
+  Checked 254/254.
+
+  Found 1 Hikvision device(s):
+
+  IP Address         Port    Device Name              Model
+  192.168.1.108      80      iSHIELD Access Door      DS-K1T671TM-3XF
+
+  ✓ Next steps:
+    1. Note the IP address above (this is your local LAN address).
+    2. Port-forward port 80 → that IP on your router.
+    3. Register with your PUBLIC IP in iSHIELD.`}</pre>
+            </div>
+          </div>
+
+          {/* Option 2 — SADP */}
+          <div className="rounded border border-border/50 bg-black/20 p-3 space-y-2">
+            <div className="flex items-center gap-2 text-muted-foreground text-[11px] font-bold uppercase tracking-wider">
+              <Globe className="h-3.5 w-3.5" />
+              Option 2 — Hikvision SADP Tool (Windows only)
+            </div>
+            <p className="text-muted-foreground text-xs leading-relaxed">
+              Hikvision's free official tool scans your LAN for all Hikvision devices automatically.
+            </p>
+            <a
+              href="https://www.hikvision.com/en/support/download/software/sadp-software/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground border border-border hover:text-foreground hover:border-foreground/50 px-3 py-1.5 rounded-sm transition-colors"
+            >
+              <Globe className="h-3 w-3" /> Open Hikvision SADP Download Page ↗
+            </a>
+          </div>
+
+          <p className="text-muted-foreground/60 text-[10px] leading-relaxed">
+            After finding the local IP, set up port-forwarding on your router and register the device here using your <strong className="text-foreground">public IP</strong> or <strong className="text-foreground">DDNS hostname</strong>.
+          </p>
+        </div>
+      )}
 
       {/* Network connectivity help panel */}
       {showNetInfo && (
