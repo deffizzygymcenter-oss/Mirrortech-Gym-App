@@ -3,7 +3,19 @@ import App from "./App";
 import "./index.css";
 import { setBaseUrl } from "@workspace/api-client-react";
 
-const apiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
+function resolveApiUrl(): string | undefined {
+  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
+  if (envUrl) return envUrl;
+
+  if (typeof window === "undefined") return undefined;
+  const host = window.location.hostname;
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host.endsWith(".replit.dev") || host.endsWith(".repl.co") || host.endsWith(".replit.app");
+  if (isLocal) return undefined;
+
+  return "https://ishield-api.onrender.com";
+}
+
+const apiUrl = resolveApiUrl();
 
 if (apiUrl) {
   setBaseUrl(apiUrl);
@@ -12,7 +24,8 @@ if (apiUrl) {
     if (typeof input === "string" && input.startsWith("/api/")) {
       input = `${apiUrl}${input}`;
     } else if (input instanceof Request && input.url.startsWith("/api/")) {
-      input = new Request(`${apiUrl}${new URL(input.url, location.origin).pathname}${new URL(input.url, location.origin).search}`, input);
+      const u = new URL(input.url, location.origin);
+      input = new Request(`${apiUrl}${u.pathname}${u.search}`, input);
     }
     return origFetch(input, init);
   };
