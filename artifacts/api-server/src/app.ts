@@ -32,9 +32,14 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api", router);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  const message = err instanceof Error ? err.message : String(err);
+  const chain: string[] = [];
+  let cur: unknown = err;
+  while (cur instanceof Error) {
+    chain.push(cur.message);
+    cur = (cur as NodeJS.ErrnoException).cause ?? undefined;
+  }
   logger.error({ err }, "Unhandled error");
-  res.status(500).json({ error: "Internal server error", detail: message });
+  res.status(500).json({ error: "Internal server error", chain });
 });
 
 export default app;
