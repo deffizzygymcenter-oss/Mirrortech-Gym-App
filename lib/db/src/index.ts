@@ -1,5 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
+import path from "path";
 import * as schema from "./schema/index.js";
 
 const { Pool } = pg;
@@ -18,6 +20,11 @@ function createDb() {
 }
 
 const { pool, db } = createDb();
+
+export async function runMigrations(): Promise<void> {
+  const migrationsFolder = path.join(process.cwd(), "lib/db/drizzle");
+  await migrate(db, { migrationsFolder });
+}
 
 export { pool, db };
 export * from "./schema/index.js";

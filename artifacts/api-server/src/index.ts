@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { initScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
+import { runMigrations } from "@workspace/db";
 
 const rawPort = process.env["PORT"];
 
@@ -17,13 +18,23 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
-  if (err) {
-    logger.error({ err }, "Error listening on port");
-    process.exit(1);
-  }
+async function start() {
+  logger.info("Running database migrations…");
+  await runMigrations();
+  logger.info("Migrations complete");
 
-  logger.info({ port }, "Server listening");
-  seedDefaultAdmin().catch((err) => logger.error({ err }, "seedDefaultAdmin failed"));
-  initScheduler();
+  app.listen(port, (err) => {
+    if (err) {
+      logger.error({ err }, "Error listening on port");
+      process.exit(1);
+    }
+    logger.info({ port }, "Server listening");
+    seedDefaultAdmin().catch((err) => logger.error({ err }, "seedDefaultAdmin failed"));
+    initScheduler();
+  });
+}
+
+start().catch((err) => {
+  logger.error({ err }, "Failed to start server");
+  process.exit(1);
 });
