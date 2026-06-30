@@ -629,7 +629,7 @@ export default function MarketingTab() {
                           {result && (
                             <div className="flex items-center gap-1 flex-shrink-0">
                               {result.emailOk && <CheckCircle className="h-3.5 w-3.5 text-primary" />}
-                              {result.emailError && <XCircle className="h-3.5 w-3.5 text-destructive" title={result.emailError} />}
+                              {result.emailError && <XCircle className="h-3.5 w-3.5 text-destructive" />}
                             </div>
                           )}
                           <button
