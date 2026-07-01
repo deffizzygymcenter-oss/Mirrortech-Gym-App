@@ -1,0 +1,46 @@
+$ pm2 logs ishield-api --lines 30 --nostream
+[TAILING] Tailing last 30 lines for [ishield-api] process (change the value with --lines option)
+C:\Users\obedk\.pm2\logs\ishield-api-error.log last 30 lines:
+0|ishield- |     at async node:internal/modules/esm/loader:643:26
+0|ishield- |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+0|ishield- |
+0|ishield- | Node.js v24.18.0
+0|ishield- | file:///C:/ishield/artifacts/api-server/dist/index.mjs:80109
+0|ishield- |     throw new Error(
+0|ishield- |           ^
+0|ishield- |
+0|ishield- | Error: DATABASE_URL is not set. Add your Neon connection string as DATABASE_URL in environment secrets.
+0|ishield- |     at createDb (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80109:11)
+0|ishield- |     at file:///C:/ishield/artifacts/api-server/dist/index.mjs:80119:20
+0|ishield- |     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+0|ishield- |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+0|ishield- |     at async node:internal/modules/esm/loader:643:26
+0|ishield- |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+0|ishield- |
+0|ishield- | Node.js v24.18.0
+0|ishield- | file:///C:/ishield/artifacts/api-server/dist/index.mjs:80109
+0|ishield- |     throw new Error(
+0|ishield- |           ^
+0|ishield- |
+0|ishield- | Error: DATABASE_URL is not set. Add your Neon connection string as DATABASE_URL in environment secrets.
+0|ishield- |     at createDb (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80109:11)
+0|ishield- |     at file:///C:/ishield/artifacts/api-server/dist/index.mjs:80119:20
+0|ishield- |     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+0|ishield- |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+0|ishield- |     at async node:internal/modules/esm/loader:643:26
+0|ishield- |     at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+0|ishield- |
+0|ishield- | Node.js v24.18.0
+
+C:\Users\obedk\.pm2\logs\ishield-api-out.log last 30 lines:
+0|ishield- | :"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782866916287,"pid":18780,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782866916292,"pid":18780,"hostname":"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782866917738,"pid":12488,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782866917743,"pid":12488,"hostname":"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782866918994,"pid":21896,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782866919000,"pid":21896,"hostname":"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782866920249,"pid":3288,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782866920254,"pid":3288,"hostname":"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782866921508,"pid":18996,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782866921514,"pid":18996,"hostname":"Mirror","err":{"type":"Error","message":"Can't find meta/_journal.json file","stack":"Error: Can't find meta/_journal.json file\n    at readMigrationFiles (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79924:11)\n    at migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79950:22)\n    at runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:9)\n    at start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:9)\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:91549:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:439:25)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async node:internal/modules/esm/loader:643:26\n    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)"},"msg":"Failed to start server"}
