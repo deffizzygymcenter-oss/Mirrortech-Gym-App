@@ -338,7 +338,7 @@ router.post("/hik/devices/:id/lockdown", async (req: Request, res: Response) => 
 router.post("/hik/devices/:id/normalmode", async (req: Request, res: Response) => {
   try {
     const { client } = await getClient(paramStr(req.params.id));
-    const result = await client.normalMode(0);
+    const result = await client.normalMode(1);
     res.json({ success: result.status === 200, result: result.data });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
