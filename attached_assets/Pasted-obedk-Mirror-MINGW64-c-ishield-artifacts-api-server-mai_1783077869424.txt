@@ -1,0 +1,100 @@
+obedk@Mirror MINGW64 /c/ishield/artifacts/api-server (main)
+$ curl -k --digest -u admin:Mirror156 "https://192.168.0.122/ISAPI/System/deviceInfo?format=json"
+echo "---"
+curl -k -v --digest -u admin:Mirror156 -X PUT "https://192.168.0.122/ISAPI/AccessControl/RemoteControl/door/1" -H "Content-Type: application/xml" -d "<RemoteControlDoor><cmd>open</cmd></RemoteControlDoor>"
+<DeviceInfo version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
+<deviceName>Access Controller</deviceName>
+<deviceID>255</deviceID>
+<model>DS-K1T321MFWX</model>
+<serialNumber>DS-K1T321MFWX20240222V030902ENGL9962493</serialNumber>
+<macAddress>88:de:39:55:4c:bc</macAddress>
+<firmwareVersion>V3.9.2</firmwareVersion>
+<firmwareReleasedDate>build 240222</firmwareReleasedDate>
+<encoderVersion>V2.7</encoderVersion>
+<encoderReleasedDate>build 240222</encoderReleasedDate>
+<deviceType>ACS</deviceType>
+<subDeviceType>accessControlTerminal</subDeviceType>
+<telecontrolID>1</telecontrolID>
+<localZoneNum>0</localZoneNum>
+<alarmOutNum>0</alarmOutNum>
+<electroLockNum>1</electroLockNum>
+<RS485Num>1</RS485Num>
+<manufacturer>hikvision</manufacturer>
+<OEMCode>1</OEMCode>
+<bspVersion>V1.6.0.601896 build 2023-7-22</bspVersion>
+<dspVersion>V2.7</dspVersion>
+<marketType>1</marketType>
+<productionDate>2025-12-10</productionDate>
+</DeviceInfo>
+---
+*   Trying 192.168.0.122:443...
+* schannel: disabled automatic use of client certificate
+* schannel: using IP address, SNI is not supported by OS.
+* ALPN: curl offers http/1.1
+* ALPN: server did not agree on a protocol. Uses default.
+* Established connection to 192.168.0.122 (192.168.0.122 port 443) from 192.168.0.172 port 50861
+* using HTTP/1.x
+* Server auth using Digest with user 'admin'
+> PUT /ISAPI/AccessControl/RemoteControl/door/1 HTTP/1.1
+> Host: 192.168.0.122
+> User-Agent: curl/8.21.0
+> Accept: */*
+> Content-Type: application/xml
+> Content-Length: 0
+>
+* Request completely sent off
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 401 Unauthorized
+< Date: Fri, 03 Jul 2026 11:23:33 GMT
+< X-Content-Type-Options: nosniff
+< X-Frame-Options: SAMEORIGIN
+< X-XSS-Protection: 1; mode=block
+< Content-Length: 235
+< Connection: close
+< WWW-Authenticate: Digest qop="auth", realm="DS-82A191F7", nonce="YWEwMWE4M2M2MzFiZDEyYmJhNDlhZmE5NWQ1ZjRjOWE=", stale="false", opaque="", domain="::"
+< Content-Type: application/xml
+<
+* shutting down connection #0
+* Issue another request to this URL: 'https://192.168.0.122/ISAPI/AccessControl/RemoteControl/door/1'
+* Hostname 192.168.0.122 was found in DNS cache
+*   Trying 192.168.0.122:443...
+* schannel: using IP address, SNI is not supported by OS.
+* ALPN: curl offers http/1.1
+* ALPN: server did not agree on a protocol. Uses default.
+* Established connection to 192.168.0.122 (192.168.0.122 port 443) from 192.168.0.172 port 50862
+* using HTTP/1.x
+* Server auth using Digest with user 'admin'
+> PUT /ISAPI/AccessControl/RemoteControl/door/1 HTTP/1.1
+> Host: 192.168.0.122
+> Authorization: Digest username="admin",realm="DS-82A191F7",nonce="YWEwMWE4M2M2MzFiZDEyYmJhNDlhZmE5NWQ1ZjRjOWE=",uri="/ISAPI/AccessControl/RemoteControl/door/1",cnonce="c26489bd17c32d8c92327090ec8e5b5e",nc=00000001,response="caab74fb5cdb57467cebfc13c63645c9",qop="auth"
+> User-Agent: curl/8.21.0
+> Accept: */*
+> Content-Type: application/xml
+> Content-Length: 54
+>
+* upload completely sent off: 54 bytes
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 200 OK
+< Date: Fri, 03 Jul 2026 11:23:33 GMT
+< X-Content-Type-Options: nosniff
+< X-Frame-Options: SAMEORIGIN
+< X-XSS-Protection: 1; mode=block
+< Content-Length: 257
+< Connection: close
+< Content-Type: application/xml
+<
+<?xml version="1.0" encoding="UTF-8"?>
+<ResponseStatus version="1.0" xmlns="http://www.hikvision.com/ver10/XMLSchema">
+<requestURL></requestURL>
+<statusCode>1</statusCode>
+<statusString>OK</statusString>
+<subStatusCode>ok</subStatusCode>
+</ResponseStatus>
+* shutting down connection #1

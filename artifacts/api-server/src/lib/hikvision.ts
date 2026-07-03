@@ -67,17 +67,46 @@ export class HikvisionClient {
     return `Digest username="${this.username}", realm="${realm}", nonce="${nonce}", uri="${uri}", qop=auth, nc=${nc}, cnonce="${cnonce}", response="${response}", algorithm="MD5"`;
   }
 
+  private _xmlToStatus(raw: string): Record<string, unknown> {
+    const get = (tag: string) => {
+      const m = raw.match(new RegExp(`<${tag}>([^<]*)</${tag}>`));
+      return m ? m[1] : undefined;
+    };
+    const statusCode = get("statusCode");
+    if (statusCode === undefined) return {};
+    return {
+      statusCode: Number(statusCode),
+      statusString: get("statusString"),
+      subStatusCode: get("subStatusCode"),
+      errorCode: get("errorCode") ? Number(get("errorCode")) : undefined,
+      errorMsg: get("errorMsg"),
+    };
+  }
+
+  private _parseResponseBody(data: string): Record<string, unknown> {
+    if (!data) return {};
+    const trimmed = data.trim();
+    if (trimmed.startsWith("<")) return this._xmlToStatus(trimmed);
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return {};
+    }
+  }
+
   _request(
     method: string,
     path: string,
     body: unknown,
+    contentType: "json" | "xml" = "json",
   ): Promise<HikvisionResponse> {
     return new Promise((resolve, reject) => {
       const transport = this.protocol === "https" ? https : http;
-      const bodyStr = body ? JSON.stringify(body) : "";
+      const bodyStr =
+        contentType === "xml" ? (body as string) || "" : body ? JSON.stringify(body) : "";
       const baseHeaders: Record<string, string | number> = {
-        "Content-Type": "application/json",
-        Accept: "application/json",
+        "Content-Type": contentType === "xml" ? "application/xml" : "application/json",
+        Accept: contentType === "xml" ? "application/xml" : "application/json",
       };
       if (bodyStr)
         baseHeaders["Content-Length"] = Buffer.byteLength(bodyStr);
@@ -108,15 +137,11 @@ export class HikvisionClient {
               let data = "";
               res2.on("data", (chunk) => (data += chunk));
               res2.on("end", () => {
-                try {
-                  resolve({
-                    status: res2.statusCode ?? 0,
-                    data: data ? JSON.parse(data) : {},
-                    raw: data,
-                  });
-                } catch {
-                  resolve({ status: res2.statusCode ?? 0, data: {}, raw: data });
-                }
+                resolve({
+                  status: res2.statusCode ?? 0,
+                  data: this._parseResponseBody(data),
+                  raw: data,
+                });
               });
             },
           );
@@ -131,15 +156,11 @@ export class HikvisionClient {
           let data = "";
           res1.on("data", (chunk) => (data += chunk));
           res1.on("end", () => {
-            try {
-              resolve({
-                status: res1.statusCode ?? 0,
-                data: data ? JSON.parse(data) : {},
-                raw: data,
-              });
-            } catch {
-              resolve({ status: res1.statusCode ?? 0, data: {}, raw: data });
-            }
+            resolve({
+              status: res1.statusCode ?? 0,
+              data: this._parseResponseBody(data),
+              raw: data,
+            });
           });
         }
       });
@@ -220,8 +241,9 @@ export class HikvisionClient {
   ): Promise<HikvisionResponse> {
     return this._request(
       "PUT",
-      `/ISAPI/AccessControl/RemoteControl/door/${doorNo}?format=json`,
-      { RemoteControlDoor: { cmd, lockId: doorNo } },
+      `/ISAPI/AccessControl/RemoteControl/door/${doorNo}`,
+      `<RemoteControlDoor><cmd>${cmd}</cmd></RemoteControlDoor>`,
+      "xml",
     );
   }
 
