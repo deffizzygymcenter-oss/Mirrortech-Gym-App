@@ -247,19 +247,19 @@ export class HikvisionClient {
     );
   }
 
-  async unlockDoor(doorNo = 0): Promise<HikvisionResponse> {
+  async unlockDoor(doorNo = 1): Promise<HikvisionResponse> {
     return this.remoteControlDoor(doorNo, "open");
   }
 
-  async lockDoor(doorNo = 0): Promise<HikvisionResponse> {
+  async lockDoor(doorNo = 1): Promise<HikvisionResponse> {
     return this.remoteControlDoor(doorNo, "close");
   }
 
   async lockdownAll(): Promise<HikvisionResponse> {
-    return this.remoteControlDoor(0, "alwaysClose");
+    return this.remoteControlDoor(1, "alwaysClose");
   }
 
-  async normalMode(doorNo = 0): Promise<HikvisionResponse> {
+  async normalMode(doorNo = 1): Promise<HikvisionResponse> {
     return this.remoteControlDoor(doorNo, "normal");
   }
 
