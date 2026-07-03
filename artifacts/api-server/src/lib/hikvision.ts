@@ -220,7 +220,7 @@ export class HikvisionClient {
   ): Promise<HikvisionResponse> {
     return this._request(
       "PUT",
-      `/ISAPI/AccessControl/RemoteControl/door/${doorNo}`,
+      `/ISAPI/AccessControl/RemoteControl/door/${doorNo}?format=json`,
       { RemoteControlDoor: { cmd } },
     );
   }
