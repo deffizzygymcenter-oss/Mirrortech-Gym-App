@@ -1,4 +1,5 @@
 import { Router, type IRouter, type Request, type Response } from "express";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -285,6 +286,91 @@ router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response)
         results.errors.push({ card: card.cardNo, error: (e as Error).message });
       }
     }
+    res.json(results);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/import-members", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+
+    const [users, cards] = await Promise.all([
+      client.getAllUsers() as Promise<Record<string, unknown>[]>,
+      client.getAllCards() as Promise<Record<string, unknown>[]>,
+    ]);
+
+    const cardsByEmployeeNo = new Map<string, Record<string, unknown>>();
+    for (const card of cards) {
+      const no = String(card.employeeNo ?? "");
+      if (no && !cardsByEmployeeNo.has(no)) cardsByEmployeeNo.set(no, card);
+    }
+
+    // Users list is the source of truth for who exists on the device;
+    // fall back to card records for anyone with a card but no UserInfo entry.
+    const byEmployeeNo = new Map<string, Record<string, unknown>>();
+    for (const user of users) {
+      const no = String(user.employeeNo ?? "");
+      if (no) byEmployeeNo.set(no, user);
+    }
+    for (const [no, card] of cardsByEmployeeNo) {
+      if (!byEmployeeNo.has(no)) byEmployeeNo.set(no, card);
+    }
+
+    const existingRows = await db
+      .select({ employeeNo: membersTable.employeeNo })
+      .from(membersTable);
+    const existing = new Set(existingRows.map((r) => r.employeeNo));
+
+    const results: {
+      imported: number;
+      skipped: number;
+      failed: number;
+      importedMembers: { employeeNo: string; name: string }[];
+      errors: { employeeNo: string; error: string }[];
+    } = { imported: 0, skipped: 0, failed: 0, importedMembers: [], errors: [] };
+
+    for (const [employeeNo, record] of byEmployeeNo) {
+      if (!employeeNo || existing.has(employeeNo)) {
+        results.skipped++;
+        continue;
+      }
+      const card = cardsByEmployeeNo.get(employeeNo);
+      const name = String(record.name ?? "") || `Member ${employeeNo}`;
+
+      let hasFaceEnrolled = false;
+      try {
+        const faceRes = await client.searchFaces(employeeNo);
+        const faceRecords =
+          (faceRes.data?.FaceDataRecord as unknown[]) ||
+          (faceRes.data?.FaceInfo as unknown[]) ||
+          [];
+        hasFaceEnrolled = Array.isArray(faceRecords)
+          ? faceRecords.length > 0
+          : !!faceRecords;
+      } catch {
+        /* non-fatal — leave hasFaceEnrolled false */
+      }
+
+      try {
+        await db.insert(membersTable).values({
+          id: crypto.randomUUID(),
+          employeeNo,
+          name,
+          cardNo: card?.cardNo ? String(card.cardNo) : "",
+          credentialType: "card",
+          hasFaceEnrolled,
+        });
+        existing.add(employeeNo);
+        results.imported++;
+        results.importedMembers.push({ employeeNo, name });
+      } catch (e) {
+        results.failed++;
+        results.errors.push({ employeeNo, error: (e as Error).message });
+      }
+    }
+
     res.json(results);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });

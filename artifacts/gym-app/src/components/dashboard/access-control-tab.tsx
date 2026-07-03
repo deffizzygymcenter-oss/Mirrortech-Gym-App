@@ -8,7 +8,7 @@ import {
   Lock, Unlock, ShieldAlert, Plus, Trash2, RefreshCw, Users,
   CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp,
   Wifi, WifiOff, Info, AlertTriangle, Globe, Download, Search, Terminal,
-  Bell, ExternalLink, Smartphone,
+  Bell, ExternalLink, Smartphone, UserPlus,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -394,7 +394,38 @@ function DeviceCard({
   const [bulkResults, setBulkResults] = useState<{ employeeNo: string; name: string; pushed: boolean; error?: string }[] | null>(null);
   const [showBulkResults, setShowBulkResults] = useState(false);
   const [showErrorDetail, setShowErrorDetail] = useState(false);
+  const [importing, setImporting] = useState(false);
   const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const handleImportMembers = async () => {
+    setImporting(true);
+    try {
+      const r = await fetch(`/api/hik/devices/${device.id}/import-members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || "Import failed");
+      toast({
+        title: "Import complete",
+        description: `${data.imported} member${data.imported === 1 ? "" : "s"} imported, ${data.skipped} skipped (already exist)${data.failed ? `, ${data.failed} failed` : ""}. Fill in package, payment, and contact details for imported members.`,
+      });
+      if (data.imported > 0) {
+        queryClient.invalidateQueries({ queryKey: ["members"] });
+      }
+    } catch (err) {
+      toast({
+        title: "Import failed",
+        description: (err as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const handleBulkSync = async () => {
     setBulkSyncing(true);
@@ -575,6 +606,20 @@ function DeviceCard({
             <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Syncing Members…</>
           ) : (
             <><Users className="mr-2 h-3 w-3" /> Sync All Active Members</>
+          )}
+        </Button>
+
+        <Button
+          variant="outline" size="sm"
+          className="w-full font-mono text-xs border-secondary/30 text-secondary hover:bg-secondary/10 disabled:opacity-40"
+          onClick={handleImportMembers}
+          disabled={!isOnline || importing}
+          title="Pull members already on this device into the app (name, employee number, card, face status). You'll still need to fill in package, payment, and contact info."
+        >
+          {importing ? (
+            <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Importing…</>
+          ) : (
+            <><UserPlus className="mr-2 h-3 w-3" /> Import Members From Device</>
           )}
         </Button>
 

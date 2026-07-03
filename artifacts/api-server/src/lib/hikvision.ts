@@ -219,6 +219,47 @@ export class HikvisionClient {
     return cards;
   }
 
+  async searchUsers(
+    page = 1,
+    pageSize = 30,
+    employeeNo = "",
+  ): Promise<HikvisionResponse> {
+    const searchResultPosition = (page - 1) * pageSize;
+    const body = {
+      UserInfoSearchCond: {
+        searchID: Date.now().toString(),
+        searchResultPosition,
+        maxResults: pageSize,
+        EmployeeNoList: [{ employeeNo: employeeNo || "" }],
+      },
+    };
+    return this._request(
+      "POST",
+      "/ISAPI/AccessControl/UserInfo/Search?format=json",
+      body,
+    );
+  }
+
+  async getAllUsers(): Promise<unknown[]> {
+    const users: unknown[] = [];
+    let page = 1;
+    while (true) {
+      const res = await this.searchUsers(page, 30);
+      const list =
+        (res.data?.UserInfoSearch as Record<string, unknown>)?.UserInfo as
+          | unknown[]
+          | undefined;
+      if (!list?.length) break;
+      users.push(...list);
+      const total =
+        ((res.data?.UserInfoSearch as Record<string, unknown>)
+          ?.totalMatches as number) || 0;
+      if (users.length >= total) break;
+      page++;
+    }
+    return users;
+  }
+
   async addCard(cardData: Record<string, unknown>): Promise<HikvisionResponse> {
     return this._request(
       "PUT",
