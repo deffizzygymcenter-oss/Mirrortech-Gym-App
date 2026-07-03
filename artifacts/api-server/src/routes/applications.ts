@@ -2,7 +2,11 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import crypto from "crypto";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
-import { sendWhatsApp } from "../lib/whatsapp.js";
+import { sendWhatsApp, sendWhatsAppDocument } from "../lib/whatsapp.js";
+import { sendTermsAcceptedEmail } from "../lib/email.js";
+import { uploadToCloudinary, uploadRawToCloudinary } from "../lib/cloudinary.js";
+import { generateTermsPdf } from "../lib/terms-pdf.js";
+import { logger } from "../lib/logger.js";
 
 export interface Application {
   id: string; status: "pending" | "approved" | "declined";
@@ -10,6 +14,12 @@ export interface Application {
   name: string; phone: string; email: string;
   packagePreference: string; preferredStartDate: string;
   emergencyName: string; emergencyPhone: string;
+  emergencyRelationship?: string;
+  medicalConditions?: string; currentMedication?: string; allergies?: string;
+  bloodPressureHistory?: string; heartCondition?: string;
+  doctorName?: string; doctorPhone?: string;
+  fitnessGoals?: string[]; preferredWorkoutTime?: string;
+  facePhotoUrl?: string; termsAcceptedAt?: string; termsSignatureName?: string; termsPdfUrl?: string;
   employeeNo?: string; credentialType?: string;
   startDate?: string; endDate?: string;
   paymentMethod?: string; paymentAmount?: number; paymentRef?: string;
@@ -25,6 +35,14 @@ function serialize(row: DBApp): Application {
     name: row.name, phone: row.phone, email: row.email,
     packagePreference: row.packagePreference, preferredStartDate: row.preferredStartDate,
     emergencyName: row.emergencyName, emergencyPhone: row.emergencyPhone,
+    emergencyRelationship: row.emergencyRelationship,
+    medicalConditions: row.medicalConditions, currentMedication: row.currentMedication,
+    allergies: row.allergies, bloodPressureHistory: row.bloodPressureHistory,
+    heartCondition: row.heartCondition, doctorName: row.doctorName, doctorPhone: row.doctorPhone,
+    fitnessGoals: row.fitnessGoals, preferredWorkoutTime: row.preferredWorkoutTime,
+    facePhotoUrl: row.facePhotoUrl ?? undefined,
+    termsAcceptedAt: row.termsAcceptedAt instanceof Date ? row.termsAcceptedAt.toISOString() : (row.termsAcceptedAt ?? undefined),
+    termsSignatureName: row.termsSignatureName, termsPdfUrl: row.termsPdfUrl ?? undefined,
     employeeNo: row.employeeNo ?? undefined, credentialType: row.credentialType ?? undefined,
     startDate: row.startDate ?? undefined, endDate: row.endDate ?? undefined,
     paymentMethod: row.paymentMethod ?? undefined,
@@ -59,19 +77,84 @@ const router: IRouter = Router();
 
 /* ── POST /applications (public) ─────────────────────────────────────────── */
 router.post("/applications", async (req: Request, res: Response) => {
-  const { name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone } =
-    req.body as Partial<Application>;
+  const {
+    name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone,
+    emergencyRelationship, medicalConditions, currentMedication, allergies, bloodPressureHistory,
+    heartCondition, doctorName, doctorPhone, fitnessGoals, preferredWorkoutTime,
+    termsSignatureName,
+  } = req.body as Partial<Application>;
+  const facePhoto = (req.body as { facePhoto?: string }).facePhoto;
+
   if (!name || !phone)
     return void res.status(400).json({ error: "name and phone are required" });
+  if (!termsSignatureName || termsSignatureName.trim().length < 2)
+    return void res.status(400).json({ error: "Terms & Conditions must be signed with a full name" });
+
   const id = crypto.randomUUID();
-  await db.insert(applicationsTable).values({
-    id, name: name.trim(), phone: phone.trim(),
-    email: (email ?? "").trim(), packagePreference: (packagePreference ?? "").trim(),
-    preferredStartDate: (preferredStartDate ?? "").trim(),
+  const termsAcceptedAt = new Date();
+
+  let facePhotoUrl: string | undefined;
+  if (facePhoto) {
+    try {
+      const uploaded = await uploadToCloudinary(facePhoto, `applications/${id}`, "ishield-gym/applications");
+      if (uploaded) facePhotoUrl = uploaded.url;
+    } catch (err) {
+      req.log.warn({ err }, "Failed to upload application face photo");
+    }
+  }
+
+  const pdfData = {
+    name: name.trim(), phone: phone.trim(), email: (email ?? "").trim(),
+    packagePreference: (packagePreference ?? "").trim(),
     emergencyName: (emergencyName ?? "").trim(), emergencyPhone: (emergencyPhone ?? "").trim(),
+    emergencyRelationship: (emergencyRelationship ?? "").trim(),
+    medicalConditions: (medicalConditions ?? "").trim(), currentMedication: (currentMedication ?? "").trim(),
+    allergies: (allergies ?? "").trim(), bloodPressureHistory: (bloodPressureHistory ?? "").trim(),
+    heartCondition: (heartCondition ?? "").trim(), doctorName: (doctorName ?? "").trim(),
+    doctorPhone: (doctorPhone ?? "").trim(), fitnessGoals: fitnessGoals ?? [],
+    preferredWorkoutTime: (preferredWorkoutTime ?? "").trim(),
+    termsSignatureName: termsSignatureName.trim(),
+    termsAcceptedAt: termsAcceptedAt.toLocaleString("en-GH", { dateStyle: "long", timeStyle: "short" }),
+  };
+
+  let pdfBuffer: Buffer | null = null;
+  let termsPdfUrl: string | undefined;
+  try {
+    pdfBuffer = await generateTermsPdf(pdfData);
+    const uploaded = await uploadRawToCloudinary(pdfBuffer, `terms-${id}`);
+    if (uploaded) termsPdfUrl = uploaded.url;
+  } catch (err) {
+    req.log.warn({ err }, "Failed to generate/upload terms PDF");
+  }
+
+  await db.insert(applicationsTable).values({
+    id, name: pdfData.name, phone: pdfData.phone,
+    email: pdfData.email, packagePreference: pdfData.packagePreference,
+    preferredStartDate: (preferredStartDate ?? "").trim(),
+    emergencyName: pdfData.emergencyName, emergencyPhone: pdfData.emergencyPhone,
+    emergencyRelationship: pdfData.emergencyRelationship,
+    medicalConditions: pdfData.medicalConditions, currentMedication: pdfData.currentMedication,
+    allergies: pdfData.allergies, bloodPressureHistory: pdfData.bloodPressureHistory,
+    heartCondition: pdfData.heartCondition, doctorName: pdfData.doctorName, doctorPhone: pdfData.doctorPhone,
+    fitnessGoals: pdfData.fitnessGoals, preferredWorkoutTime: pdfData.preferredWorkoutTime,
+    facePhotoUrl, termsAcceptedAt, termsSignatureName: pdfData.termsSignatureName, termsPdfUrl,
   });
   const row = (await db.select().from(applicationsTable).where(eq(applicationsTable.id, id)).limit(1))[0];
-  res.json({ success: true, application: serialize(row) });
+
+  if (pdfBuffer && pdfData.email) {
+    sendTermsAcceptedEmail({ name: pdfData.name, email: pdfData.email, pdfBuffer })
+      .catch((err) => logger.warn({ err }, "Failed to email terms PDF"));
+  }
+  if (termsPdfUrl && pdfData.phone) {
+    sendWhatsAppDocument(
+      pdfData.phone,
+      `🎉 Thanks for registering with iSHIELD Gym, ${pdfData.name}! Attached is a copy of the Terms & Conditions you agreed to. Our front desk will be in touch shortly.`,
+      termsPdfUrl,
+      "iSHIELD-Gym-Terms-and-Conditions.pdf"
+    ).catch((err) => logger.warn({ err }, "Failed to WhatsApp terms PDF"));
+  }
+
+  res.json({ success: true, application: serialize(row), termsPdfUrl });
 });
 
 /* ── GET /applications/next-member-no (staff) ────────────────────────────── */

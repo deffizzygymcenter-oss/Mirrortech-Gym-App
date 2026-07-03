@@ -60,3 +60,47 @@ export async function uploadToCloudinary(
 
   return { url: result.secure_url, publicId: result.public_id };
 }
+
+/**
+ * Upload a raw file buffer (e.g. a generated PDF) to Cloudinary.
+ * Returns a signed, publicly-fetchable download URL (Cloudinary blocks
+ * unauthenticated delivery of raw/PDF resources by default, so we sign it),
+ * or null if Cloudinary is not configured.
+ */
+export async function uploadRawToCloudinary(
+  buffer: Buffer,
+  publicId: string,
+  folder = "ishield-gym/terms"
+): Promise<{ url: string; publicId: string } | null> {
+  if (!isCloudinaryConfigured()) return null;
+
+  const cld = getCloudinary();
+  const fullPublicId = `${folder}/${publicId}`;
+  await new Promise<void>((resolve, reject) => {
+    const stream = cld.uploader.upload_stream(
+      { folder, public_id: publicId, overwrite: true, resource_type: "raw" },
+      (error) => {
+        if (error) return reject(error);
+        resolve();
+      }
+    );
+    stream.end(buffer);
+  });
+
+  const url = getSignedPdfUrl(fullPublicId);
+  return { url, publicId: fullPublicId };
+}
+
+/**
+ * Generate a signed, authenticated download URL for a previously-uploaded
+ * raw PDF resource. Cloudinary restricts unauthenticated delivery of
+ * raw/PDF/ZIP resources by default; signing the URL with the API secret
+ * bypasses that restriction without needing dashboard configuration.
+ */
+export function getSignedPdfUrl(fullPublicId: string): string {
+  const cld = getCloudinary();
+  return cld.utils.private_download_url(fullPublicId, "pdf", {
+    resource_type: "raw",
+    type: "upload",
+  });
+}

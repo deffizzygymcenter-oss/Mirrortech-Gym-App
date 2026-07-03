@@ -50,6 +50,40 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
   if (error) throw new Error(error.message);
 }
 
+export async function sendTermsAcceptedEmail(member: {
+  name: string;
+  email: string;
+  pdfBuffer: Buffer;
+}): Promise<void> {
+  if (!member.email || !member.email.includes("@")) return;
+  const resend = getClient();
+  const subject = `Your Signed iSHIELD Gym Terms & Conditions`;
+  const text = `Hi ${member.name}!
+
+Thank you for registering with iSHIELD Gym & Fitness Center.
+
+Attached is a copy of the Terms, Conditions & Gym Rules you agreed to, along with the details you submitted. Please keep this for your records.
+
+Our front desk team will review your application shortly and get you set up.
+
+— The iSHIELD Gym Team`;
+  const { error } = await resend.emails.send({
+    from: FROM,
+    to: member.email,
+    subject,
+    text,
+    html: htmlWrap(text),
+    attachments: [
+      {
+        filename: "iSHIELD-Gym-Terms-and-Conditions.pdf",
+        content: member.pdfBuffer,
+        contentType: "application/pdf",
+      },
+    ],
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function sendWelcomeEmail(member: {
   name: string;
   email: string;

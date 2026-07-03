@@ -1,3 +1,4 @@
 - [Neon DB migration](neon-db-migration.md) — all storage migrated from JSON files to Neon PostgreSQL via Drizzle ORM; req.params needs String() wrapping for eq().
 - [Email & notifications](email-notifications.md) — Resend SDK for email (not SMTP); WhatsApp via wa.me links (free, no API); notification_logs in Neon DB.
 - [Replit workspace vs. gym PC sync](replit-gym-pc-sync.md) — gym PC (C:\ishield) is unreachable from this sandbox; changes must be handed off as PowerShell patch scripts.
+- [Cloudinary raw/PDF delivery](cloudinary-raw-pdf-delivery.md) — plain secure_url for raw-resource uploads (PDFs) 401s/404s; must generate a signed private_download_url instead.
