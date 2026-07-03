@@ -3,10 +3,18 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import path from "path";
 import fs from "fs";
+import dns from "dns";
 import dotenv from "dotenv";
 import * as schema from "./schema/index.js";
 
 const { Pool } = pg;
+
+// Some Windows machines have a broken/unreachable IPv6 route while IPv4
+// works fine. Node's default DNS result order can pick the IPv6 address
+// first for dual-stack hosts (like Neon's pooler endpoint), causing
+// ECONNREFUSED even though the host is reachable over IPv4. Prefer IPv4
+// resolution to avoid this — safe everywhere, including Replit and Neon.
+dns.setDefaultResultOrder("ipv4first");
 
 function findWorkspaceRoot(startDir: string): string {
   let dir = startDir;
