@@ -15,6 +15,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger,
 } from "@/components/ui/dialog";
 import { useUnlockDoor, useLockDoor, useLockdownDevice, useNormalModeDevice } from "@workspace/api-client-react";
+import { useToast } from "@/hooks/use-toast";
 
 /* ── Decode raw error strings into human-readable reasons ── */
 function diagnoseError(err: string | null | undefined): { label: string; hint: string; kind: "route" | "auth" | "refused" | "tls" | "other" } {
@@ -61,14 +62,49 @@ function diagnoseError(err: string | null | undefined): { label: string; hint: s
 
 export default function AccessControlTab() {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const { data, isLoading } = useListDevices();
   const addDevice = useAddDevice();
   const removeDevice = useRemoveDevice();
 
-  const unlockDoor = useUnlockDoor();
-  const lockDoor = useLockDoor();
-  const lockdownDevice = useLockdownDevice();
-  const normalModeDevice = useNormalModeDevice();
+  const actionLabels: Record<string, string> = {
+    unlock: "Unlock",
+    lock: "Secure",
+    lockdown: "Lockdown",
+    normal: "Normal mode",
+  };
+
+  const handleActionResult = (action: string) => (result: any) => {
+    const label = actionLabels[action] ?? action;
+    if (result?.success) {
+      toast({ title: `${label} sent`, description: "Device confirmed the command." });
+    } else {
+      const reason = result?.result?.statusString || result?.result?.errorMsg || "Device rejected the command.";
+      toast({ title: `${label} failed`, description: reason, variant: "destructive" });
+    }
+  };
+
+  const handleActionError = (action: string) => (err: unknown) => {
+    const label = actionLabels[action] ?? action;
+    toast({
+      title: `${label} failed`,
+      description: err instanceof Error ? err.message : "Could not reach the device.",
+      variant: "destructive",
+    });
+  };
+
+  const unlockDoor = useUnlockDoor({
+    mutation: { onSuccess: handleActionResult("unlock"), onError: handleActionError("unlock") },
+  });
+  const lockDoor = useLockDoor({
+    mutation: { onSuccess: handleActionResult("lock"), onError: handleActionError("lock") },
+  });
+  const lockdownDevice = useLockdownDevice({
+    mutation: { onSuccess: handleActionResult("lockdown"), onError: handleActionError("lockdown") },
+  });
+  const normalModeDevice = useNormalModeDevice({
+    mutation: { onSuccess: handleActionResult("normal"), onError: handleActionError("normal") },
+  });
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [showNetInfo, setShowNetInfo] = useState(false);
@@ -317,7 +353,25 @@ Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
           </div>
         ) : (
           devices.map((device) => (
-            <DeviceCard key={device.id} device={device} onDelete={handleDelete} onAction={handleAction} />
+            <DeviceCard
+              key={device.id}
+              device={device}
+              onDelete={handleDelete}
+              onAction={handleAction}
+              actionPending={
+                (unlockDoor.isPending || lockDoor.isPending || lockdownDevice.isPending || normalModeDevice.isPending)
+                  ? unlockDoor.variables?.deviceId === device.id && unlockDoor.isPending
+                    ? "unlock"
+                    : lockDoor.variables?.deviceId === device.id && lockDoor.isPending
+                      ? "lock"
+                      : lockdownDevice.variables?.deviceId === device.id && lockdownDevice.isPending
+                        ? "lockdown"
+                        : normalModeDevice.variables?.deviceId === device.id && normalModeDevice.isPending
+                          ? "normal"
+                          : null
+                  : null
+              }
+            />
           ))
         )}
       </div>
@@ -326,11 +380,12 @@ Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
 }
 
 function DeviceCard({
-  device, onDelete, onAction,
+  device, onDelete, onAction, actionPending,
 }: {
   device: any;
   onDelete: (id: string) => void;
   onAction: (action: any, id: string) => void;
+  actionPending?: "unlock" | "lock" | "lockdown" | "normal" | null;
 }) {
   const { data: status, isLoading, refetch } = useGetDeviceStatus(device.id, {
     query: { enabled: true, queryKey: ["deviceStatus", device.id], refetchInterval: 30000 },
@@ -486,27 +541,27 @@ function DeviceCard({
         <div className="grid grid-cols-2 gap-2">
           <Button
             variant="outline" size="sm"
-            className="font-mono text-xs border-primary/50 text-primary hover:bg-primary/20 hover:text-primary"
+            className="font-mono text-xs border-primary/50 text-primary hover:bg-primary/20 hover:text-primary disabled:opacity-40"
             onClick={() => onAction("unlock", device.id)}
-            disabled={!isOnline}
+            disabled={!isOnline || !!actionPending}
           >
-            <Unlock className="mr-2 h-3 w-3" /> UNLOCK
+            {actionPending === "unlock" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Unlock className="mr-2 h-3 w-3" />} UNLOCK
           </Button>
           <Button
             variant="outline" size="sm"
-            className="font-mono text-xs border-secondary/50 text-secondary hover:bg-secondary/20 hover:text-secondary"
+            className="font-mono text-xs border-secondary/50 text-secondary hover:bg-secondary/20 hover:text-secondary disabled:opacity-40"
             onClick={() => onAction("lock", device.id)}
-            disabled={!isOnline}
+            disabled={!isOnline || !!actionPending}
           >
-            <Lock className="mr-2 h-3 w-3" /> SECURE
+            {actionPending === "lock" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <Lock className="mr-2 h-3 w-3" />} SECURE
           </Button>
           <Button
             variant="outline" size="sm"
-            className="font-mono text-xs border-destructive text-destructive hover:bg-destructive hover:text-black col-span-2"
+            className="font-mono text-xs border-destructive text-destructive hover:bg-destructive hover:text-black col-span-2 disabled:opacity-40"
             onClick={() => onAction("lockdown", device.id)}
-            disabled={!isOnline}
+            disabled={!isOnline || !!actionPending}
           >
-            <ShieldAlert className="mr-2 h-3 w-3" /> INITIATE LOCKDOWN
+            {actionPending === "lockdown" ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : <ShieldAlert className="mr-2 h-3 w-3" />} INITIATE LOCKDOWN
           </Button>
         </div>
 

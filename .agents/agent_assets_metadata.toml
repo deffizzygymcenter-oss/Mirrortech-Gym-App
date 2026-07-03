@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "E3AKoIc-4I0gQ-wH7MRmY"
+uri = "file://.local/gym-pc-ui-patch.txt"
+type = "text"
+title = "Gym PC UI patch script (PowerShell)"
