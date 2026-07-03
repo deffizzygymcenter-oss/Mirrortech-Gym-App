@@ -28,7 +28,20 @@ import {
   eq,
 } from "@workspace/db";
 
-const DATA_DIR = path.resolve(process.cwd(), "artifacts/api-server/data");
+function findWorkspaceRoot(startDir: string): string {
+  let dir = startDir;
+  while (true) {
+    if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return startDir;
+    dir = parent;
+  }
+}
+
+const DATA_DIR = path.join(
+  findWorkspaceRoot(process.cwd()),
+  "artifacts/api-server/data",
+);
 
 function readJsonFile<T>(filename: string): T[] {
   const filePath = path.join(DATA_DIR, filename);
