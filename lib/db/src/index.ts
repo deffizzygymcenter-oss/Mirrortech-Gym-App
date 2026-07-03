@@ -3,6 +3,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import path from "path";
 import fs from "fs";
+import dotenv from "dotenv";
 import * as schema from "./schema/index.js";
 
 const { Pool } = pg;
@@ -14,6 +15,16 @@ function findWorkspaceRoot(startDir: string): string {
     const parent = path.dirname(dir);
     if (parent === dir) return startDir;
     dir = parent;
+  }
+}
+
+// On Replit, DATABASE_URL is injected automatically as a runtime secret.
+// Outside of Replit (e.g. the gym PC), load it from a .env file at the
+// workspace root if it isn't already set in the environment.
+if (!process.env.DATABASE_URL) {
+  const envPath = path.join(findWorkspaceRoot(process.cwd()), ".env");
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath });
   }
 }
 
