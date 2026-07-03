@@ -1,0 +1,67 @@
+Install the latest PowerShell for new features and improvements! https://aka.ms/PSWindows
+
+PS C:\Users\obedk> where.exe cloudflared
+C:\Program Files (x86)\cloudflared\cloudflared.exe
+PS C:\Users\obedk> where.exe cloudflared
+C:\Program Files (x86)\cloudflared\cloudflared.exe
+PS C:\Users\obedk> pm2.cmd start "C:\Program Files (x86)\cloudflared\cloudflared.exe" --name ishield-tunnel -- tunnel --url http://localhost:3000
+>> pm2.cmd save
+>> pm2.cmd logs ishield-tunnel --lines 30 --nostream
+[PM2] Starting C:\Program Files (x86)\cloudflared\cloudflared.exe in fork_mode (1 instance)
+[PM2] Done.
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 0  │ ishield-api       │ fork     │ 7    │ online    │ 0%       │ 39.0mb   │
+│ 2  │ ishield-tunnel    │ fork     │ 0    │ online    │ 3.6%     │ 26.6mb   │
+│ 1  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 33.7mb   │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 32.6% | ram usage: 57.9% |
+[PM2] Saving current process list...
+[PM2] Successfully saved in C:\Users\obedk\.pm2\dump.pm2
+[TAILING] Tailing last 30 lines for [ishield-tunnel] process (change the value with --lines option)
+C:\Users\obedk\.pm2\logs\ishield-tunnel-out.log last 30 lines:
+C:\Users\obedk\.pm2\logs\ishield-tunnel-error.log last 30 lines:
+2|ishield- | 2026-07-03T14:34:02Z INF ICMP proxy will use 192.168.0.172 as source for IPv4
+2|ishield- | 2026-07-03T14:34:02Z INF ICMP proxy will use fe80::1e2d:d4eb:6e4f:fdb5 in zone Wi-Fi as source for IPv6
+2|ishield- | 2026-07-03T14:34:02Z INF cloudflared does not support loading the system root certificate pool on Windows. Please use --origin-ca-pool <PATH> to specify the path to the certificate pool
+2|ishield- | 2026-07-03T14:34:02Z INF ICMP proxy will use 192.168.0.172 as source for IPv4
+2|ishield- | 2026-07-03T14:34:02Z INF Tunnel connection curve preferences: [X25519MLKEM768 CurveID(65074) CurveP256] connIndex=0 event=0 ip=198.41.192.7
+2|ishield- | 2026-07-03T14:34:02Z INF ICMP proxy will use fe80::1e2d:d4eb:6e4f:fdb5 in zone Wi-Fi as source for IPv6
+2|ishield- | 2026-07-03T14:34:02Z INF Starting metrics server on 127.0.0.1:20241/metrics
+2|ishield- | 2026-07-03T14:34:02Z INF +-------------------------------------------------------------------------------------+
+2|ishield- | 2026-07-03T14:34:02Z INF |                               CONNECTIVITY PRE-CHECKS                               |
+2|ishield- | 2026-07-03T14:34:02Z INF +-------------------------------------------------------------------------------------+
+2|ishield- | 2026-07-03T14:34:02Z INF |  COMPONENT         TARGET                     STATUS  DETAILS                       |
+2|ishield- | 2026-07-03T14:34:02Z INF |  DNS Resolution    region1.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+2|ishield- | 2026-07-03T14:34:02Z INF |  DNS Resolution    region2.v2.argotunnel.com  PASS    DNS Resolved successfully     |
+2|ishield- | 2026-07-03T14:34:02Z INF |  UDP Connectivity  region1.v2.argotunnel.com  PASS    QUIC connection successful    |
+2|ishield- | 2026-07-03T14:34:02Z INF |  UDP Connectivity  region2.v2.argotunnel.com  PASS    QUIC connection successful    |
+2|ishield- | 2026-07-03T14:34:02Z INF |  TCP Connectivity  region1.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+2|ishield- | 2026-07-03T14:34:02Z INF |  TCP Connectivity  region2.v2.argotunnel.com  PASS    HTTP/2 connection successful  |
+2|ishield- | 2026-07-03T14:34:02Z INF |  Cloudflare API    api.cloudflare.com:443     PASS    API is reachable              |
+2|ishield- | 2026-07-03T14:34:02Z INF |                                                                                     |
+2|ishield- | 2026-07-03T14:34:02Z INF |  SUMMARY: Environment is healthy. cloudflared will use 'quic' as primary protocol.  |
+2|ishield- | 2026-07-03T14:34:02Z INF +-------------------------------------------------------------------------------------+
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region1.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="DNS Resolution" details="DNS Resolved successfully" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region2.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region1.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="UDP Connectivity" details="QUIC connection successful" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region2.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region1.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="TCP Connectivity" details="HTTP/2 connection successful" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=region2.v2.argotunnel.com
+2|ishield- | 2026-07-03T14:34:02Z INF precheck component="Cloudflare API" details="API is reachable" run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf status=pass target=api.cloudflare.com:443
+2|ishield- | 2026-07-03T14:34:02Z INF precheck complete hard_fail=false run_id=c83bc44f-5d50-4f01-bd17-a0a81d20bebf suggested_protocol=quic
+2|ishield- | 2026-07-03T14:34:03Z INF Registered tunnel connection connIndex=0 connection=a8e906ee-7c35-405b-8eca-dc896fb334ac event=0 ip=198.41.192.7 location=acc01 protocol=quic
+
+PS C:\Users\obedk> Select-String -Path "$env:USERPROFILE\.pm2\logs\ishield-tunnel-error.log" -Pattern "trycloudflare.com"
+
+.pm2\logs\ishield-tunnel-error.log:2:2026-07-03T14:33:56Z INF Requesting new quick Tunnel on trycloudflare.com...
+.pm2\logs\ishield-tunnel-error.log:5:2026-07-03T14:34:02Z INF |
+https://pork-keeps-authentication-specific.trycloudflare.com                              |
+
+
+PS C:\Users\obedk> git stash push -m "gym-pc-local-changes"
+fatal: not a git repository (or any of the parent directories): .git
+PS C:\Users\obedk> git pull
+fatal: not a git repository (or any of the parent directories): .git
+PS C:\Users\obedk> git stash pop
