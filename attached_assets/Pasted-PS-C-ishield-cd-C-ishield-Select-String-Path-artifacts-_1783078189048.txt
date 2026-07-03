@@ -1,0 +1,70 @@
+PS C:\ishield> cd C:\ishield
+>> Select-String -Path artifacts\api-server\src\lib\hikvision.ts -Pattern "RemoteControlDoor|_request\(" -Context 0,2
+
+> artifacts\api-server\src\lib\hikvision.ts:70:  _request(
+  artifacts\api-server\src\lib\hikvision.ts:71:    method: string,
+  artifacts\api-server\src\lib\hikvision.ts:72:    path: string,
+> artifacts\api-server\src\lib\hikvision.ts:157:    return this._request("GET", "/ISAPI/System/deviceInfo", null);
+  artifacts\api-server\src\lib\hikvision.ts:158:  }
+  artifacts\api-server\src\lib\hikvision.ts:159:
+> artifacts\api-server\src\lib\hikvision.ts:174:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:175:      "POST",
+  artifacts\api-server\src\lib\hikvision.ts:176:      "/ISAPI/AccessControl/CardInfo/Search?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:202:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:203:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:204:      "/ISAPI/AccessControl/CardInfo/Record?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:210:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:211:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:212:      "/ISAPI/AccessControl/CardInfo/Delete?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:217:  async remoteControlDoor(
+  artifacts\api-server\src\lib\hikvision.ts:218:    doorNo: number,
+  artifacts\api-server\src\lib\hikvision.ts:219:    cmd: string,
+> artifacts\api-server\src\lib\hikvision.ts:221:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:222:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:223:      `/ISAPI/AccessControl/RemoteControl/door/${doorNo}?format=json`,
+> artifacts\api-server\src\lib\hikvision.ts:224:      { RemoteControlDoor: { cmd, lockId: doorNo } },
+  artifacts\api-server\src\lib\hikvision.ts:225:    );
+  artifacts\api-server\src\lib\hikvision.ts:226:  }
+> artifacts\api-server\src\lib\hikvision.ts:229:    return this.remoteControlDoor(doorNo, "open");
+  artifacts\api-server\src\lib\hikvision.ts:230:  }
+  artifacts\api-server\src\lib\hikvision.ts:231:
+> artifacts\api-server\src\lib\hikvision.ts:233:    return this.remoteControlDoor(doorNo, "close");
+  artifacts\api-server\src\lib\hikvision.ts:234:  }
+  artifacts\api-server\src\lib\hikvision.ts:235:
+> artifacts\api-server\src\lib\hikvision.ts:237:    return this.remoteControlDoor(0, "alwaysClose");
+  artifacts\api-server\src\lib\hikvision.ts:238:  }
+  artifacts\api-server\src\lib\hikvision.ts:239:
+> artifacts\api-server\src\lib\hikvision.ts:241:    return this.remoteControlDoor(doorNo, "normal");
+  artifacts\api-server\src\lib\hikvision.ts:242:  }
+  artifacts\api-server\src\lib\hikvision.ts:243:
+> artifacts\api-server\src\lib\hikvision.ts:274:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:275:      "POST",
+  artifacts\api-server\src\lib\hikvision.ts:276:      "/ISAPI/AccessControl/AcsEvent?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:290:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:291:      "POST",
+  artifacts\api-server\src\lib\hikvision.ts:292:      "/ISAPI/AccessControl/FingerPrint/Search?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:308:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:309:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:310:      "/ISAPI/AccessControl/FingerPrint/Record?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:320:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:321:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:322:      "/ISAPI/AccessControl/FingerPrint/Delete?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:333:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:334:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:335:      "/ISAPI/AccessControl/FingerPrint/Delete?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:353:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:354:      "POST",
+  artifacts\api-server\src\lib\hikvision.ts:355:      `/ISAPI/Intelligent/FDLib/${FDID}/face/search?format=json`,
+> artifacts\api-server\src\lib\hikvision.ts:361:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:362:      "PUT",
+  artifacts\api-server\src\lib\hikvision.ts:363:      `/ISAPI/Intelligent/FDLib/${FDID}/picture/delete?format=json`,
+> artifacts\api-server\src\lib\hikvision.ts:369:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:370:      "GET",
+  artifacts\api-server\src\lib\hikvision.ts:371:      "/ISAPI/Intelligent/FDLib?format=json",
+> artifacts\api-server\src\lib\hikvision.ts:377:    return this._request(
+  artifacts\api-server\src\lib\hikvision.ts:378:      "GET",
+  artifacts\api-server\src\lib\hikvision.ts:379:      "/ISAPI/AccessControl/FingerPrint/capabilities",
+> artifacts\api-server\src\lib\hikvision.ts:461:    return this._request("PUT",
+"/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
+  artifacts\api-server\src\lib\hikvision.ts:462:      UserInfo: {
+  artifacts\api-server\src\lib\hikvision.ts:463:        employeeNo: user.employeeNo,
