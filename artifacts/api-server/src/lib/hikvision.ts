@@ -260,7 +260,7 @@ export class HikvisionClient {
   }
 
   async normalMode(doorNo = 1): Promise<HikvisionResponse> {
-    return this.remoteControlDoor(doorNo, "normal");
+    return this.remoteControlDoor(doorNo, "close");
   }
 
   async searchEvents({
