@@ -1,0 +1,99 @@
+$ pm2 status
+pm2 logs ishield-api --lines 50 --nostream
+┌────┬────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name           │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 0  │ ishield-api    │ fork     │ 0    │ online    │ 0%       │ 68.0mb   │
+│ 1  │ ishield-web    │ fork     │ 0    │ online    │ 0%       │ 50.1mb   │
+└────┴────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 27.2% | ram usage: 45.5% |
+[TAILING] Tailing last 50 lines for [ishield-api] process (change the value with --lines option)
+C:\Users\obedk\.pm2\logs\ishield-api-error.log last 50 lines:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+0|ishield- | (node:15848) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+0|ishield- | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+0|ishield- |
+0|ishield- | To prepare for this change:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+0|ishield- | (node:15808) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+0|ishield- | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+0|ishield- |
+0|ishield- | To prepare for this change:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+0|ishield- | (node:3732) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+0|ishield- | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+0|ishield- |
+0|ishield- | To prepare for this change:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+0|ishield- | (node:13040) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+0|ishield- | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+0|ishield- |
+0|ishield- | To prepare for this change:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+0|ishield- | (node:5304) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+0|ishield- | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+0|ishield- |
+0|ishield- | To prepare for this change:
+0|ishield- | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+0|ishield- | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+0|ishield- |
+0|ishield- | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+0|ishield- | (Use `node --trace-warnings ...` to show where the warning was created)
+
+C:\Users\obedk\.pm2\logs\ishield-api-out.log last 50 lines:
+0|ishield- | hield/artifacts/api-server/dist/index.mjs:80122:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:3)","query":"CREATE SCHEMA IF NOT EXISTS \"drizzle\"","params":[]},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782938086850,"pid":3732,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":50,"time":1782938086915,"pid":3732,"hostname":"Mirror","err":{"type":"_DrizzleQueryError","message":"Failed query: CREATE SCHEMA IF NOT EXISTS \"drizzle\"\nparams: : getaddrinfo ENOTFOUND ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech","stack":"Error: Failed query: CREATE SCHEMA IF NOT EXISTS \"drizzle\"\nparams: \n    at NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79503:15)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76401:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79951:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:3)\ncaused by: Error: getaddrinfo ENOTFOUND ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:32895:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:79732:20\n    at async NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79501:16)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76401:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79951:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80122:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:91537:3)","query":"CREATE SCHEMA IF NOT EXISTS \"drizzle\"","params":[]},"msg":"Failed to start server"}
+0|ishield- | {"level":30,"time":1782938088362,"pid":13040,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":30,"time":1782938094313,"pid":13040,"hostname":"Mirror","msg":"Migrations complete"}
+0|ishield- | {"level":30,"time":1782938094325,"pid":13040,"hostname":"Mirror","port":8080,"msg":"Server listening"}
+0|ishield- | {"level":30,"time":1782938094331,"pid":13040,"hostname":"Mirror","msg":"Scheduler: disabled, not starting"}
+0|ishield- | {"level":30,"time":1783063905907,"pid":13040,"hostname":"Mirror","req":{"id":1,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":2217,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783064140157,"pid":13040,"hostname":"Mirror","req":{"id":2,"method":"GET","url":"/api/hik/devices/dev_1782867637506/status"},"res":{"statusCode":200},"responseTime":11698,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783064742659,"pid":13040,"hostname":"Mirror","req":{"id":3,"method":"DELETE","url":"/api/hik/devices/dev_1782867637506"},"res":{"statusCode":200},"responseTime":2455,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783065009704,"pid":13040,"hostname":"Mirror","req":{"id":4,"method":"POST","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":1750,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783065098047,"pid":13040,"hostname":"Mirror","req":{"id":5,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":1666,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783065234631,"pid":13040,"hostname":"Mirror","req":{"id":6,"method":"GET","url":"/api/hik/devices/dev_1783065007979/status"},"res":{"statusCode":200},"responseTime":11699,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783066511432,"pid":13040,"hostname":"Mirror","req":{"id":7,"method":"DELETE","url":"/api/hik/devices/dev_1783065007979"},"res":{"statusCode":200},"responseTime":2415,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783066577617,"pid":13040,"hostname":"Mirror","req":{"id":8,"method":"POST","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":1640,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783066612664,"pid":13040,"hostname":"Mirror","req":{"id":9,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":1666,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783066689095,"pid":13040,"hostname":"Mirror","req":{"id":10,"method":"GET","url":"/api/hik/devices/dev_1783066575979/status"},"res":{"statusCode":200},"responseTime":2070,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783068936654,"pid":13040,"hostname":"Mirror","req":{"id":11,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":200},"responseTime":2139,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783069310139,"pid":13040,"hostname":"Mirror","req":{"id":12,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":200},"responseTime":2787,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783070305121,"pid":13040,"hostname":"Mirror","req":{"id":13,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":200},"responseTime":2318,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071110771,"pid":5304,"hostname":"Mirror","msg":"Running database migrations…"}
+0|ishield- | {"level":30,"time":1783071117882,"pid":5304,"hostname":"Mirror","msg":"Migrations complete"}
+0|ishield- | {"level":30,"time":1783071117896,"pid":5304,"hostname":"Mirror","port":8080,"msg":"Server listening"}
+0|ishield- | {"level":30,"time":1783071117904,"pid":5304,"hostname":"Mirror","msg":"Scheduler: disabled, not starting"}
+0|ishield- | {"level":30,"time":1783071249659,"pid":5304,"hostname":"Mirror","req":{"id":1,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":200},"responseTime":2898,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071259379,"pid":5304,"hostname":"Mirror","req":{"id":2,"method":"OPTIONS","url":"/api/auth/login"},"res":{"statusCode":204},"responseTime":5,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071260464,"pid":5304,"hostname":"Mirror","req":{"id":3,"method":"POST","url":"/api/auth/login"},"res":{"statusCode":200},"responseTime":1080,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071260879,"pid":5304,"hostname":"Mirror","req":{"id":4,"method":"GET","url":"/api/members"},"res":{"statusCode":200},"responseTime":238,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071263510,"pid":5304,"hostname":"Mirror","req":{"id":5,"method":"GET","url":"/api/attendance/stats"},"res":{"statusCode":200},"responseTime":2856,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071267232,"pid":5304,"hostname":"Mirror","req":{"id":6,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":null},"responseTime":6567,"msg":"request aborted"}
+0|ishield- | {"level":30,"time":1783071267809,"pid":5304,"hostname":"Mirror","req":{"id":7,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":661,"msg":"request completed"}
+0|ishield- | {"level":50,"time":1783071283053,"pid":5304,"hostname":"Mirror","err":{"type":"_DrizzleQueryError","message":"Failed query: select \"id\", \"employee_no\", \"name\", \"phone\", \"email\", \"emergency_name\", \"emergency_phone\", \"package_name\", \"start_date\", \"end_date\", \"credential_type\", \"payment_method\", \"payment_amount\", \"payment_ref\", \"payment_date\", \"card_no\", \"has_face_enrolled\", \"last_synced_at\", \"photo_url\", \"renewal_history\", \"created_at\", \"updated_at\" from \"members\"\nparams: : Authentication timed out","stack":"Error: Failed query: select \"id\", \"employee_no\", \"name\", \"phone\", \"email\", \"emergency_name\", \"emergency_phone\", \"package_name\", \"start_date\", \"end_date\", \"credential_type\", \"payment_method\", \"payment_amount\", \"payment_ref\", \"payment_date\", \"card_no\", \"has_face_enrolled\", \"last_synced_at\", \"photo_url\", \"renewal_history\", \"created_at\", \"updated_at\" from \"members\"\nparams: \n    at NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79503:15)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:79736:22\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:85361:16\ncaused by: error: Authentication timed out\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:32895:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:79743:18\n    at async NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79501:16)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:79736:22\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:85361:16","query":"select \"id\", \"employee_no\", \"name\", \"phone\", \"email\", \"emergency_name\", \"emergency_phone\", \"package_name\", \"start_date\", \"end_date\", \"credential_type\", \"payment_method\", \"payment_amount\", \"payment_ref\", \"payment_date\", \"card_no\", \"has_face_enrolled\", \"last_synced_at\", \"photo_url\", \"renewal_history\", \"created_at\", \"updated_at\" from \"members\"","params":[]},"msg":"Unhandled error"}
+0|ishield- | {"level":30,"time":1783071338344,"pid":5304,"hostname":"Mirror","req":{"id":8,"method":"GET","url":"/api/members/stats"},"res":{"statusCode":304},"responseTime":3805,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071552630,"pid":5304,"hostname":"Mirror","req":{"id":10,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":304},"responseTime":1611,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783071553736,"pid":5304,"hostname":"Mirror","req":{"id":9,"method":"GET","url":"/api/members"},"res":{"statusCode":304},"responseTime":2730,"msg":"request completed"}
+0|ishield- | {"level":30,"time":1783074377467,"pid":5304,"hostname":"Mirror","req":{"id":11,"method":"GET","url":"/api/hik/devices"},"res":{"statusCode":200},"responseTime":2271,"msg":"request completed"}
