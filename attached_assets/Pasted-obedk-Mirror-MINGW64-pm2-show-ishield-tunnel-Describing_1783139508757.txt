@@ -1,0 +1,33 @@
+obedk@Mirror MINGW64 ~
+$ pm2 show ishield-tunnel
+ Describing process with id 5 - name ishield-tunnel
+┌───────────────────┬───────────────────────────────────────────────────────────┐
+│ status            │ online                                                    │
+│ name              │ ishield-tunnel                                            │
+│ namespace         │ default                                                   │
+│ version           │ N/A                                                       │
+│ restarts          │ 0                                                         │
+│ uptime            │ 3m                                                        │
+│ script path       │ C:\ngrok\ngrok.exe                                        │
+│ script args       │ http --domain=croak-uselessly-habitat.ngrok-free.dev 3000 │
+│ error log path    │ C:\Users\obedk\.pm2\logs\ishield-tunnel-error.log         │
+│ out log path      │ C:\Users\obedk\.pm2\logs\ishield-tunnel-out.log           │
+│ pid path          │ C:\Users\obedk\.pm2\pids\ishield-tunnel-5.pid             │
+│ interpreter       │ none                                                      │
+│ interpreter args  │ N/A                                                       │
+│ script id         │ 5                                                         │
+│ exec cwd          │ C:\Users\obedk                                            │
+│ exec mode         │ fork_mode                                                 │
+│ node.js version   │ N/A                                                       │
+│ node env          │ N/A                                                       │
+│ watch & reload    │ ✘                                                         │
+│ unstable restarts │ 0                                                         │
+│ created at        │ 2026-07-04T04:28:26.140Z                                  │
+└───────────────────┴───────────────────────────────────────────────────────────┘
+ Divergent env variables from local env
+
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-tunnel [--lines 1000]` to display logs
+ Use `pm2 env 5` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-tunnel
