@@ -14,6 +14,9 @@ export interface StoredUser {
   role: RoleName;
   customPermissions: TabPerms;
   status: "active" | "inactive";
+  employeeNo: string | null;
+  phone: string | null;
+  email: string | null;
   createdAt: string;
   lastLogin: string | null;
 }
@@ -77,6 +80,9 @@ function serializeUser(row: typeof usersTable.$inferSelect): StoredUser {
     role: row.role,
     customPermissions: (row.customPermissions ?? {}) as TabPerms,
     status: row.status,
+    employeeNo: row.employeeNo ?? null,
+    phone: row.phone ?? null,
+    email: row.email ?? null,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     lastLogin: row.lastLogin instanceof Date ? row.lastLogin.toISOString() : (row.lastLogin ?? null),
   };
@@ -112,7 +118,8 @@ export async function findById(id: string): Promise<StoredUser | null> {
 }
 
 export async function createUser(
-  data: Omit<StoredUser, "id" | "createdAt" | "lastLogin">,
+  data: Omit<StoredUser, "id" | "createdAt" | "lastLogin" | "employeeNo" | "phone" | "email">
+    & { employeeNo?: string | null; phone?: string | null; email?: string | null },
 ): Promise<StoredUser> {
   const existing = await db.select({ id: usersTable.id }).from(usersTable)
     .where(eq(usersTable.username, data.username)).limit(1);
@@ -126,6 +133,9 @@ export async function createUser(
     role: data.role,
     customPermissions: data.customPermissions ?? {},
     status: data.status,
+    employeeNo: data.employeeNo ?? null,
+    phone: data.phone ?? null,
+    email: data.email ?? null,
   });
   const row = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
   return serializeUser(row[0]);
@@ -141,6 +151,9 @@ export async function updateUser(
   if (updates.status !== undefined) patch.status = updates.status;
   if (updates.passwordHash !== undefined) patch.passwordHash = updates.passwordHash;
   if (updates.customPermissions !== undefined) patch.customPermissions = updates.customPermissions;
+  if (updates.employeeNo !== undefined) patch.employeeNo = updates.employeeNo;
+  if (updates.phone !== undefined) patch.phone = updates.phone;
+  if (updates.email !== undefined) patch.email = updates.email;
   if (updates.lastLogin !== undefined) {
     patch.lastLogin = updates.lastLogin ? new Date(updates.lastLogin) : null;
   }

@@ -39,11 +39,11 @@ export default function Login() {
       })
       .catch(() => {});
 
-    try {
-      const raw = localStorage.getItem("ishield_staff");
-      if (raw) {
-        const staff = JSON.parse(raw) as { status: string }[];
-        const active = staff.filter((s) => s.status === "active").length;
+    fetch("/api/users/stats")
+      .then((r) => r.json())
+      .then((d: { active?: number }) => {
+        const active = d.active ?? 0;
+        if (active === 0) return;
         let cur = 0;
         const steps = 40;
         const id = setInterval(() => {
@@ -52,8 +52,8 @@ export default function Login() {
           if (cur >= steps) clearInterval(id);
         }, 25);
         intervals.push(id);
-      }
-    } catch { /**/ }
+      })
+      .catch(() => {});
 
     return () => intervals.forEach(clearInterval);
   }, []);

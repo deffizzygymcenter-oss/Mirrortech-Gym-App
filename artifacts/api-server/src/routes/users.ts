@@ -21,6 +21,12 @@ router.get("/users", requireAdmin, async (_req: Request, res: Response) => {
   res.json({ users });
 });
 
+/* GET /api/users/stats — public, used by the login screen for the staff counter */
+router.get("/users/stats", async (_req: Request, res: Response) => {
+  const users = await readUsers();
+  res.json({ active: users.filter((u) => u.status === "active").length, total: users.length });
+});
+
 /* GET /api/users/roles */
 router.get("/users/roles", (_req: Request, res: Response) => {
   const roles = Object.entries(ROLE_PRESETS).map(([key, preset]) => ({
@@ -31,8 +37,9 @@ router.get("/users/roles", (_req: Request, res: Response) => {
 
 /* POST /api/users */
 router.post("/users", requireAdmin, async (req: Request, res: Response) => {
-  const { username, password, name, role, customPermissions = {} } = req.body as {
+  const { username, password, name, role, customPermissions = {}, employeeNo, phone, email } = req.body as {
     username: string; password: string; name: string; role: RoleName; customPermissions?: TabPerms;
+    employeeNo?: string; phone?: string; email?: string;
   };
   if (!username || !password || !name || !role) {
     res.status(400).json({ error: "username, password, name and role are required" }); return;
@@ -44,6 +51,7 @@ router.post("/users", requireAdmin, async (req: Request, res: Response) => {
     const user = await createUser({
       username: username.trim().toLowerCase(), passwordHash: hashPassword(password),
       name: name.trim(), role, customPermissions, status: "active",
+      employeeNo: employeeNo?.trim() || null, phone: phone?.trim() || null, email: email?.trim() || null,
     });
     const { passwordHash: _, ...safe } = user;
     res.status(201).json({ user: safe });
@@ -52,8 +60,9 @@ router.post("/users", requireAdmin, async (req: Request, res: Response) => {
 
 /* PUT /api/users/:id */
 router.put("/users/:id", requireAdmin, async (req: Request, res: Response) => {
-  const { name, role, customPermissions, status } = req.body as {
+  const { name, role, customPermissions, status, employeeNo, phone, email } = req.body as {
     name?: string; role?: RoleName; customPermissions?: TabPerms; status?: "active" | "inactive";
+    employeeNo?: string; phone?: string; email?: string;
   };
   if (role && !Object.keys(ROLE_PRESETS).includes(role)) {
     res.status(400).json({ error: "Invalid role" }); return;
@@ -63,6 +72,9 @@ router.put("/users/:id", requireAdmin, async (req: Request, res: Response) => {
     ...(role ? { role } : {}),
     ...(customPermissions !== undefined ? { customPermissions } : {}),
     ...(status ? { status } : {}),
+    ...(employeeNo !== undefined ? { employeeNo: employeeNo.trim() || null } : {}),
+    ...(phone !== undefined ? { phone: phone.trim() || null } : {}),
+    ...(email !== undefined ? { email: email.trim() || null } : {}),
   });
   if (!updated) { res.status(404).json({ error: "User not found" }); return; }
   const { passwordHash: _, ...safe } = updated;

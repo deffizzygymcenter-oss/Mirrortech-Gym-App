@@ -12,6 +12,9 @@ export const usersTable = pgTable("users", {
   role:              text("role").$type<RoleName>().notNull().default("frontDesk"),
   customPermissions: jsonb("custom_permissions").$type<TabPerms>().notNull().default({}),
   status:            text("status").$type<"active" | "inactive">().notNull().default("active"),
+  employeeNo:        text("employee_no"),
+  phone:             text("phone"),
+  email:             text("email"),
   createdAt:         timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastLogin:         timestamp("last_login", { withTimezone: true }),
 });

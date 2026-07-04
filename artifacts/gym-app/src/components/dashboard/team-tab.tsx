@@ -2,11 +2,13 @@ import { useState, useMemo, useEffect } from "react";
 import {
   ShieldCheck, Plus, UserMinus, Search, X, ChevronDown,
   Edit2, CheckCircle, AlertTriangle, RefreshCw, Users,
-  Phone, Mail, CreditCard, Key, Wand2, Shield, Clock,
-  UserX, UserCheck, Eye, EyeOff,
+  Phone, Mail, Key, Wand2, Shield, Clock,
+  UserX, UserCheck, Eye, EyeOff, Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/contexts/auth-context";
+import type { RoleName } from "@/lib/permissions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -15,13 +17,26 @@ type StaffStatus = "active" | "inactive";
 
 interface StaffMember {
   id: string;
+  username: string;
   name: string;
   employeeNo: string;
   role: Role;
   phone: string;
   email: string;
-  pin: string;
   status: StaffStatus;
+  createdAt: string;
+  lastLogin: string | null;
+}
+
+interface ApiUser {
+  id: string;
+  username: string;
+  name: string;
+  role: RoleName;
+  status: StaffStatus;
+  employeeNo: string | null;
+  phone: string | null;
+  email: string | null;
   createdAt: string;
   lastLogin: string | null;
 }
@@ -51,7 +66,7 @@ const ROLE_CONFIG: Record<Role, {
   "Front Desk": {
     color: "text-blue-400", bgColor: "bg-blue-400/10", borderColor: "border-blue-400/40",
     desc: "Reception & check-ins",
-    permissions: ["Member lookup", "Check-in desk", "Onboarding assist", "Basic attendance"],
+    permissions: ["Onboarding", "QR Studio", "Face ID", "Access Control", "Expenses", "Marketing"],
   },
   "Cashier": {
     color: "text-green-400", bgColor: "bg-green-400/10", borderColor: "border-green-400/40",
@@ -62,40 +77,35 @@ const ROLE_CONFIG: Record<Role, {
 
 const ROLES = Object.keys(ROLE_CONFIG) as Role[];
 
-// ─── localStorage helpers ─────────────────────────────────────────────────────
+const ROLE_TO_BACKEND: Record<Role, RoleName> = {
+  "Super Admin": "admin",
+  "Manager": "manager",
+  "Trainer": "trainer",
+  "Front Desk": "frontDesk",
+  "Cashier": "cashier",
+};
 
-const STORAGE_KEY = "ishield_staff";
+const BACKEND_TO_ROLE: Record<RoleName, Role> = {
+  admin: "Super Admin",
+  manager: "Manager",
+  trainer: "Trainer",
+  frontDesk: "Front Desk",
+  cashier: "Cashier",
+};
 
-const SEED: StaffMember[] = [
-  {
-    id: "staff-0001",
-    name: "Administrator",
-    employeeNo: "ADMIN-001",
-    role: "Super Admin",
-    phone: "",
-    email: "admin@ishield.gym",
-    pin: "0000",
-    status: "active",
-    createdAt: new Date().toISOString(),
-    lastLogin: new Date().toISOString(),
-  },
-];
-
-function loadStaff(): StaffMember[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED));
-      return SEED;
-    }
-    return JSON.parse(raw) as StaffMember[];
-  } catch {
-    return SEED;
-  }
-}
-
-function saveStaff(staff: StaffMember[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(staff));
+function toStaffMember(u: ApiUser): StaffMember {
+  return {
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    employeeNo: u.employeeNo ?? "",
+    role: BACKEND_TO_ROLE[u.role] ?? "Front Desk",
+    phone: u.phone ?? "",
+    email: u.email ?? "",
+    status: u.status,
+    createdAt: u.createdAt,
+    lastLogin: u.lastLogin,
+  };
 }
 
 // ─── Generate employee no ─────────────────────────────────────────────────────
@@ -106,10 +116,6 @@ function autoId(existing: string[]): string {
     .filter(Boolean);
   const max = nums.length ? Math.max(...nums) : 0;
   return `STF${String(max + 1).padStart(4, "0")}`;
-}
-
-function generatePin(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
 }
 
 function timeAgo(iso: string | null): string {
@@ -123,26 +129,32 @@ function timeAgo(iso: string | null): string {
 
 // ─── Staff form ───────────────────────────────────────────────────────────────
 
-const EMPTY_FORM = { name: "", employeeNo: "", role: "Front Desk" as Role, phone: "", email: "", pin: "" };
+interface FormState {
+  name: string; username: string; password: string; employeeNo: string;
+  role: Role; phone: string; email: string;
+}
 
-interface FormState { name: string; employeeNo: string; role: Role; phone: string; email: string; pin: string; }
+const EMPTY_FORM: FormState = { name: "", username: "", password: "", employeeNo: "", role: "Front Desk", phone: "", email: "" };
 
 function StaffForm({
-  initial, existingNos, onSave, onCancel,
+  initial, existingNos, onSave, onCancel, saving, error,
 }: {
   initial?: FormState & { id?: string };
   existingNos: string[];
   onSave: (f: FormState) => void;
   onCancel: () => void;
+  saving: boolean;
+  error: string | null;
 }) {
   const [f, setF] = useState<FormState>(initial ? { ...initial } : { ...EMPTY_FORM });
-  const [showPin, setShowPin] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const editing = !!initial?.id;
   const set = (k: keyof FormState, v: string) => setF((p) => ({ ...p, [k]: v }));
 
   const isDuplicate = !editing && f.employeeNo && existingNos.includes(f.employeeNo);
-  const canSave = f.name.trim() && f.employeeNo.trim() && f.role && !isDuplicate;
+  const canSave = f.name.trim() && f.role && !isDuplicate
+    && (editing || (f.username.trim() && f.password.length >= 4));
   const roleCfg = ROLE_CONFIG[f.role];
 
   return (
@@ -168,9 +180,43 @@ function StaffForm({
             data-testid="input-staff-name" />
         </div>
 
+        {/* Username */}
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Login Username {!editing && "*"}</label>
+          <Input
+            value={f.username}
+            onChange={(e) => set("username", e.target.value)}
+            placeholder="maria.santos"
+            disabled={editing}
+            className="bg-background border-border font-mono text-sm focus-visible:border-primary disabled:opacity-50"
+            data-testid="input-staff-username"
+          />
+        </div>
+
+        {/* Password (create only) */}
+        {!editing && (
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Login Password *</label>
+            <div className="relative">
+              <Input
+                value={f.password}
+                onChange={(e) => set("password", e.target.value)}
+                type={showPw ? "text" : "password"}
+                placeholder="Min 4 characters"
+                className="bg-background border-border font-mono text-sm focus-visible:border-primary pr-9"
+                data-testid="input-staff-password"
+              />
+              <button type="button" onClick={() => setShowPw((v) => !v)}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground">
+                {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Employee No */}
         <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Employee No. *</label>
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Employee No.</label>
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Input
@@ -230,32 +276,6 @@ function StaffForm({
             className="bg-background border-border font-mono text-sm focus-visible:border-primary"
             data-testid="input-staff-email" />
         </div>
-
-        {/* PIN */}
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Dashboard PIN</label>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Input
-                value={f.pin}
-                onChange={(e) => set("pin", e.target.value.replace(/\D/g, "").slice(0, 6))}
-                type={showPin ? "text" : "password"}
-                placeholder="4–6 digit PIN"
-                className="bg-background border-border font-mono text-sm focus-visible:border-primary pr-9"
-                data-testid="input-staff-pin"
-              />
-              <button type="button" onClick={() => setShowPin((v) => !v)}
-                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground">
-                {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
-            <Button variant="outline" onClick={() => set("pin", generatePin())}
-              className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs flex-shrink-0"
-              data-testid="button-gen-pin">
-              <Key className="h-3.5 w-3.5 mr-1" /> Gen
-            </Button>
-          </div>
-        </div>
       </div>
 
       {/* Role permissions preview */}
@@ -271,17 +291,24 @@ function StaffForm({
         </div>
       </div>
 
+      {error && (
+        <div className="font-mono text-xs text-destructive bg-destructive/10 border border-destructive/20 rounded-sm px-3 py-2">
+          {error}
+        </div>
+      )}
+
       {/* Actions */}
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="outline" onClick={onCancel}
           className="rounded-none border-border text-muted-foreground hover:text-foreground font-mono text-xs">
           Cancel
         </Button>
-        <Button onClick={() => canSave && onSave(f)} disabled={!canSave}
+        <Button onClick={() => canSave && onSave(f)} disabled={!canSave || saving}
           className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
           data-testid="button-save-staff">
-          <CheckCircle className="h-3.5 w-3.5 mr-1.5" />
-          {editing ? "Save Changes" : "Create Account"}
+          {saving
+            ? <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Saving…</>
+            : <><CheckCircle className="h-3.5 w-3.5 mr-1.5" />{editing ? "Save Changes" : "Create Account"}</>}
         </Button>
       </div>
     </div>
@@ -334,19 +361,30 @@ function ConfirmDialog({ name, action, onConfirm, onCancel }: {
 // ─── Main tab ─────────────────────────────────────────────────────────────────
 
 export default function TeamTab() {
+  const { token } = useAuth();
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<Role | "all">("all");
   const [statusFilter, setStatusFilter] = useState<StaffStatus | "all">("all");
   const [showForm, setShowForm] = useState(false);
   const [editTarget, setEditTarget] = useState<StaffMember | null>(null);
   const [confirm, setConfirm] = useState<{ staff: StaffMember; action: "remove" | "deactivate" | "activate" } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // Load from localStorage
-  useEffect(() => { setStaff(loadStaff()); }, []);
-  const persist = (next: StaffMember[]) => { setStaff(next); saveStaff(next); };
+  function load() {
+    setLoading(true);
+    fetch("/api/users", { headers: { Authorization: `Bearer ${token ?? ""}` } })
+      .then((r) => r.json())
+      .then((d: { users?: ApiUser[] }) => setStaff((d.users ?? []).map(toStaffMember)))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }
 
-  const existingNos = staff.map((s) => s.employeeNo);
+  useEffect(() => { load(); }, [token]);
+
+  const existingNos = staff.map((s) => s.employeeNo).filter(Boolean);
 
   // Filtered list
   const filtered = useMemo(() => {
@@ -361,37 +399,82 @@ export default function TeamTab() {
 
   // Stats
   const activeCount = staff.filter((s) => s.status === "active").length;
-  const roleBreakdown = ROLES.map((r) => ({ role: r, count: staff.filter((s) => s.role === r).length }));
 
-  const handleAdd = (f: FormState) => {
-    const next: StaffMember = {
-      id: `staff-${Date.now()}`,
-      ...f,
-      status: "active",
-      createdAt: new Date().toISOString(),
-      lastLogin: null,
-    };
-    persist([...staff, next]);
-    setShowForm(false);
+  const handleAdd = async (f: FormState) => {
+    setSaving(true);
+    setFormError(null);
+    try {
+      const res = await fetch("/api/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
+        body: JSON.stringify({
+          name: f.name.trim(),
+          username: f.username.trim().toLowerCase(),
+          password: f.password,
+          role: ROLE_TO_BACKEND[f.role],
+          employeeNo: f.employeeNo.trim(),
+          phone: f.phone.trim(),
+          email: f.email.trim(),
+        }),
+      });
+      const data = await res.json() as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Failed to create staff account");
+      setShowForm(false);
+      load();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleEdit = (f: FormState) => {
+  const handleEdit = async (f: FormState) => {
     if (!editTarget) return;
-    persist(staff.map((s) => s.id === editTarget.id ? { ...s, ...f } : s));
-    setEditTarget(null);
+    setSaving(true);
+    setFormError(null);
+    try {
+      const res = await fetch(`/api/users/${editTarget.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
+        body: JSON.stringify({
+          name: f.name.trim(),
+          role: ROLE_TO_BACKEND[f.role],
+          employeeNo: f.employeeNo.trim(),
+          phone: f.phone.trim(),
+          email: f.email.trim(),
+        }),
+      });
+      const data = await res.json() as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Failed to update staff account");
+      setEditTarget(null);
+      load();
+    } catch (e) {
+      setFormError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (!confirm) return;
     const { staff: target, action } = confirm;
-    if (action === "remove") {
-      persist(staff.filter((s) => s.id !== target.id));
-    } else if (action === "deactivate") {
-      persist(staff.map((s) => s.id === target.id ? { ...s, status: "inactive" } : s));
-    } else {
-      persist(staff.map((s) => s.id === target.id ? { ...s, status: "active" } : s));
+    try {
+      if (action === "remove") {
+        await fetch(`/api/users/${target.id}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token ?? ""}` },
+        });
+      } else {
+        await fetch(`/api/users/${target.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
+          body: JSON.stringify({ status: action === "deactivate" ? "inactive" : "active" }),
+        });
+      }
+      load();
+    } finally {
+      setConfirm(null);
     }
-    setConfirm(null);
   };
 
   return (
@@ -401,7 +484,7 @@ export default function TeamTab() {
         <ConfirmDialog
           name={confirm.staff.name}
           action={confirm.action}
-          onConfirm={handleConfirm}
+          onConfirm={() => void handleConfirm()}
           onCancel={() => setConfirm(null)}
         />
       )}
@@ -412,15 +495,20 @@ export default function TeamTab() {
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Team / RBAC</h2>
           <p className="text-muted-foreground mt-1 font-mono text-sm">Staff accounts and role-based access control</p>
         </div>
-        {!showForm && !editTarget && (
-          <Button
-            onClick={() => setShowForm(true)}
-            className="rounded-none bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase font-bold text-xs"
-            data-testid="button-add-staff"
-          >
-            <Plus className="h-4 w-4 mr-1.5" /> Add Staff
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          <button onClick={load} className="text-muted-foreground hover:text-primary">
+            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
+          {!showForm && !editTarget && (
+            <Button
+              onClick={() => { setFormError(null); setShowForm(true); }}
+              className="rounded-none bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase font-bold text-xs"
+              data-testid="button-add-staff"
+            >
+              <Plus className="h-4 w-4 mr-1.5" /> Add Staff
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Stats row */}
@@ -461,16 +549,29 @@ export default function TeamTab() {
       {showForm && (
         <StaffForm
           existingNos={existingNos}
-          onSave={handleAdd}
+          onSave={(f) => void handleAdd(f)}
           onCancel={() => setShowForm(false)}
+          saving={saving}
+          error={formError}
         />
       )}
       {editTarget && (
         <StaffForm
-          initial={{ ...editTarget }}
+          initial={{
+            id: editTarget.id,
+            name: editTarget.name,
+            username: editTarget.username,
+            password: "",
+            employeeNo: editTarget.employeeNo,
+            role: editTarget.role,
+            phone: editTarget.phone,
+            email: editTarget.email,
+          }}
           existingNos={existingNos.filter((n) => n !== editTarget.employeeNo)}
-          onSave={handleEdit}
+          onSave={(f) => void handleEdit(f)}
           onCancel={() => setEditTarget(null)}
+          saving={saving}
+          error={formError}
         />
       )}
 
@@ -554,7 +655,13 @@ export default function TeamTab() {
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center">
+                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground mx-auto" />
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-muted-foreground font-mono text-sm">
                     {search || roleFilter !== "all" || statusFilter !== "all"
@@ -575,12 +682,12 @@ export default function TeamTab() {
                         </div>
                         <div>
                           <div className="text-sm font-bold text-foreground">{s.name}</div>
-                          {s.email && <div className="text-[10px] font-mono text-muted-foreground">{s.email}</div>}
+                          <div className="text-[10px] font-mono text-muted-foreground">@{s.username}</div>
                         </div>
                       </div>
                     </td>
                     {/* ID */}
-                    <td className="px-4 py-3 font-mono text-xs text-primary">{s.employeeNo}</td>
+                    <td className="px-4 py-3 font-mono text-xs text-primary">{s.employeeNo || "—"}</td>
                     {/* Role */}
                     <td className="px-4 py-3">
                       <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-sm border ${cfg.color} ${cfg.bgColor} ${cfg.borderColor}`}>
@@ -626,7 +733,7 @@ export default function TeamTab() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setEditTarget(s)}
+                          onClick={() => { setFormError(null); setEditTarget(s); }}
                           className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary text-muted-foreground font-mono text-[10px]"
                           data-testid={`button-edit-${s.id}`}
                         >
@@ -706,17 +813,19 @@ export default function TeamTab() {
             </thead>
             <tbody>
               {[
-                { label: "Member Management",   perms: [true,  true,  false, false, false] },
-                { label: "Staff Management",     perms: [true,  false, false, false, false] },
-                { label: "Attendance View",      perms: [true,  true,  true,  true,  false] },
-                { label: "Check-in Desk",        perms: [true,  true,  true,  true,  false] },
-                { label: "Access Control",       perms: [true,  true,  false, false, false] },
+                { label: "Dashboard Overview",   perms: [true,  false, false, false, false] },
+                { label: "Onboarding",           perms: [true,  true,  false, true,  false] },
+                { label: "QR Studio",            perms: [true,  true,  false, true,  false] },
+                { label: "Face ID / Cards",      perms: [true,  true,  false, true,  false] },
+                { label: "Member Management",    perms: [true,  true,  true,  false, false] },
+                { label: "Attendance",           perms: [true,  true,  true,  false, false] },
+                { label: "Access Control",       perms: [true,  true,  false, true,  false] },
                 { label: "Financials View",      perms: [true,  true,  false, false, true]  },
-                { label: "Cash Audit",           perms: [true,  false, false, false, true]  },
-                { label: "Package Management",   perms: [true,  true,  false, false, false] },
-                { label: "Marketing",            perms: [true,  true,  false, false, false] },
+                { label: "Cash Audit",           perms: [true,  true,  false, false, true]  },
+                { label: "Expenses",             perms: [true,  false, false, true,  true]  },
+                { label: "Marketing",            perms: [true,  true,  false, true,  false] },
+                { label: "Staff Management",     perms: [true,  false, false, false, false] },
                 { label: "System Logs",          perms: [true,  false, false, false, false] },
-                { label: "System Settings",      perms: [true,  false, false, false, false] },
               ].map((row, i) => (
                 <tr key={row.label} className={`border-b border-border/40 ${i % 2 === 0 ? "" : "bg-background/20"}`}>
                   <td className="px-4 py-2.5 text-xs font-mono text-muted-foreground">{row.label}</td>
@@ -731,6 +840,11 @@ export default function TeamTab() {
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="px-4 py-2.5 border-t border-border/50 bg-background/20">
+          <span className="text-[10px] font-mono text-muted-foreground/50">
+            This is a summary view. Fine-grained view/edit/manage permissions per staff member can be customised in User Management.
+          </span>
         </div>
       </div>
     </div>
