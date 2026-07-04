@@ -6,10 +6,14 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Dialog, DialogContent, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Camera, Search, Upload, Trash2, CheckCircle2, XCircle,
   RefreshCw, Users, Scan, AlertTriangle,
 } from "lucide-react";
 import { toast } from "sonner";
+import WebcamCapture from "./webcam-capture";
 
 interface Member {
   id: string;
@@ -23,14 +27,7 @@ interface Member {
   lastSyncedAt?: string;
 }
 
-async function uploadFace(memberId: string, file: File): Promise<void> {
-  const reader = new FileReader();
-  const base64: string = await new Promise((resolve, reject) => {
-    reader.onload = () => resolve((reader.result as string).split(",")[1]);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-
+async function uploadFaceBase64(memberId: string, base64: string): Promise<void> {
   const token = localStorage.getItem("ishield_token");
   const res = await fetch(`/api/hik/members/${encodeURIComponent(memberId)}/sync-to-devices`, {
     method: "POST",
@@ -41,6 +38,16 @@ async function uploadFace(memberId: string, file: File): Promise<void> {
     const d = await res.json() as { error?: string };
     throw new Error(d.error || "Upload failed");
   }
+}
+
+async function uploadFace(memberId: string, file: File): Promise<void> {
+  const reader = new FileReader();
+  const base64: string = await new Promise((resolve, reject) => {
+    reader.onload = () => resolve((reader.result as string).split(",")[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  await uploadFaceBase64(memberId, base64);
 }
 
 async function removeFaceFromDevices(employeeNo: string): Promise<void> {
@@ -73,6 +80,7 @@ export default function FaceTab() {
   const [filter, setFilter] = useState<"all" | "enrolled" | "missing">("all");
   const [uploading, setUploading] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [webcamMember, setWebcamMember] = useState<Member | null>(null);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const filtered = members.filter((m) => {
@@ -103,6 +111,21 @@ export default function FaceTab() {
     } finally {
       setUploading(null);
       if (fileRefs.current[member.id]) fileRefs.current[member.id]!.value = "";
+    }
+  };
+
+  const handleWebcamCapture = async (member: Member, dataUrl: string) => {
+    setWebcamMember(null);
+    setUploading(member.id);
+    try {
+      const base64 = dataUrl.split(",")[1];
+      await uploadFaceBase64(member.id, base64);
+      toast.success(`Face enrolled for ${member.name}`, { duration: 3000 });
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message, { duration: 4000 });
+    } finally {
+      setUploading(null);
     }
   };
 
@@ -286,7 +309,7 @@ export default function FaceTab() {
                   />
                   <Button
                     size="sm"
-                    onClick={() => fileRefs.current[m.id]?.click()}
+                    onClick={() => setWebcamMember(m)}
                     disabled={isBusy}
                     className="flex-1 h-8 rounded-sm font-mono text-[10px] bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 hover:border-primary/50 gap-1.5"
                     variant="ghost"
@@ -294,9 +317,23 @@ export default function FaceTab() {
                     {isUploading ? (
                       <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                     ) : (
+                      <Camera className="h-3.5 w-3.5" />
+                    )}
+                    Camera
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => fileRefs.current[m.id]?.click()}
+                    disabled={isBusy}
+                    className="flex-1 h-8 rounded-sm font-mono text-[10px] border border-border text-muted-foreground hover:bg-muted/20 hover:border-border/80 gap-1.5"
+                    variant="ghost"
+                  >
+                    {isUploading ? (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
                       <Upload className="h-3.5 w-3.5" />
                     )}
-                    {enrolled ? "Re-enrol" : "Enrol Face"}
+                    {enrolled ? "Re-enrol" : "Upload"}
                   </Button>
 
                   {enrolled && (
@@ -330,6 +367,23 @@ export default function FaceTab() {
           <p>Supported formats: JPEG, PNG, WebP. Recommended: clear frontal photo with good lighting.</p>
         </div>
       </div>
+
+      {/* Webcam capture dialog */}
+      <Dialog open={!!webcamMember} onOpenChange={(o) => { if (!o) setWebcamMember(null); }}>
+        <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display font-bold text-lg tracking-wider text-primary flex items-center gap-2">
+              <Camera className="h-4 w-4" /> Capture Face — {webcamMember?.name}
+            </DialogTitle>
+          </DialogHeader>
+          {webcamMember && (
+            <WebcamCapture
+              onCapture={(dataUrl) => handleWebcamCapture(webcamMember, dataUrl)}
+              onCancel={() => setWebcamMember(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
