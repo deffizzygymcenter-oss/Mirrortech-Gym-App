@@ -46,8 +46,8 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
   frontDesk: {
     label: "Front Desk",
     defaultPermissions: {
-      dashboard: VIEW, attendance: EDIT, members: EDIT,
-      onboarding: FULL, "qr-studio": VIEW, cards: VIEW, expenses: EDIT,
+      onboarding: FULL, "qr-studio": EDIT, cards: EDIT,
+      access: EDIT, expenses: EDIT, marketing: EDIT,
     },
   },
   cashier: {
