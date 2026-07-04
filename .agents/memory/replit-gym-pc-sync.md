@@ -1,6 +1,6 @@
 ---
 name: iSHIELD Replit workspace vs. gym PC sync
-description: The gym PC ("Mirror", C:\ishield) is not reachable from this Replit sandbox — no SSH/network path exists between them.
+description: The gym PC ("Mirror", C:\ishield) is not reachable from this Replit sandbox — no SSH/network path exists between them. Also covers gym-PC-specific pm2/Windows debugging lessons.
 ---
 
 The Replit workspace and the gym PC (`C:\ishield`, PM2-managed) are two separate, unsynced copies of the code. This sandbox cannot reach the gym PC over the network or filesystem (verified: no `powershell.exe`, no mounted `C:\`).
@@ -9,7 +9,24 @@ The Replit workspace and the gym PC (`C:\ishield`, PM2-managed) are two separate
 
 **How to apply:** Any code change meant for gym PC production (e.g. `artifacts/api-server`, `artifacts/gym-app`) must be:
 1. Made and verified in the Replit workspace first (typecheck, code review, or dev-DB testing).
-2. Handed to the user as a ready-to-run PowerShell patch script (see `.local/gym-pc-ui-patch.ps1` for the pattern) that they execute on the gym PC, followed by `pnpm run build` + `pm2.cmd restart <process>`.
-3. Never assume the gym PC is updated just because the Replit copy is — always confirm with the user or ask them to verify via `pm2.cmd logs` / curl on their machine.
+2. Handed to the user as a ready-to-run script (PowerShell or Git Bash — see below) that they execute on the gym PC.
+3. After any code pull, the gym PC needs an explicit **rebuild** (`pnpm --filter @workspace/api-server run build`) before `pm2 restart` — pm2 just re-runs the existing compiled `dist/index.mjs`, so a plain restart after `git pull` silently keeps running the old bundle.
+4. Never assume the gym PC is updated just because the Replit copy is — always confirm with the user or ask them to verify via `pm2 logs` / curl on their machine.
 
-Also: the gym PC's `artifacts/api-server` uses local JSON file persistence (per `replit.md`), while this Replit workspace's dev copy uses Neon PostgreSQL via Drizzle — they are architecturally different environments, not just different deployments of identical code.
+Both the Replit dev copy and the gym PC now use Neon PostgreSQL via Drizzle (migrated from local JSON file persistence — see `neon-db-migration.md`). They are the same architecture, just separate Neon connection strings/databases.
+
+## Gym PC terminal quirks (Windows)
+- User has both Git Bash (MINGW64) and PowerShell/cmd available. PowerShell's script execution policy blocks `pm2.ps1` — always use Git Bash or plain `cmd.exe` for pm2 commands, never PowerShell, unless running a plain inline `-Command` (not a `.ps1`) which is unaffected by that policy.
+- Multi-line command blocks pasted into Git Bash or cmd often get mangled/joined onto one line by the terminal — send one command per message/turn when a user is relaying output back, rather than multi-line blocks.
+- Git Bash performs history expansion on `!` even inside heredocs/quoted strings when pasted interactively — avoid `!` in any inline script given to the user for Git Bash; PowerShell has no such issue.
+- `pm2 show <name>` reveals real exec cwd/script path/args — use it to sanity-check what a process is actually running before assuming a config or code change took effect.
+
+## ECONNREFUSED debugging lesson
+An **instant** `ECONNREFUSED` (not a timeout) almost always means nothing is listening at the resolved host:port — e.g. a malformed connection string causing a silent fallback to `localhost`, not a network/firewall/DNS routing problem. Before chasing IPv6/DNS-order theories, verify the actual runtime value of the connection string (e.g. `node --env-file=<path> -e "console.log(process.env.DATABASE_URL.slice(...))"`, redacting credentials) rather than just the `.env` file on disk.
+**Why:** In this project, `pm2` launched `node` with `--env-file=<package>/.env` (Node's native env-file loader), which runs *before* the app's own `dotenv` fallback logic and can silently supply a corrupted value (e.g. a duplicated `postgresql:` prefix) that never gets caught by root-`.env` inspection alone. Raw `net.connect` / `Test-NetConnection` tests succeeding while the app still fails is a strong signal the app isn't using the value you think it's using.
+
+## Permanent public URL options
+- `trycloudflare.com` "quick tunnels" are ephemeral — the hostname changes every time the `cloudflared` process restarts. Not suitable for a stable production URL.
+- Free alternative without buying a domain: ngrok's free static domain (`*.ngrok-free.app` / `*.ngrok-free.dev`), claimed once from the ngrok dashboard, then used with `ngrok http --domain=<domain> <port>`.
+- `pm2`-spawned processes on Windows run with a different environment/profile context than the interactive shell (confirmed via `pm2 show`'s "Divergent env variables" section) — a `ngrok config add-authtoken` saved from a manual shell run may not be visible to the pm2-spawned process. Fix: `export NGROK_AUTHTOKEN=<token>` in the same shell right before `pm2 start`, so the token is passed via env var instead of relying on the config file location.
+- The ngrok version available via `winget install ngrok.ngrok` can be old and pinned (`winget upgrade` reports "no upgrade found", `ngrok update` refuses in-place upgrades). If ngrok reports an "agent version too old" auth error, download the current build directly from ngrok.com and point `pm2 start` at that binary's full path instead of relying on PATH resolution.
