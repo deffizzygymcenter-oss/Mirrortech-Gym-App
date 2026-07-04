@@ -36,7 +36,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
   manager: {
     label: "Manager",
     defaultPermissions: {
-      dashboard: FULL, onboarding: FULL, "qr-studio": FULL, packages: FULL,
+      onboarding: FULL, "qr-studio": FULL, packages: FULL,
       financials: FULL, "cash-audit": FULL, forecasting: FULL,
       access: FULL, attendance: FULL, members: FULL, cards: FULL,
       marketing: FULL, "change-requests": FULL, team: FULL, logs: VIEW,
@@ -53,13 +53,13 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
   cashier: {
     label: "Cashier",
     defaultPermissions: {
-      dashboard: VIEW, attendance: VIEW, members: VIEW,
+      attendance: VIEW, members: VIEW,
       financials: VIEW, "cash-audit": FULL, packages: VIEW, expenses: EDIT,
     },
   },
   trainer: {
     label: "Trainer",
-    defaultPermissions: { dashboard: VIEW, attendance: VIEW, members: VIEW },
+    defaultPermissions: { attendance: VIEW, members: VIEW },
   },
 };
 
