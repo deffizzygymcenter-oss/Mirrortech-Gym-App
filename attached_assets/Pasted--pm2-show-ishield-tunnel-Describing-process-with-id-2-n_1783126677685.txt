@@ -1,0 +1,35 @@
+$ pm2 show ishield-tunnel
+ Describing process with id 2 - name ishield-tunnel
+┌───────────────────┬────────────────────────────────────────────────────┐
+│ status            │ online                                             │
+│ name              │ ishield-tunnel                                     │
+│ namespace         │ default                                            │
+│ version           │ N/A                                                │
+│ restarts          │ 2                                                  │
+│ uptime            │ 19m                                                │
+│ script path       │ C:\Program Files (x86)\cloudflared\cloudflared.exe │
+│ script args       │ tunnel --url http://localhost:3000                 │
+│ error log path    │ C:\Users\obedk\.pm2\logs\ishield-tunnel-error.log  │
+│ out log path      │ C:\Users\obedk\.pm2\logs\ishield-tunnel-out.log    │
+│ pid path          │ C:\Users\obedk\.pm2\pids\ishield-tunnel-2.pid      │
+│ interpreter       │ none                                               │
+│ interpreter args  │ N/A                                                │
+│ script id         │ 2                                                  │
+│ exec cwd          │ C:\Users\obedk                                     │
+│ exec mode         │ fork_mode                                          │
+│ node.js version   │ N/A                                                │
+│ node env          │ N/A                                                │
+│ watch & reload    │ ✘                                                  │
+│ unstable restarts │ 0                                                  │
+│ created at        │ 2026-07-04T00:37:41.659Z                           │
+└───────────────────┴────────────────────────────────────────────────────┘
+ Divergent env variables from local env
+┌──────────────┬──────────────────────────────────────────┐
+│ PATHEXT      │ .COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;. │
+│ PSModulePath │ C:\Users\obedk\Documents\WindowsPowerShe │
+└──────────────┴──────────────────────────────────────────┘
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-tunnel [--lines 1000]` to display logs
+ Use `pm2 env 2` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-tunnel
