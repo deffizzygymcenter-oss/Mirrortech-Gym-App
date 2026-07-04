@@ -1,6 +1,6 @@
 # iSHIELD Gym Management System
 
-A full-stack gym management dashboard for iSHIELD Gym and Fitness Center, built with React + Vite frontend and an Express API backend using JSON file persistence.
+A full-stack gym management dashboard for iSHIELD Gym and Fitness Center, built with React + Vite frontend and an Express API backend backed by Neon PostgreSQL (via Drizzle ORM).
 
 ## Run & Operate
 
@@ -30,7 +30,7 @@ A full-stack gym management dashboard for iSHIELD Gym and Fitness Center, built 
 
 ## Architecture decisions
 
-- JSON file storage instead of PostgreSQL — simpler deployment, no DB provisioning needed
+- Neon PostgreSQL via Drizzle ORM for all persistence (migrated off the earlier JSON-file approach)
 - Hikvision access control integration built into the API layer
 - All 15 dashboard tabs are lazy-loaded components (Overview, Members, Attendance, Financials, Forecasting, Cash Audit, Cards, QR Studio, Access Control, Marketing, Onboarding, Packages, Team, Logs, Change Requests)
 - Login screen reads live member/staff counts from the API
@@ -50,13 +50,14 @@ iSHIELD Gym Management System is a complete gym operations platform supporting:
 
 ## User preferences
 
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- The user's real, live app is NOT this Replit workspace — it's deployed on Render (`https://ishield-app.onrender.com`), backed by a Neon Postgres database, and also mirrored to a local gym PC ("Mirror", `C:\ishield`, pm2-managed). The user does not use the Replit dev preview as their actual app.
+- Going forward, treat every change as needing to reach Render + the production Neon DB + the gym PC — not just this Replit workspace's dev environment. Verifying something only in Replit dev is not sufficient; it must be confirmed against production (ask the user to confirm, or connect directly to the production Neon DB with a provided connection string when DB verification is needed).
+- Code changes sync to production via: this workspace auto-commits/pushes to GitHub (`ablourjigymishield-cell/Gym-Style-Fix`, `main` branch) → user pulls on gym PC / Render redeploys from GitHub. Render may auto-deploy on push; confirm with the user. This Replit sandbox cannot reach Render or the gym PC directly (no SSH/API access) — schema pushes, rebuilds, and restarts on those targets must be done by the user or via a connection string provided as a secret (for direct Neon DB access only).
 
 ## Gotchas
 
-- The API server data files live in `artifacts/api-server/data/` and persist across restarts
 - The Hikvision integration requires real device credentials — it gracefully shows offline status without them
-- `lib/db` is listed as a dependency but not actually imported; no DATABASE_URL is needed
+- `lib/db` (Drizzle + Neon) is the real persistence layer; `DATABASE_URL` is required. Schema changes need `pnpm --filter @workspace/db run push` run against the target database (dev or production) before the new code will work there.
 
 ## Pointers
 
