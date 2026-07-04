@@ -1,0 +1,103 @@
+
+Install the latest PowerShell for new features and improvements! https://aka.ms/PSWindows
+
+PS C:\Users\obedk> Write-Host "===== NGROK CONFIG ====="
+===== NGROK CONFIG =====
+PS C:\Users\obedk> Get-Content "$env:LOCALAPPDATA\ngrok\ngrok.yml" -ErrorAction SilentlyContinue
+PS C:\Users\obedk> Get-Content "$env:USERPROFILE\.ngrok2\ngrok.yml" -ErrorAction SilentlyContinue
+PS C:\Users\obedk> Get-Content "$env:USERPROFILE\AppData\Local\ngrok\ngrok.yml" -ErrorAction SilentlyContinue
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== PM2 ECOSYSTEM FILE ====="
+
+===== PM2 ECOSYSTEM FILE =====
+PS C:\Users\obedk> Get-Content "C:\ishield\ecosystem.config.js" -ErrorAction SilentlyContinue
+PS C:\Users\obedk> Get-Content "C:\ishield\ecosystem.config.cjs" -ErrorAction SilentlyContinue
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== PM2 PROCESS LIST ====="
+
+===== PM2 PROCESS LIST =====
+PS C:\Users\obedk> pm2 list
+pm2 : File C:\Users\obedk\AppData\Roaming\npm\pm2.ps1 cannot be loaded because running scripts is disabled on this
+system. For more information, see about_Execution_Policies at https:/go.microsoft.com/fwlink/?LinkID=135170.
+At line:1 char:1
++ pm2 list
++ ~~~
+    + CategoryInfo          : SecurityError: (:) [], PSSecurityException
+    + FullyQualifiedErrorId : UnauthorizedAccess
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== PM2 PROCESS DETAILS ====="
+
+===== PM2 PROCESS DETAILS =====
+PS C:\Users\obedk> pm2 jlist | ConvertFrom-Json | ForEach-Object { Write-Host "--- $($_.name) ---"; pm2 show $_.name }
+pm2 : File C:\Users\obedk\AppData\Roaming\npm\pm2.ps1 cannot be loaded because running scripts is disabled on this
+system. For more information, see about_Execution_Policies at https:/go.microsoft.com/fwlink/?LinkID=135170.
+At line:1 char:1
++ pm2 jlist | ConvertFrom-Json | ForEach-Object { Write-Host "--- $($_. ...
++ ~~~
+    + CategoryInfo          : SecurityError: (:) [], PSSecurityException
+    + FullyQualifiedErrorId : UnauthorizedAccess
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== NGINX CHECK ====="
+
+===== NGINX CHECK =====
+PS C:\Users\obedk> nginx -v 2>&1
+nginx : The term 'nginx' is not recognized as the name of a cmdlet, function, script file, or operable program. Check
+the spelling of the name, or if a path was included, verify that the path is correct and try again.
+At line:1 char:1
++ nginx -v 2>&1
++ ~~~~~
+    + CategoryInfo          : ObjectNotFound: (nginx:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== .ENV FILE (password redacted) ====="
+
+===== .ENV FILE (password redacted) =====
+PS C:\Users\obedk> (Get-Content "C:\ishield\.env" -ErrorAction SilentlyContinue) -replace '(DATABASE_URL=postgresql://[^:]+:)[^@]+(@)', '$1[REDACTED]$2'
+DATABASE_URL=postgresql://neondb_owner:[REDACTED]@ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+PS C:\Users\obedk>
+PS C:\Users\obedk> Write-Host "`n===== LISTENING PORTS ====="
+
+===== LISTENING PORTS =====
+PS C:\Users\obedk> netstat -ano | findstr LISTENING
+  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1044
+  TCP    0.0.0.0:445            0.0.0.0:0              LISTENING       4
+  TCP    0.0.0.0:554            0.0.0.0:0              LISTENING       12232
+  TCP    0.0.0.0:2869           0.0.0.0:0              LISTENING       4
+  TCP    0.0.0.0:3000           0.0.0.0:0              LISTENING       2156
+  TCP    0.0.0.0:5040           0.0.0.0:0              LISTENING       6768
+  TCP    0.0.0.0:7250           0.0.0.0:0              LISTENING       9828
+  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       7296
+  TCP    0.0.0.0:10243          0.0.0.0:0              LISTENING       4
+  TCP    0.0.0.0:49664          0.0.0.0:0              LISTENING       796
+  TCP    0.0.0.0:49665          0.0.0.0:0              LISTENING       712
+  TCP    0.0.0.0:49666          0.0.0.0:0              LISTENING       1512
+  TCP    0.0.0.0:49667          0.0.0.0:0              LISTENING       2684
+  TCP    0.0.0.0:49668          0.0.0.0:0              LISTENING       3528
+  TCP    0.0.0.0:49669          0.0.0.0:0              LISTENING       784
+  TCP    0.0.0.0:65488          0.0.0.0:0              LISTENING       6556
+  TCP    0.0.0.0:65490          0.0.0.0:0              LISTENING       6556
+  TCP    127.0.0.1:1001         0.0.0.0:0              LISTENING       4
+  TCP    127.0.0.1:4040         0.0.0.0:0              LISTENING       10024
+  TCP    127.0.0.1:33686        0.0.0.0:0              LISTENING       12748
+  TCP    127.0.0.1:34000        0.0.0.0:0              LISTENING       12496
+  TCP    127.0.0.1:49670        0.0.0.0:0              LISTENING       3716
+  TCP    127.0.0.1:49671        0.0.0.0:0              LISTENING       3716
+  TCP    127.0.0.1:49674        0.0.0.0:0              LISTENING       7116
+  TCP    127.0.0.1:50911        0.0.0.0:0              LISTENING       3928
+  TCP    127.0.0.1:50912        0.0.0.0:0              LISTENING       3904
+  TCP    192.168.0.172:139      0.0.0.0:0              LISTENING       4
+  TCP    192.168.137.1:139      0.0.0.0:0              LISTENING       4
+  TCP    [::]:135               [::]:0                 LISTENING       1044
+  TCP    [::]:445               [::]:0                 LISTENING       4
+  TCP    [::]:554               [::]:0                 LISTENING       12232
+  TCP    [::]:2869              [::]:0                 LISTENING       4
+  TCP    [::]:7250              [::]:0                 LISTENING       9828
+  TCP    [::]:8080              [::]:0                 LISTENING       7296
+  TCP    [::]:10243             [::]:0                 LISTENING       4
+  TCP    [::]:49664             [::]:0                 LISTENING       796
+  TCP    [::]:49665             [::]:0                 LISTENING       712
+  TCP    [::]:49666             [::]:0                 LISTENING       1512
+  TCP    [::]:49667             [::]:0                 LISTENING       2684
+  TCP    [::]:49668             [::]:0                 LISTENING       3528
+  TCP    [::]:49669             [::]:0                 LISTENING       784
