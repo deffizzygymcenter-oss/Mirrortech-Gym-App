@@ -1,0 +1,102 @@
+
+┌───────────────────┬──────────────────────────────────────────────────┐
+│ status            │ online                                           │
+│ name              │ ishield-web                                      │
+│ namespace         │ default                                          │
+│ version           │ 0.0.0                                            │
+│ restarts          │ 1                                                │
+│ uptime            │ 8m                                               │
+│ script path       │ C:\ishield\artifacts\gym-app\serve-local.mjs     │
+│ script args       │ N/A                                              │
+│ error log path    │ C:\Users\iSHIELD\.pm2\logs\ishield-web-error.log │
+│ out log path      │ C:\Users\iSHIELD\.pm2\logs\ishield-web-out.log   │
+│ pid path          │ C:\Users\iSHIELD\.pm2\pids\ishield-web-0.pid     │
+│ interpreter       │ C:\Program Files\nodejs\node.exe                 │
+│ interpreter args  │ N/A                                              │
+│ script id         │ 0                                                │
+│ exec cwd          │ C:\ishield\artifacts\gym-app                     │
+│ exec mode         │ fork_mode                                        │
+│ node.js version   │ N/A                                              │
+│ node env          │ N/A                                              │
+│ watch & reload    │ ✘                                                │
+│ unstable restarts │ 0                                                │
+│ created at        │ 2026-07-05T22:59:21.805Z                         │
+└───────────────────┴──────────────────────────────────────────────────┘
+ Divergent env variables from local env
+┌──────────┬───────────────────────┐
+│ PM2_HOME │ C:\Users\iSHIELD\.pm2 │
+└──────────┴───────────────────────┘
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-web [--lines 1000]` to display logs
+ Use `pm2 env 0` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-web
+PS C:\ishield> pm2 describe ishield-tunnel
+ Describing process with id 5 - name ishield-tunnel
+┌───────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ status            │ online                                                                                                                  │
+│ name              │ ishield-tunnel                                                                                                          │
+│ namespace         │ default                                                                                                                 │
+│ version           │ N/A                                                                                                                     │
+│ restarts          │ 0                                                                                                                       │
+│ uptime            │ 63m                                                                                                                     │
+│ script path       │ C:\Users\iSHIELD\AppData\Local\Microsoft\WinGet\Links\ngrok.exe                                                         │
+│ script args       │ http 3000 --domain=croak-uselessly-habitat.ngrok-free.dev --authtoken 3FzhE8GDWZd8FJahLE3px1GDlTi_7PF4ws9W71PPw5phwDDDk │
+│ error log path    │ C:\pm2_home\logs\ishield-tunnel-error.log                                                                               │
+│ out log path      │ C:\pm2_home\logs\ishield-tunnel-out.log                                                                                 │
+│ pid path          │ C:\pm2_home\pids\ishield-tunnel-5.pid                                                                                   │
+│ interpreter       │ none                                                                                                                    │
+│ interpreter args  │ N/A                                                                                                                     │
+│ script id         │ 5                                                                                                                       │
+│ exec cwd          │ C:\ishield\artifacts\gym-app                                                                                            │
+│ exec mode         │ fork_mode                                                                                                               │
+│ node.js version   │ N/A                                                                                                                     │
+│ node env          │ N/A                                                                                                                     │
+│ watch & reload    │ ✘                                                                                                                       │                                                                                                 │ unstable restarts │ 0                                                                                                                       │                                                                                                 │ created at        │ 2026-07-05T22:04:07.273Z                                                                                                │
+└───────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ Divergent env variables from local env
+
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-tunnel [--lines 1000]` to display logs
+ Use `pm2 env 5` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-tunnel
+PS C:\ishield>
+>> curl http://localhost:3000/ISAPI/System/deviceInfo
+
+Security Warning: Script Execution Risk
+Invoke-WebRequest parses the content of the web page. Script code in the web page might be run when the page is
+parsed.
+      RECOMMENDED ACTION:
+      Use the -UseBasicParsing switch to avoid script code execution.
+
+      Do you want to continue?
+
+[Y] Yes  [A] Yes to All  [N] No  [L] No to All  [S] Suspend  [?] Help (default is "N"): Y
+
+
+StatusCode        : 200
+StatusDescription : OK
+Content           : <!DOCTYPE html>
+                    <html lang="en">
+                      <head>
+                        <meta charset="UTF-8" />
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+                        <title>iSHIELD Gym Managem...
+RawContent        : HTTP/1.1 200 OK
+                    Connection: keep-alive
+                    Keep-Alive: timeout=5
+                    Transfer-Encoding: chunked
+                    Content-Type: text/html; charset=utf-8
+                    Date: Sun, 05 Jul 2026 23:10:19 GMT
+
+                    <!DOCTYPE html>
+                    <html lang="...
+Forms             : {}
+Headers           : {[Connection, keep-alive], [Keep-Alive, timeout=5], [Transfer-Encoding, chunked], [Content-Type,
+                    text/html; charset=utf-8]...}
+Images            : {}
+InputFields       : {}
+Links             : {}
+ParsedHtml        : mshtml.HTMLDocumentClass
+RawContentLength  : 1543
