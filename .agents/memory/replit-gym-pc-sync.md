@@ -39,6 +39,20 @@ The gym PC (rebuilt from scratch once already) runs a PowerShell script (`C:\ish
 
 **How to apply:** Future changes destined for the gym PC just need a normal push to `main` — no manual PowerShell handoff step is needed anymore for code updates (schema/DB changes still need a manual `pnpm --filter @workspace/db run push` against the target DATABASE_URL, since that isn't part of the auto-update script).
 
+## Production frontend runs a custom static server, not `vite preview`
+The gym PC's `ishield-web` pm2 process runs `node artifacts/gym-app/serve-local.mjs` (a small hand-rolled static file server with SPA fallback) — NOT `vite preview`. This is presumably also how Render serves the built frontend.
+
+**Why:** A Vite plugin using `configurePreviewServer` was added to solve a problem (relaying `/ISAPI/*` requests to a LAN device through the production frontend process) but silently never ran, because production never invokes `vite preview` at all. The plugin was dead code; the fix had to be added directly to `serve-local.mjs`'s request handler instead.
+
+**How to apply:** Before adding any Vite plugin/middleware meant to affect production request handling for this app, verify what actually serves the built output in production (check `pm2 describe <name>` → `script path` on the gym PC, and the artifact/Render start command) rather than assuming `vite preview` is used.
+
+## This sandbox's git push to GitHub is not reliable — verify before relying on it
+`git push origin main` from this Replit sandbox hung indefinitely (no stored credentials) even though local commits existed and `replit.md` describes an "auto-commit/push to GitHub" pipeline. The user had to reconnect the GitHub integration before `origin/main` caught up to local `HEAD`.
+
+**Why:** Whatever normally pushes commits to GitHub for this project is not guaranteed to be live/connected every session — a stale/disconnected GitHub integration silently leaves `origin/main` behind while local commits keep accumulating.
+
+**How to apply:** Whenever telling the user "the fix will sync to GitHub" for gym-PC/Render deployment, verify it actually happened first — `git fetch origin && git log --oneline -1 origin/main` vs local `HEAD` — before telling them to pull on the gym PC. If `origin/main` is behind, tell the user to check/reconnect the GitHub integration rather than assuming a delay will resolve it.
+
 ## Permanent public URL options
 - `trycloudflare.com` "quick tunnels" are ephemeral — the hostname changes every time the `cloudflared` process restarts. Not suitable for a stable production URL.
 - Free alternative without buying a domain: ngrok's free static domain (`*.ngrok-free.app` / `*.ngrok-free.dev`), claimed once from the ngrok dashboard, then used with `ngrok http --domain=<domain> <port>`.
