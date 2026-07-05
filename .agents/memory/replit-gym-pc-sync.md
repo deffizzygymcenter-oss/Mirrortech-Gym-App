@@ -25,6 +25,20 @@ Both the Replit dev copy and the gym PC now use Neon PostgreSQL via Drizzle (mig
 An **instant** `ECONNREFUSED` (not a timeout) almost always means nothing is listening at the resolved host:port — e.g. a malformed connection string causing a silent fallback to `localhost`, not a network/firewall/DNS routing problem. Before chasing IPv6/DNS-order theories, verify the actual runtime value of the connection string (e.g. `node --env-file=<path> -e "console.log(process.env.DATABASE_URL.slice(...))"`, redacting credentials) rather than just the `.env` file on disk.
 **Why:** In this project, `pm2` launched `node` with `--env-file=<package>/.env` (Node's native env-file loader), which runs *before* the app's own `dotenv` fallback logic and can silently supply a corrupted value (e.g. a duplicated `postgresql:` prefix) that never gets caught by root-`.env` inspection alone. Raw `net.connect` / `Test-NetConnection` tests succeeding while the app still fails is a strong signal the app isn't using the value you think it's using.
 
+## Architecture decision: no local API server on the gym PC
+The gym PC frontend now always calls the live Render API (`https://ishield-api.onrender.com`) directly instead of running a local `api-server` process. `artifacts/gym-app/src/main.tsx` already has a built-in fallback: if `VITE_API_URL` isn't set at build time and the host isn't localhost/Replit, it defaults to that same Render API URL.
+
+**Why:** The gym PC's local `ishield-api` pm2 process was crash-looping (1850+ restarts) yet the app still worked, because the frontend was silently falling back to Render's API the whole time — the local API was dead weight. Removing it eliminated the crash loop and the need to keep a local Neon-connected `.env` in sync on the gym PC.
+
+**How to apply:** Don't reintroduce a local API server or local `DATABASE_URL` on the gym PC unless the user explicitly wants offline capability. Render's Neon DB is the single shared source of truth for Render, the gym PC, and any other mirror — user accounts/permissions created anywhere are instantly visible everywhere since they share one database, but *code* changes still require a pull+rebuild+restart on each host independently.
+
+## Gym PC auto-update (Windows Task Scheduler polling)
+The gym PC (rebuilt from scratch once already) runs a PowerShell script (`C:\ishield\auto-update.ps1`, not committed to the repo) registered as Windows Scheduled Task "iSHIELD Auto-Update", polling `git fetch origin main` every 5 minutes. On a new commit it runs `git pull` → `pnpm install` → `pnpm --filter @workspace/gym-app run build` → `pm2 restart ishield-web`, logging to `C:\ishield\auto-update.log`.
+
+**Why:** the user wanted zero-touch deploys to the gym PC without setting up a webhook receiver; polling was chosen as the simpler option.
+
+**How to apply:** Future changes destined for the gym PC just need a normal push to `main` — no manual PowerShell handoff step is needed anymore for code updates (schema/DB changes still need a manual `pnpm --filter @workspace/db run push` against the target DATABASE_URL, since that isn't part of the auto-update script).
+
 ## Permanent public URL options
 - `trycloudflare.com` "quick tunnels" are ephemeral — the hostname changes every time the `cloudflared` process restarts. Not suitable for a stable production URL.
 - Free alternative without buying a domain: ngrok's free static domain (`*.ngrok-free.app` / `*.ngrok-free.dev`), claimed once from the ngrok dashboard, then used with `ngrok http --domain=<domain> <port>`.
