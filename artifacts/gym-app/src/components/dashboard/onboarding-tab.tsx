@@ -1116,8 +1116,13 @@ export default function OnboardingTab() {
           setStep(6);
           setSubmitting(false);
         },
-        onError: () => {
-          setError("Failed to create member. Please try again.");
+        onError: (err) => {
+          const detail = err instanceof Error && err.message ? err.message : undefined;
+          setError(
+            detail
+              ? `Failed to create member: ${detail}`
+              : "Failed to create member. Please try again.",
+          );
           setSubmitting(false);
         },
       },

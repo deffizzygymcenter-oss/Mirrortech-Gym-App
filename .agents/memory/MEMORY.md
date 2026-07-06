@@ -3,3 +3,4 @@
 - [Replit workspace vs. gym PC sync](replit-gym-pc-sync.md) — gym PC (C:\ishield) is unreachable from this sandbox; changes must be handed off as PowerShell patch scripts.
 - [Cloudinary raw/PDF delivery](cloudinary-raw-pdf-delivery.md) — plain secure_url for raw-resource uploads (PDFs) 401s/404s; must generate a signed private_download_url instead.
 - [Mock UI vs. real backend](mock-ui-vs-real-backend.md) — before trusting any admin CRUD tab, verify it actually calls the API and not localStorage; disconnected mock UIs look functional but silently fail downstream.
+- [Silent frontend error swallowing](silent-frontend-error-swallowing.md) — gym-app onError/catch blocks often discard err.message and show generic "failed, try again" banners; fix that first when debugging vague failure reports.
