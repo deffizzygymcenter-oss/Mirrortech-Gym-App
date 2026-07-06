@@ -365,9 +365,20 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
   const pkgPrice = pkg?.price ?? 0;
   const regFee = Number(f.registrationFee) || 0;
   const suggestedTotal = pkgPrice + regFee;
-  const feeCharged = Number(f.paymentAmount) || suggestedTotal;
   const cashIn = Number(cashReceived) || 0;
-  const change = cashIn - feeCharged;
+  const feeCharged = f.paymentMethod === "cash" && cashReceived !== ""
+    ? Math.min(cashIn, suggestedTotal)
+    : (Number(f.paymentAmount) || suggestedTotal);
+  const change = cashIn - suggestedTotal;
+
+  useEffect(() => {
+    if (f.paymentMethod !== "cash" || cashReceived === "") return;
+    const charged = Math.min(cashIn, suggestedTotal);
+    if (Number(f.paymentAmount) !== charged) {
+      set("paymentAmount", String(charged));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cashReceived, f.paymentMethod, suggestedTotal]);
 
   return (
     <div className="space-y-5">
@@ -388,8 +399,8 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
           </div>
         )}
         <div className="border-t border-primary/20 pt-2 flex items-center justify-between">
-          <span className="font-mono text-xs text-muted-foreground">Suggested Total</span>
-          <span className="font-display font-bold text-2xl text-primary">GH₵{suggestedTotal.toLocaleString()}</span>
+          <span className="font-mono text-xs text-muted-foreground">Grand Total</span>
+          <span className="font-display font-bold text-2xl text-primary">GH₵{feeCharged.toLocaleString()}</span>
         </div>
       </div>
 
