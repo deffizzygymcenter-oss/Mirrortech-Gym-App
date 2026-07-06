@@ -17,6 +17,8 @@ tags:
     description: Hikvision device management
   - name: applications
     description: Self-registration applications from QR walk-in form
+  - name: settings
+    description: App-wide configuration settings
 paths:
   /applications:
     get:
@@ -91,6 +93,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SuccessResult"
+
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Get app-wide settings (e.g. registration fee)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppSettings"
+    put:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Update app-wide settings (e.g. registration fee)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppSettings"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppSettings"
 
   /healthz:
     get:
@@ -753,6 +785,8 @@ components:
           type: string
         paymentAmount:
           type: number
+        registrationFeeCharged:
+          type: ["number", "null"]
         paymentRef:
           type: string
         paymentDate:
@@ -1282,6 +1316,8 @@ components:
           type: ["number", "null"]
         paymentRef:
           type: ["string", "null"]
+        registrationFeeCharged:
+          type: ["number", "null"]
       required: [id, status, submittedAt, name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone]
 
     ApplicationList:
@@ -1340,6 +1376,8 @@ components:
           type: number
         paymentRef:
           type: ["string", "null"]
+        registrationFeeCharged:
+          type: ["number", "null"]
 
     ApproveApplicationResult:
       type: object
@@ -1351,6 +1389,14 @@ components:
         member:
           type: object
       required: [success, application, member]
+
+    AppSettings:
+      type: object
+      properties:
+        registrationFee:
+          type: number
+          description: One-time registration fee (GH₵) charged on new member sign-up
+      required: [registrationFee]
 
     FingerprintPushInput:
       type: object

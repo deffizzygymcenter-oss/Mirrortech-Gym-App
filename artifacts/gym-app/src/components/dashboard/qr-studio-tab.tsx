@@ -5,11 +5,13 @@ import {
   Clock, Package, Phone, Mail, Heart, ChevronDown, ChevronUp,
   Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint, Search,
+  Pencil, Check, X as XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -95,12 +97,12 @@ function receiptNo(): string {
 
 function printApprovalReceipt(app: Application, approval: {
   employeeNo: string; packageName: string; startDate: string; endDate: string;
-  paymentMethod: string; paymentAmount: number; paymentRef: string;
+  paymentMethod: string; paymentAmount: number; paymentRef: string; registrationFeeCharged: number;
 }, rno: string) {
   const pkg = PACKAGES.find((p) => p.name === approval.packageName);
   const pmLabel = PAYMENT_METHODS.find((p) => p.key === approval.paymentMethod)?.label ?? approval.paymentMethod;
   const paid = approval.paymentAmount;
-  const balance = paid - (pkg?.price ?? 0);
+  const balance = paid - (pkg?.price ?? 0) - (approval.registrationFeeCharged ?? 0);
   const now = new Date();
   const win = window.open("", "_blank");
   if (!win) return;
@@ -142,6 +144,7 @@ function printApprovalReceipt(app: Application, approval: {
 <div class="row"><span class="label">Valid From</span><span>${approval.startDate ? new Date(approval.startDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
 <div class="row"><span class="label">Expires</span><span>${approval.endDate ? new Date(approval.endDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
 <div class="row"><span class="label">Package Price</span><span>GH₵${(pkg?.price ?? 0).toLocaleString()}</span></div>
+${approval.registrationFeeCharged > 0 ? `<div class="row"><span class="label">Registration Fee (one-time)</span><span>GH₵${approval.registrationFeeCharged.toLocaleString()}</span></div>` : ""}
 <hr>
 <div class="row"><span class="label">Payment Method</span><span class="bold">${pmLabel}</span></div>
 ${approval.paymentRef ? `<div class="row"><span class="label">Reference</span><span>${approval.paymentRef}</span></div>` : ""}
@@ -174,6 +177,23 @@ interface ApproveDialogProps {
 function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const today = new Date().toISOString().slice(0, 10);
   const pkg = PACKAGES.find((p) => p.name === app.packagePreference);
+  const pkgPrice = pkg?.price ?? 0;
+
+  const queryClient = useQueryClient();
+  const { data: settings } = useGetSettings();
+  const registrationFee = settings?.registrationFee ?? 200;
+  const updateSettingsMutation = useUpdateSettings({
+    mutation: {
+      onSuccess: (data) => {
+        queryClient.setQueryData(getGetSettingsQueryKey(), data);
+        queryClient.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
+      },
+    },
+  });
+
+  const [editingFee, setEditingFee] = useState(false);
+  const [feeInput, setFeeInput] = useState("");
+  const [chargedRegFee, setChargedRegFee] = useState(0);
 
   const [employeeNo, setEmployeeNo] = useState("…");
   const [credentialType, setCredentialType] = useState("qr");
@@ -187,7 +207,13 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     return addMonths(start, pkg?.months ?? 1);
   });
   const [paymentMethod, setPaymentMethod] = useState("cash");
-  const [paymentAmount, setPaymentAmount] = useState(String(pkg?.price ?? ""));
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const amountEditedRef = useRef(false);
+  useEffect(() => {
+    if (!amountEditedRef.current) {
+      setPaymentAmount(String(pkgPrice + registrationFee));
+    }
+  }, [pkgPrice, registrationFee]);
   const [paymentRef, setPaymentRef] = useState("");
   const [cashReceived, setCashReceived] = useState("");
   const [approving, setApproving] = useState(false);
@@ -196,6 +222,13 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const receiptNoRef = useRef(receiptNo());
+
+  const handleSaveFee = () => {
+    const value = Number(feeInput);
+    if (Number.isNaN(value) || value < 0) return;
+    updateSettingsMutation.mutate({ data: { registrationFee: value } });
+    setEditingFee(false);
+  };
 
   const handleApprove = async () => {
     setApproving(true);
@@ -212,12 +245,14 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           endDate,
           paymentMethod,
           paymentAmount: Number(paymentAmount),
+          registrationFeeCharged: registrationFee,
           paymentRef,
         }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Approval failed"); }
       const result = await res.json();
       setNewMember(result.member ?? null);
+      setChargedRegFee(registrationFee);
       setApproved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -226,7 +261,6 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     }
   };
 
-  const pkgPrice = pkg?.price ?? 0;
   const feeCharged = Number(paymentAmount) || 0;
   const cashIn = Number(cashReceived) || 0;
   const change = cashIn - feeCharged;
@@ -257,7 +291,9 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
                 { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
                 { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
                 { label: "Credential", value: credentialType.toUpperCase() },
-                { label: "Payment", value: `GH₵${feeCharged.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
+                { label: "Package Price", value: `GH₵${pkgPrice.toLocaleString()}` },
+                { label: "Registration Fee (one-time)", value: `GH₵${chargedRegFee.toLocaleString()}` },
+                { label: "Total Paid", value: `GH₵${feeCharged.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
               ].map(({ label, value }) => (
                 <div key={label} className="flex justify-between px-3 py-2">
                   <span className="text-muted-foreground">{label}</span>
@@ -282,7 +318,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </div>
           <DialogFooter className="gap-2 flex-col sm:flex-row">
             <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
-              onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: feeCharged, paymentRef }, receiptNoRef.current)}>
+              onClick={() => printApprovalReceipt(app, { employeeNo, packageName: app.packagePreference, startDate, endDate, paymentMethod, paymentAmount: feeCharged, paymentRef, registrationFeeCharged: chargedRegFee }, receiptNoRef.current)}>
               <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
             </Button>
             <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onApproved(); onClose(); }}>
@@ -392,14 +428,47 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </div>
         </div>
 
+        {/* Payment breakdown */}
+        <div className="border border-border bg-background/50 rounded-sm p-4 space-y-2">
+          <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">Payment Breakdown</div>
+          <div className="flex items-center justify-between text-xs font-mono">
+            <span className="text-muted-foreground">Package Price</span>
+            <span className="text-foreground font-bold">GH₵{pkgPrice.toLocaleString()}</span>
+          </div>
+          <div className="flex items-center justify-between text-xs font-mono">
+            <span className="text-muted-foreground">Registration Fee (one-time)</span>
+            {editingFee ? (
+              <div className="flex items-center gap-1.5">
+                <Input type="number" value={feeInput} onChange={(e) => setFeeInput(e.target.value)}
+                  autoFocus onKeyDown={(e) => { if (e.key === "Enter") handleSaveFee(); if (e.key === "Escape") setEditingFee(false); }}
+                  className="h-6 w-20 bg-background border-border font-mono text-xs px-1.5 focus-visible:border-primary" />
+                <button onClick={handleSaveFee} className="text-primary hover:text-primary/80"><Check className="h-3.5 w-3.5" /></button>
+                <button onClick={() => setEditingFee(false)} className="text-muted-foreground hover:text-foreground"><XIcon className="h-3.5 w-3.5" /></button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <span className="text-foreground font-bold">GH₵{registrationFee.toLocaleString()}</span>
+                <button onClick={() => { setFeeInput(String(registrationFee)); setEditingFee(true); }}
+                  title="Edit default registration fee" className="text-muted-foreground/50 hover:text-primary">
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center justify-between text-xs font-mono pt-1.5 border-t border-border/50">
+            <span className="text-muted-foreground">Suggested Total</span>
+            <span className="text-primary font-bold">GH₵{(pkgPrice + registrationFee).toLocaleString()}</span>
+          </div>
+        </div>
+
         {/* Amount + reference */}
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
               <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
             </label>
-            <Input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)}
-              placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+            <Input type="number" value={paymentAmount} onChange={(e) => { amountEditedRef.current = true; setPaymentAmount(e.target.value); }}
+              placeholder={String(pkgPrice + registrationFee)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">

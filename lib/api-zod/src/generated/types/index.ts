@@ -14,6 +14,7 @@ export * from './applicationStatus';
 export * from './approveApplicationInput';
 export * from './approveApplicationResult';
 export * from './approveApplicationResultMember';
+export * from './appSettings';
 export * from './attendanceList';
 export * from './attendanceRecord';
 export * from './attendanceStats';

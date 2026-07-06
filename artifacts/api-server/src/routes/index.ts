@@ -9,6 +9,7 @@ import usersRouter from "./users.js";
 import applicationsRouter from "./applications.js";
 import packagesRouter from "./packages.js";
 import expensesRouter from "./expenses.js";
+import settingsRouter from "./settings.js";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(notificationsRouter);
 router.use(applicationsRouter);
 router.use(packagesRouter);
 router.use(expensesRouter);
+router.use(settingsRouter);
 
 export default router;

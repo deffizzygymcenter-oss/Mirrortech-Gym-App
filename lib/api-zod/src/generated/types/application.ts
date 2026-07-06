@@ -34,4 +34,6 @@ export interface Application {
   paymentAmount?: number | null;
   /** @nullable */
   paymentRef?: string | null;
+  /** @nullable */
+  registrationFeeCharged?: number | null;
 }

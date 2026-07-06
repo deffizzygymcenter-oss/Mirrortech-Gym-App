@@ -1,7 +1,9 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
-import { setBaseUrl } from "@workspace/api-client-react";
+import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
+
+setAuthTokenGetter(() => localStorage.getItem("ishield_token"));
 
 function resolveApiUrl(): string | undefined {
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");

@@ -6,3 +6,4 @@ export * from "./users.js";
 export * from "./devices.js";
 export * from "./applications.js";
 export * from "./notification_logs.js";
+export * from "./settings.js";

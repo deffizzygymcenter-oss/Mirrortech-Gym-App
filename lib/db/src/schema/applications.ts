@@ -33,6 +33,7 @@ export const applicationsTable = pgTable("applications", {
   paymentMethod:          text("payment_method"),
   paymentAmount:          numeric("payment_amount", { precision: 12, scale: 2 }),
   paymentRef:             text("payment_ref"),
+  registrationFeeCharged: numeric("registration_fee_charged", { precision: 12, scale: 2 }),
 });
 
 export type Application = typeof applicationsTable.$inferSelect;

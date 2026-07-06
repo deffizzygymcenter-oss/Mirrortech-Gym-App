@@ -23,6 +23,7 @@ export interface Application {
   employeeNo?: string; credentialType?: string;
   startDate?: string; endDate?: string;
   paymentMethod?: string; paymentAmount?: number; paymentRef?: string;
+  registrationFeeCharged?: number;
 }
 
 type DBApp = typeof applicationsTable.$inferSelect;
@@ -48,6 +49,7 @@ function serialize(row: DBApp): Application {
     paymentMethod: row.paymentMethod ?? undefined,
     paymentAmount: row.paymentAmount != null ? Number(row.paymentAmount) : undefined,
     paymentRef: row.paymentRef ?? undefined,
+    registrationFeeCharged: row.registrationFeeCharged != null ? Number(row.registrationFeeCharged) : undefined,
   };
 }
 
@@ -186,7 +188,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
   const {
     employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
-    paymentMethod, paymentAmount, paymentRef,
+    paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
   } = req.body as Partial<Application>;
 
   const employeeNo = reqEmployeeNo || generateMemberNo(max);
@@ -201,6 +203,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     packageName: app.packagePreference, startDate: start, endDate,
     credentialType: credentialType || "qr",
     paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
+    registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
     paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
     renewalHistory: [],
     // Carry over the face photo captured during QR self-registration so it's
@@ -214,6 +217,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     startDate: start, endDate,
     paymentMethod: paymentMethod || "cash",
     paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
+    registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
   }).where(eq(applicationsTable.id, String(req.params.id)));
 
   if (app.phone) {

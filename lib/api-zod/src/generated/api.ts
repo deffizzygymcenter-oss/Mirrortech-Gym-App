@@ -30,7 +30,8 @@ export const ListApplicationsResponse = zod.object({
   "endDate": zod.string().nullish(),
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
-  "paymentRef": zod.string().nullish()
+  "paymentRef": zod.string().nullish(),
+  "registrationFeeCharged": zod.number().nullish()
 })),
   "total": zod.number()
 })
@@ -69,7 +70,8 @@ export const CreateApplicationResponse = zod.object({
   "endDate": zod.string().nullish(),
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
-  "paymentRef": zod.string().nullish()
+  "paymentRef": zod.string().nullish(),
+  "registrationFeeCharged": zod.number().nullish()
 })
 })
 
@@ -88,7 +90,8 @@ export const ApproveApplicationBody = zod.object({
   "endDate": zod.string().nullish(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
-  "paymentRef": zod.string().nullish()
+  "paymentRef": zod.string().nullish(),
+  "registrationFeeCharged": zod.number().nullish()
 })
 
 export const ApproveApplicationResponse = zod.object({
@@ -111,7 +114,8 @@ export const ApproveApplicationResponse = zod.object({
   "endDate": zod.string().nullish(),
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
-  "paymentRef": zod.string().nullish()
+  "paymentRef": zod.string().nullish(),
+  "registrationFeeCharged": zod.number().nullish()
 }),
   "member": zod.object({
 
@@ -128,6 +132,26 @@ export const DeclineApplicationParams = zod.object({
 
 export const DeclineApplicationResponse = zod.object({
   "success": zod.boolean()
+})
+
+
+/**
+ * @summary Get app-wide settings (e.g. registration fee)
+ */
+export const GetSettingsResponse = zod.object({
+  "registrationFee": zod.number().describe('One-time registration fee (GH₵) charged on new member sign-up')
+})
+
+
+/**
+ * @summary Update app-wide settings (e.g. registration fee)
+ */
+export const UpdateSettingsBody = zod.object({
+  "registrationFee": zod.number().describe('One-time registration fee (GH₵) charged on new member sign-up')
+})
+
+export const UpdateSettingsResponse = zod.object({
+  "registrationFee": zod.number().describe('One-time registration fee (GH₵) charged on new member sign-up')
 })
 
 
@@ -157,6 +181,7 @@ export const ListMembersResponse = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
@@ -205,6 +230,7 @@ export const UpsertMemberResponse = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
@@ -246,6 +272,7 @@ export const ListExpiredMembersResponse = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
@@ -306,6 +333,7 @@ export const GetMemberResponse = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),
@@ -358,6 +386,7 @@ export const RenewMemberResponse = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional(),
   "computedStatus": zod.enum(['active', 'expired']),

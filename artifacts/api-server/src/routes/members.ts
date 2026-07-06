@@ -19,7 +19,7 @@ interface Member {
   id: string; employeeNo: string; name: string; phone: string; email: string;
   emergencyName: string; emergencyPhone: string; packageName: string;
   startDate: string; endDate: string; credentialType: string;
-  paymentMethod: string; paymentAmount: number; paymentRef: string; paymentDate: string;
+  paymentMethod: string; paymentAmount: number; registrationFeeCharged?: number; paymentRef: string; paymentDate: string;
   createdAt: string; updatedAt?: string; cardNo?: string;
   hasFaceEnrolled?: boolean; lastSyncedAt?: string; photoUrl?: string;
   renewalHistory?: RenewalEntry[];
@@ -40,6 +40,7 @@ function serialize(row: DBMember): Member {
     credentialType: row.credentialType,
     paymentMethod: row.paymentMethod,
     paymentAmount: Number(row.paymentAmount ?? 0),
+    registrationFeeCharged: row.registrationFeeCharged != null ? Number(row.registrationFeeCharged) : undefined,
     paymentRef: row.paymentRef,
     paymentDate: row.paymentDate,
     cardNo: row.cardNo ?? undefined,

@@ -31,6 +31,8 @@ export interface Member {
   credentialType?: string;
   paymentMethod?: string;
   paymentAmount?: number;
+  /** @nullable */
+  registrationFeeCharged?: number | null;
   paymentRef?: string;
   paymentDate?: string;
   computedStatus: MemberComputedStatus;
@@ -360,6 +362,8 @@ export interface Application {
   paymentAmount?: number | null;
   /** @nullable */
   paymentRef?: string | null;
+  /** @nullable */
+  registrationFeeCharged?: number | null;
 }
 
 export interface ApplicationList {
@@ -394,6 +398,8 @@ export interface ApproveApplicationInput {
   paymentAmount?: number;
   /** @nullable */
   paymentRef?: string | null;
+  /** @nullable */
+  registrationFeeCharged?: number | null;
 }
 
 export type ApproveApplicationResultMember = { [key: string]: unknown };
@@ -402,6 +408,11 @@ export interface ApproveApplicationResult {
   success: boolean;
   application: Application;
   member: ApproveApplicationResultMember;
+}
+
+export interface AppSettings {
+  /** One-time registration fee (GH₵) charged on new member sign-up */
+  registrationFee: number;
 }
 
 export interface FingerprintPushInput {

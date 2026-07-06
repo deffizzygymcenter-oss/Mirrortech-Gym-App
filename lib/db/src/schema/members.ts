@@ -24,6 +24,7 @@ export const membersTable = pgTable("members", {
   credentialType:  text("credential_type").notNull().default("qr"),
   paymentMethod:   text("payment_method").notNull().default(""),
   paymentAmount:   numeric("payment_amount", { precision: 12, scale: 2 }).notNull().default("0"),
+  registrationFeeCharged: numeric("registration_fee_charged", { precision: 12, scale: 2 }),
   paymentRef:      text("payment_ref").notNull().default(""),
   paymentDate:     text("payment_date").notNull().default(""),
   cardNo:          text("card_no"),
