@@ -284,8 +284,10 @@ function Step2({ f, set, existingNos }: { f: FormData; set: (k: keyof FormData, 
             <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
             <div className="text-xs font-mono text-muted-foreground">
               <span className="text-amber-400 font-bold">{f.credentialType === "face" ? "Face ID" : "Fingerprint"}</span> requires a compatible biometric device
-              connected to the Hikvision access control system. The selection is recorded now; physical enrollment
-              is completed at the Access Control terminal after registration.
+              connected to the Hikvision access control system. The selection is recorded now — after registration you'll
+              {f.credentialType === "face"
+                ? " capture the member's photo from this PC's webcam, and it syncs to every terminal automatically the next time you click \"Sync All Active Members\" (no walk to the terminal required)."
+                : " capture the fingerprint (USB reader, WebHID scanner, or an at-terminal scan), then it pushes to every terminal automatically."}
             </div>
           </div>
         )}
@@ -579,8 +581,8 @@ function Step6({ f, receiptNumber, onReset, onEnrollCredentials }: {
           { done: true,  label: "Member record created",     sub: "Saved to member roster with emergency contact & payment details" },
           { done: true,  label: "QR pass generated",         sub: "Ready to print or download" },
           { done: true,  label: "Payment recorded",          sub: `GH₵${Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()} via ${PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}` },
-          { done: f.credentialType === "qr", label: "Credential provisioned",   sub: f.credentialType === "qr" ? "QR pass issued above" : `${f.credentialType.toUpperCase()} — enroll at Access Control terminal` },
-          { done: f.credentialType !== "qr", label: "Sync to access hardware", sub: f.credentialType !== "qr" ? "Credential enrolled — sync hardware below" : "Push to Hikvision devices via Access Control tab" },
+          { done: f.credentialType === "qr", label: "Credential provisioned",   sub: f.credentialType === "qr" ? "QR pass issued above" : `${f.credentialType.toUpperCase()} — capture below, then sync to devices` },
+          { done: f.credentialType !== "qr", label: "Sync to access hardware", sub: f.credentialType !== "qr" ? "Capture photo/fingerprint below — it pushes to devices automatically" : "Push to Hikvision devices via Access Control tab" },
         ].map((step, i) => (
           <div key={i} className={`flex items-start gap-3 p-3 rounded-sm border ${step.done ? "border-primary/20 bg-primary/5" : "border-border bg-card/50"}`}>
             <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${step.done ? "bg-primary/20 border border-primary/40" : "border border-border"}`}>
