@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { QRCodeSVG, QRCodeCanvas } from "qrcode.react";
 import {
   UserPlus, ClipboardCheck, ChevronRight, ChevronLeft,
@@ -9,7 +9,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useUpsertMember, useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
+import {
+  useUpsertMember, useListMembers, getListMembersQueryKey,
+  useGetSettings,
+} from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 import { PACKAGES, usePackages, packageColor, packageDesc } from "@/lib/packages-store";
@@ -22,6 +25,7 @@ interface FormData {
   credentialType: "qr" | "rfid" | "face" | "fingerprint";
   paymentMethod: "cash" | "momo" | "card" | "bank";
   paymentAmount: string;
+  registrationFee: string;
   paymentRef: string;
 }
 
@@ -29,7 +33,7 @@ const EMPTY: FormData = {
   name: "", phone: "", email: "", emergencyName: "", emergencyPhone: "",
   employeeNo: "", packageName: "", startDate: "", endDate: "",
   credentialType: "qr",
-  paymentMethod: "cash", paymentAmount: "", paymentRef: "",
+  paymentMethod: "cash", paymentAmount: "", registrationFee: "", paymentRef: "",
 };
 
 const PAYMENT_METHODS = [
@@ -118,8 +122,9 @@ function printQrCard(f: FormData) {
 function printReceipt(f: FormData, rno: string) {
   const pkg = PACKAGES.find((p) => p.name === f.packageName);
   const pmLabel = PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label ?? f.paymentMethod;
-  const paid = Number(f.paymentAmount) || (pkg?.price ?? 0);
-  const balance = paid - (pkg?.price ?? 0);
+  const regFee = Number(f.registrationFee) || 0;
+  const paid = Number(f.paymentAmount) || (pkg?.price ?? 0) + regFee;
+  const balance = paid - (pkg?.price ?? 0) - regFee;
   const now = new Date();
   const win = window.open("", "_blank");
   if (!win) return;
@@ -159,6 +164,7 @@ function printReceipt(f: FormData, rno: string) {
 <div class="row"><span class="label">Valid From</span><span>${f.startDate ? new Date(f.startDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
 <div class="row"><span class="label">Expires</span><span>${f.endDate ? new Date(f.endDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
 <div class="row"><span class="label">Package Price</span><span>GH₵${(pkg?.price ?? 0).toLocaleString()}</span></div>
+${regFee > 0 ? `<div class="row"><span class="label">Registration Fee (one-time)</span><span>GH₵${regFee.toLocaleString()}</span></div>` : ""}
 <hr>
 <div class="row"><span class="label">Payment Method</span><span class="bold">${pmLabel}</span></div>
 ${f.paymentRef ? `<div class="row"><span class="label">Reference</span><span>${f.paymentRef}</span></div>` : ""}
@@ -298,7 +304,7 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
     const start = f.startDate || today;
     set("startDate", start);
     set("endDate", addMonths(start, pkg.months));
-    set("paymentAmount", String(pkg.price));
+    set("paymentAmount", String(pkg.price + (Number(f.registrationFee) || 0)));
   };
   return (
     <div className="space-y-5">
@@ -357,20 +363,34 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
   const [cashReceived, setCashReceived] = useState("");
   const pkg = PACKAGES.find((p) => p.name === f.packageName);
   const pkgPrice = pkg?.price ?? 0;
-  const feeCharged = Number(f.paymentAmount) || pkgPrice;
+  const regFee = Number(f.registrationFee) || 0;
+  const suggestedTotal = pkgPrice + regFee;
+  const feeCharged = Number(f.paymentAmount) || suggestedTotal;
   const cashIn = Number(cashReceived) || 0;
   const change = cashIn - feeCharged;
 
   return (
     <div className="space-y-5">
-      {/* Amount due */}
-      <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 flex items-center justify-between">
-        <div>
+      {/* Amount due breakdown */}
+      <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-2">
+        <div className="flex items-center justify-between">
           <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">Amount Due</div>
-          <div className="font-display font-bold text-2xl text-primary">GH₵{pkgPrice.toLocaleString()}</div>
-          <div className="font-mono text-xs text-muted-foreground mt-0.5">{f.packageName || "No package selected"}</div>
+          <Receipt className="h-5 w-5 text-primary/30" />
         </div>
-        <Receipt className="h-8 w-8 text-primary/30" />
+        <div className="flex items-center justify-between text-xs font-mono">
+          <span className="text-muted-foreground">Package Price ({f.packageName || "—"})</span>
+          <span className="text-foreground font-bold">GH₵{pkgPrice.toLocaleString()}</span>
+        </div>
+        {regFee > 0 && (
+          <div className="flex items-center justify-between text-xs font-mono">
+            <span className="text-muted-foreground">Registration Fee (one-time)</span>
+            <span className="text-foreground font-bold">GH₵{regFee.toLocaleString()}</span>
+          </div>
+        )}
+        <div className="border-t border-primary/20 pt-2 flex items-center justify-between">
+          <span className="font-mono text-xs text-muted-foreground">Suggested Total</span>
+          <span className="font-display font-bold text-2xl text-primary">GH₵{suggestedTotal.toLocaleString()}</span>
+        </div>
       </div>
 
       {/* Payment method */}
@@ -394,7 +414,7 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
             <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
           </label>
           <Input type="number" value={f.paymentAmount} onChange={(e) => set("paymentAmount", e.target.value)}
-            placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+            placeholder={String(suggestedTotal)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
         </div>
         <div className="space-y-1.5">
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
@@ -467,7 +487,8 @@ function Step5({ f }: { f: FormData }) {
       title: "Payment",
       rows: [
         { label: "Method",         value: pmLabel },
-        { label: "Amount Paid",    value: `GH₵${Number(f.paymentAmount || pkg?.price || 0).toLocaleString()}` },
+        ...(Number(f.registrationFee) > 0 ? [{ label: "Registration Fee", value: `GH₵${Number(f.registrationFee).toLocaleString()} (one-time)` }] : []),
+        { label: "Amount Paid",    value: `GH₵${Number(f.paymentAmount || (pkg?.price ?? 0) + (Number(f.registrationFee) || 0)).toLocaleString()}` },
         { label: "Reference",      value: f.paymentRef || "—" },
       ],
     },
@@ -553,13 +574,16 @@ function Step6({ f, receiptNumber, onReset, onEnrollCredentials }: {
             <div className="border-t border-dashed border-border/60 my-2" />
             <div className="flex justify-between"><span className="text-muted-foreground">Member</span><span>{f.name}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Package</span><span>{f.packageName}</span></div>
+            {Number(f.registrationFee) > 0 && (
+              <div className="flex justify-between"><span className="text-muted-foreground">Registration Fee</span><span>GH₵{Number(f.registrationFee).toLocaleString()} (one-time)</span></div>
+            )}
             <div className="border-t border-dashed border-border/60 my-2" />
             <div className="flex justify-between"><span className="text-muted-foreground">Method</span><span>{PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}</span></div>
             {f.paymentRef && <div className="flex justify-between"><span className="text-muted-foreground">Ref</span><span>{f.paymentRef}</span></div>}
             <div className="border-t border-border/60 my-2" />
             <div className="flex justify-between text-primary font-bold text-sm">
               <span>PAID</span>
-              <span>GH₵{Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()}</span>
+              <span>GH₵{Number(f.paymentAmount || (PACKAGES.find((p) => p.name === f.packageName)?.price ?? 0) + (Number(f.registrationFee) || 0)).toLocaleString()}</span>
             </div>
           </div>
           <Button onClick={() => printReceipt(f, receiptNumber)} className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
@@ -574,7 +598,7 @@ function Step6({ f, receiptNumber, onReset, onEnrollCredentials }: {
         {[
           { done: true,  label: "Member record created",     sub: "Saved to member roster with emergency contact & payment details" },
           { done: true,  label: "QR pass generated",         sub: "Ready to print or download" },
-          { done: true,  label: "Payment recorded",          sub: `GH₵${Number(f.paymentAmount || PACKAGES.find((p) => p.name === f.packageName)?.price || 0).toLocaleString()} via ${PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}` },
+          { done: true,  label: "Payment recorded",          sub: `GH₵${Number(f.paymentAmount || (PACKAGES.find((p) => p.name === f.packageName)?.price ?? 0) + (Number(f.registrationFee) || 0)).toLocaleString()} via ${PAYMENT_METHODS.find((p) => p.key === f.paymentMethod)?.label}` },
           { done: f.credentialType === "qr", label: "Credential provisioned",   sub: f.credentialType === "qr" ? "QR pass issued above" : `${f.credentialType.toUpperCase()} — capture below, then sync to devices` },
           { done: f.credentialType !== "qr", label: "Sync to access hardware", sub: f.credentialType !== "qr" ? "Capture photo/fingerprint below — it pushes to devices automatically" : "Push to Hikvision devices via Access Control tab" },
         ].map((step, i) => (
@@ -1053,6 +1077,7 @@ export default function OnboardingTab() {
   const queryClient = useQueryClient();
   const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
   const upsert = useUpsertMember();
+  const { data: settings } = useGetSettings();
 
   const members = (data as { members?: { id: string; employeeNo: string; startDate?: string }[] } | undefined)?.members ?? [];
   const existingNos = useMemo(() => members.map((m) => m.employeeNo), [members]);
@@ -1060,6 +1085,17 @@ export default function OnboardingTab() {
   const completedToday = members.filter((m) => m.startDate?.startsWith(today)).length;
 
   const set = (k: keyof FormData, v: string) => setForm((f) => ({ ...f, [k]: v }));
+
+  useEffect(() => {
+    const fee = (settings as { registrationFee?: number } | undefined)?.registrationFee;
+    if (fee === undefined) return;
+    setForm((f) => {
+      if (f.registrationFee !== "") return f;
+      const pkg = PACKAGES.find((p) => p.name === f.packageName);
+      const nextPaymentAmount = f.paymentAmount === "" && pkg ? String(pkg.price + fee) : f.paymentAmount;
+      return { ...f, registrationFee: String(fee), paymentAmount: nextPaymentAmount };
+    });
+  }, [settings]);
 
   const canNext = useMemo(() => {
     if (step === 1) return !!(form.name.trim() && form.phone.trim());
@@ -1091,6 +1127,7 @@ export default function OnboardingTab() {
           credentialType: form.credentialType,
           paymentMethod: form.paymentMethod,
           paymentAmount: Number(form.paymentAmount) || undefined,
+          registrationFeeCharged: Number(form.registrationFee) || undefined,
           paymentRef: form.paymentRef,
           paymentDate: today,
         },

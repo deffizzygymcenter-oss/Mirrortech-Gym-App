@@ -197,7 +197,7 @@ router.post("/members", async (req: Request, res: Response) => {
   const {
     employeeNo, name, phone, email, emergencyName, emergencyPhone,
     packageName, startDate, endDate, credentialType,
-    paymentMethod, paymentAmount, paymentRef, paymentDate, photoBase64,
+    paymentMethod, paymentAmount, registrationFeeCharged, paymentRef, paymentDate, photoBase64,
   } = req.body as Record<string, string | number | undefined>;
 
   if (!employeeNo) return void res.status(400).json({ error: "employeeNo is required" });
@@ -226,6 +226,7 @@ router.post("/members", async (req: Request, res: Response) => {
     if (credentialType !== undefined) patch.credentialType = String(credentialType);
     if (paymentMethod !== undefined) patch.paymentMethod = String(paymentMethod);
     if (paymentAmount !== undefined) patch.paymentAmount = String(paymentAmount);
+    if (registrationFeeCharged !== undefined) patch.registrationFeeCharged = String(registrationFeeCharged);
     if (paymentRef !== undefined) patch.paymentRef = String(paymentRef);
     if (paymentDate !== undefined) patch.paymentDate = String(paymentDate);
     if (photoUrl) { patch.photoUrl = photoUrl; patch.hasFaceEnrolled = true; }
@@ -241,7 +242,9 @@ router.post("/members", async (req: Request, res: Response) => {
     emergencyName: String(emergencyName || ""), emergencyPhone: String(emergencyPhone || ""),
     packageName: String(packageName || ""), startDate: String(startDate || ""), endDate: String(endDate || ""),
     credentialType: String(credentialType || "qr"), paymentMethod: String(paymentMethod || ""),
-    paymentAmount: String(paymentAmount || 0), paymentRef: String(paymentRef || ""),
+    paymentAmount: String(paymentAmount || 0),
+    registrationFeeCharged: registrationFeeCharged !== undefined ? String(registrationFeeCharged) : undefined,
+    paymentRef: String(paymentRef || ""),
     paymentDate: String(paymentDate || new Date().toISOString().slice(0, 10)),
     renewalHistory: [],
     ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
@@ -271,11 +274,11 @@ router.put("/members/:id", async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));
   if (!row) return void res.status(404).json({ error: "Not found" });
   const allowed = ["name","phone","email","emergencyName","emergencyPhone","packageName",
-    "startDate","endDate","credentialType","paymentMethod","paymentAmount","paymentRef",
+    "startDate","endDate","credentialType","paymentMethod","paymentAmount","registrationFeeCharged","paymentRef",
     "paymentDate","employeeNo"] as const;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   for (const k of allowed) {
-    if (req.body[k] !== undefined) patch[k] = k === "paymentAmount" ? String(req.body[k]) : req.body[k];
+    if (req.body[k] !== undefined) patch[k] = (k === "paymentAmount" || k === "registrationFeeCharged") ? String(req.body[k]) : req.body[k];
   }
   await db.update(membersTable).set(patch).where(eq(membersTable.id, row.id));
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);

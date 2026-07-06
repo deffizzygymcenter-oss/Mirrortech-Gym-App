@@ -211,6 +211,7 @@ export const UpsertMemberBody = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional()
 })
@@ -303,6 +304,7 @@ export const ImportMembersBody = zod.object({
   "credentialType": zod.string().optional(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
+  "registrationFeeCharged": zod.number().nullish(),
   "paymentRef": zod.string().optional(),
   "paymentDate": zod.string().optional()
 }))

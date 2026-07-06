@@ -60,6 +60,8 @@ export interface MemberInput {
   credentialType?: string;
   paymentMethod?: string;
   paymentAmount?: number;
+  /** @nullable */
+  registrationFeeCharged?: number | null;
   paymentRef?: string;
   paymentDate?: string;
 }
