@@ -539,27 +539,61 @@ export class HikvisionClient {
     employeeNo: string,
     base64Jpeg: string,
     FDID = "1",
+    name?: string,
   ): Promise<HikvisionResponse> {
-    const boundary = `BoundaryMixed${Date.now()}`;
-    const jsonMeta = JSON.stringify({
-      FaceDataRecord: [{ FDID, FPID: employeeNo, faceData: { img: { pictureFormat: "jpg" } } }],
+    // NOTE: DS-K1T-series access control terminals (confirmed on DS-K1T321MFWX,
+    // firmware V3.9.2) do NOT support the generic Intelligent/FDLib "picture"
+    // upload used by facial-recognition cameras. The working endpoint for these
+    // access control terminals is `PUT /ISAPI/Intelligent/FDLib/FDSetUp`, using a
+    // multipart/form-data body with named parts (not multipart/mixed with
+    // positional parts). The employeeNo must already exist as a user
+    // (createUser/UserInfo/SetUp) before this call, or the device responds with
+    // subStatusCode "employeeNoNotExist".
+    const boundary = `----ISHIELDBoundary${Date.now()}${Math.random().toString(36).slice(2)}`;
+    const faceInfo = JSON.stringify({
+      faceLibType: "blackFD",
+      FDID,
+      FPID: employeeNo,
+      name: name || employeeNo,
     });
     const imgBuffer = Buffer.from(
       base64Jpeg.replace(/^data:image\/\w+;base64,/, ""),
       "base64",
     );
     const bodyBuffer = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${jsonMeta}\r\n`),
-      Buffer.from(`--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${imgBuffer.length}\r\n\r\n`),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="FaceDataRecord"\r\nContent-Type: application/json\r\n\r\n${faceInfo}\r\n`,
+      ),
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="img"; filename="${employeeNo}.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`,
+      ),
       imgBuffer,
       Buffer.from(`\r\n--${boundary}--\r\n`),
     ]);
-    return this._requestMultipart(
-      "POST",
-      `/ISAPI/Intelligent/FDLib/${FDID}/picture?format=json`,
-      `multipart/mixed; boundary=${boundary}`,
-      bodyBuffer,
-    );
+    // The real DS-K1T321MFWX device (accessed over an ngrok tunnel in this
+    // deployment) intermittently rejects this call with a 401 or an empty
+    // 503 body even when credentials and payload are correct — a transient
+    // digest-auth/tunnel-latency race observed directly against production
+    // hardware. A short retry-with-backoff makes face enrollment reliable
+    // without masking a genuinely wrong device response.
+    let lastRes: HikvisionResponse | undefined;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 700 * attempt));
+      lastRes = await this._requestMultipart(
+        "PUT",
+        "/ISAPI/Intelligent/FDLib/FDSetUp?format=json",
+        `multipart/form-data; boundary=${boundary}`,
+        bodyBuffer,
+      );
+      if (lastRes.status === 200) return lastRes;
+      // Only retry on transient-looking failures (auth race / empty body).
+      const isTransient =
+        lastRes.status === 401 ||
+        lastRes.status === 503 ||
+        (lastRes.status >= 500 && Object.keys(lastRes.data || {}).length === 0);
+      if (!isTransient) return lastRes;
+    }
+    return lastRes as HikvisionResponse;
   }
 
   async ping(): Promise<boolean> {

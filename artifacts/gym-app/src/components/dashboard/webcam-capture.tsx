@@ -7,15 +7,28 @@ export default function WebcamCapture({
 }: { onCapture: (dataUrl: string) => void; onCancel: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
+  // NOTE: the camera stream is tracked in a ref (not state). Using state here
+  // previously caused a stale-closure bug: the useEffect cleanup captured the
+  // `stream` value from the initial render (always null, since it fires once
+  // with `[]` deps), so cancelling out of face capture WITHOUT hitting
+  // "Capture" never released the camera. Repeatedly opening/cancelling the
+  // dialog stacked up live getUserMedia streams, which is a known cause of
+  // webcam-driver/GPU-process crashes (the browser window closing/quitting)
+  // on lower-spec Windows machines — this is the real device behind that bug.
   useEffect(() => {
+    let cancelled = false;
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: "user", width: 640, height: 480 } })
       .then((s) => {
-        setStream(s);
+        if (cancelled) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = s;
         if (videoRef.current) {
           videoRef.current.srcObject = s;
           videoRef.current.onloadedmetadata = () => setReady(true);
@@ -23,9 +36,10 @@ export default function WebcamCapture({
       })
       .catch(() => setError("Camera access denied. Allow camera permissions and try again."));
     return () => {
-      stream?.getTracks().forEach((t) => t.stop());
+      cancelled = true;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const capture = useCallback(() => {
@@ -36,9 +50,10 @@ export default function WebcamCapture({
     c.height = v.videoHeight;
     c.getContext("2d")?.drawImage(v, 0, 0);
     const dataUrl = c.toDataURL("image/jpeg", 0.92);
-    stream?.getTracks().forEach((t) => t.stop());
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
     onCapture(dataUrl);
-  }, [stream, onCapture]);
+  }, [onCapture]);
 
   return (
     <div className="space-y-3">

@@ -93,6 +93,16 @@ async function getClient(deviceId: string | string[]): Promise<{ client: Hikvisi
   return { client: new HikvisionClient(device), device };
 }
 
+// Extract a human-readable error message from a non-200 Hikvision ISAPI
+// response so real device rejections (e.g. "employeeNoNotExist",
+// "notSupport", "SubpicAnalysisModelingError" for an undetectable face) are
+// surfaced to the caller instead of silently reported as a generic failure.
+function describeHikError(res: { status: number; data: Record<string, unknown> }): string {
+  const d = res.data || {};
+  const errorMsg = (d.errorMsg as string) || (d.subStatusCode as string) || (d.statusString as string);
+  return errorMsg ? `HTTP ${res.status}: ${errorMsg}` : `HTTP ${res.status}`;
+}
+
 function paramStr(p: string | string[]): string {
   return Array.isArray(p) ? p[0] : p;
 }
@@ -636,7 +646,11 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
     if (!employeeNo || !photoBase64) {
       return void res.status(400).json({ error: "employeeNo and photo (base64 or file) are required" });
     }
-    const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid);
+    const members = await readAllMembers();
+    const member = members.find((m) => m.employeeNo === employeeNo) as
+      | Record<string, string>
+      | undefined;
+    const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid, member?.name);
     res.json({ success: result.status === 200, result: result.data, raw: result.raw });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
@@ -696,6 +710,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
         endDate: member.endDate,
       });
       r.userPush = userRes.status === 200;
+      if (!r.userPush) r.error = describeHikError(userRes);
 
       // 2. Push RFID card if available
       if (cardNo) {
@@ -708,12 +723,19 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
           endDate: member.endDate || new Date(Date.now() + 31536000000).toISOString().slice(0, 10),
         });
         r.cardPush = cardRes.status === 200;
+        if (!r.cardPush) r.error = describeHikError(cardRes);
       }
 
-      // 3. Push face photo if provided
-      if (photoBase64) {
-        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoBase64);
+      // 3. Push face photo if provided (requires the user to already exist
+      // on the device — createUser above must have succeeded first).
+      // A short settle delay after the user/card writes avoids a real
+      // DS-K1T-series quirk where an immediate face upload right after a
+      // user/card write can get rejected with an empty 503 response.
+      if (photoBase64 && r.userPush) {
+        await new Promise((res) => setTimeout(res, 800));
+        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoBase64, "1", member.name);
         r.facePush = faceRes.status === 200;
+        if (!r.facePush) r.error = describeHikError(faceRes);
       }
     } catch (err) {
       r.error = (err as Error).message;
@@ -864,6 +886,7 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
         endDate: member.endDate,
       });
       r.pushed = userRes.status === 200;
+      if (!r.pushed) r.error = describeHikError(userRes);
 
       if (member.cardNo) {
         const cardRes = await client.addCard({
@@ -875,6 +898,7 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
           endDate: member.endDate || new Date(now.getTime() + 31536000000).toISOString().slice(0, 10),
         });
         r.cardPushed = cardRes.status === 200;
+        if (!r.cardPushed) r.error = describeHikError(cardRes);
       }
 
       const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
@@ -884,9 +908,15 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
       } else if (member.photoUrl) {
         photoB64 = await fetchPhotoAsBase64(member.photoUrl);
       }
-      if (photoB64) {
-        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64);
+      // Face upload requires the user to already exist on the device. A
+      // short settle delay after the user/card writes avoids a real
+      // DS-K1T-series quirk where an immediate face upload right after a
+      // user/card write can get rejected with an empty 503 response.
+      if (photoB64 && r.pushed) {
+        await new Promise((res) => setTimeout(res, 800));
+        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64, "1", member.name);
         r.facePushed = faceRes.status === 200;
+        if (!r.facePushed) r.error = describeHikError(faceRes);
         if (r.facePushed) {
           try {
             const pureB64 = photoB64.includes(",") ? photoB64.split(",")[1] : photoB64;
