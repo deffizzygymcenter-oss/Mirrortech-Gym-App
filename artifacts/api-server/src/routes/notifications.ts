@@ -4,6 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
 import { sendEmail, isResendConfigured } from "../lib/email.js";
+import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
 import {
   readScheduleConfig,
   writeScheduleConfig,
@@ -33,7 +34,13 @@ function daysUntil(dateStr: string): number {
 /* ── GET /api/notifications/config ─────────────────────────────────────── */
 router.get("/notifications/config", (_req: Request, res: Response) => {
   const emailOk = isResendConfigured();
-  res.json({ email: emailOk, whatsapp: null, resend: emailOk });
+  const whatsappOk = isWhatsAppCloudConfigured();
+  res.json({
+    email: emailOk,
+    resend: emailOk,
+    whatsapp: whatsappOk,
+    whatsappTemplateConfigured: !!getRenewalTemplateName(),
+  });
 });
 
 /* ── GET /api/notifications/expiring?days=30 ───────────────────────────── */
@@ -104,7 +111,11 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     name: string;
     emailOk?: boolean;
     emailError?: string;
+    waOk?: boolean;
+    waError?: string;
   }[] = [];
+
+  const templateName = getRenewalTemplateName();
 
   for (const id of memberIds) {
     const row = allRows.find((m) => m.id === id || m.employeeNo === id);
@@ -126,9 +137,16 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
 
     const renderedMsg = renderTemplate(message, member);
     const renderedSubject = renderTemplate(subject, member);
+    const days = Math.max(daysUntil(member.endDate), 0);
+    const expDate = member.endDate
+      ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+      : "—";
 
     let emailOk: boolean | undefined;
     let emailError: string | undefined;
+    let waOk: boolean | undefined;
+    let waError: string | undefined;
+    let waMessageId: string | undefined;
 
     if (channels.includes("email")) {
       if (!member.email) {
@@ -145,8 +163,29 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
       }
     }
 
-    const allOk = !channels.includes("email") || emailOk;
-    const allFail = channels.includes("email") && !emailOk;
+    if (channels.includes("whatsapp")) {
+      if (!isWhatsAppCloudConfigured()) {
+        waError = "WhatsApp Cloud API not configured";
+      } else {
+        const result = await sendWhatsAppTemplate(member.phone, templateName, [
+          member.name || "Member",
+          member.packageName || "membership",
+          expDate,
+          String(days),
+        ]);
+        waOk = result.ok;
+        waError = result.error;
+        waMessageId = result.messageId;
+      }
+    }
+
+    const oks = [
+      channels.includes("email") ? emailOk : undefined,
+      channels.includes("whatsapp") ? waOk : undefined,
+    ].filter((v) => v !== undefined) as boolean[];
+    const anyOk = oks.some(Boolean);
+    const allOk = oks.length > 0 && oks.every(Boolean);
+    const allFail = oks.length > 0 && oks.every((ok) => !ok);
 
     await appendLog({
       id: `${Date.now()}-${member.id}`,
@@ -157,9 +196,12 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
       status: allOk ? "ok" : allFail ? "failed" : "partial",
       emailOk,
       error: emailError,
+      waOk,
+      waError,
+      waMessageId,
     });
 
-    results.push({ memberId: member.id, name: member.name, emailOk, emailError });
+    results.push({ memberId: member.id, name: member.name, emailOk, emailError, waOk, waError });
     await new Promise((r) => setTimeout(r, 150));
   }
 

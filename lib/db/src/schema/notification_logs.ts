@@ -10,6 +10,8 @@ export const notificationLogsTable = pgTable("notification_logs", {
   emailOk:     boolean("email_ok"),
   waOk:        boolean("wa_ok"),
   error:       text("error"),
+  waError:     text("wa_error"),
+  waMessageId: text("wa_message_id"),
 });
 
 export type NotificationLog = typeof notificationLogsTable.$inferSelect;

@@ -22,7 +22,6 @@ import {
   Play,
   ToggleLeft,
   ToggleRight,
-  ExternalLink,
   AlertTriangle,
 } from "lucide-react";
 
@@ -42,7 +41,8 @@ interface ExpiringMember {
 interface Config {
   email: boolean;
   resend: boolean;
-  whatsapp: null;
+  whatsapp: boolean;
+  whatsappTemplateConfigured: boolean;
 }
 
 interface SendResult {
@@ -50,6 +50,8 @@ interface SendResult {
   name: string;
   emailOk?: boolean;
   emailError?: string;
+  waOk?: boolean;
+  waError?: string;
 }
 
 interface NotifLog {
@@ -58,6 +60,8 @@ interface NotifLog {
   channels: string[];
   sentAt: string;
   status: "ok" | "partial" | "failed";
+  waError?: string;
+  error?: string;
 }
 
 interface ScheduleConfig {
@@ -95,23 +99,6 @@ function daysLabel(d: number) {
   return `${d}d`;
 }
 
-function buildWhatsAppMessage(member: ExpiringMember): string {
-  const expDate = member.endDate
-    ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
-    : "—";
-  const isExpired = member.daysLeft <= 0;
-  if (isExpired) {
-    return `Hi ${member.name}! 👋\n\nThis is a message from iSHIELD Gym & Fitness Center.\n\nYour *${member.packageName || "membership"}* expired on *${expDate}*. Please visit us or call to renew your membership.\n\nWe miss you at the gym! 💪`;
-  }
-  return `Hi ${member.name}! 👋\n\nThis is a reminder from iSHIELD Gym & Fitness Center.\n\nYour *${member.packageName || "membership"}* expires on *${expDate}* — only *${member.daysLeft} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the iSHIELD family! 💪`;
-}
-
-function whatsAppLink(phone: string, message: string): string {
-  const cleaned = phone.replace(/\D/g, "");
-  const withCode = cleaned.startsWith("0") ? "233" + cleaned.slice(1) : cleaned;
-  return `https://wa.me/${withCode}?text=${encodeURIComponent(message)}`;
-}
-
 /* ── Config Status Bar ────────────────────────────────────────────────── */
 
 function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: () => void }) {
@@ -133,8 +120,10 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               </span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-primary" />
-              <span className="font-mono text-xs text-primary">WhatsApp Links (always on)</span>
+              <span className={`w-2 h-2 rounded-full ${config.whatsapp ? "bg-primary" : "bg-destructive"}`} />
+              <span className={`font-mono text-xs ${config.whatsapp ? "text-primary" : "text-muted-foreground"}`}>
+                WhatsApp {config.whatsapp ? (config.whatsappTemplateConfigured ? "Ready (Cloud API)" : "Missing template name") : "Not configured"}
+              </span>
             </div>
           </div>
         </div>
@@ -172,9 +161,33 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               Optional — sender name/address (default: notifications@ishieldgym.com)
             </span>
           </div>
-          <p className="text-[10px] font-mono text-muted-foreground">
-            WhatsApp links work without any setup — they open a pre-filled chat in the member's WhatsApp app when you click "Open WA".
+          <p className="text-xs font-mono text-muted-foreground pt-2">
+            Add these environment variables to enable WhatsApp sending via the official Meta Cloud API:
           </p>
+          <div className="flex items-start gap-2">
+            <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
+              WHATSAPP_PHONE_NUMBER_ID
+            </code>
+            <span className="text-[10px] font-mono text-muted-foreground pt-1">
+              From your Meta App's WhatsApp &gt; API Setup page
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
+              WHATSAPP_ACCESS_TOKEN
+            </code>
+            <span className="text-[10px] font-mono text-muted-foreground pt-1">
+              Permanent System User token (not the 24h temporary one)
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
+              WHATSAPP_TEMPLATE_NAME_RENEWAL
+            </code>
+            <span className="text-[10px] font-mono text-muted-foreground pt-1">
+              Name of your Meta-approved renewal template (body params sent as name, package, expiry date, days left — must match your template's order)
+            </span>
+          </div>
         </div>
       )}
     </div>
@@ -183,13 +196,13 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
 
 /* ── WhatsApp Link Panel ─────────────────────────────────────────────── */
 
-function WhatsAppPanel() {
+function WhatsAppPanel({ config }: { config: Config | null }) {
   const [tab, setTab] = useState<"expiring" | "expired">("expiring");
   const [days, setDays] = useState<7 | 14 | 30>(7);
   const [members, setMembers] = useState<ExpiringMember[]>([]);
   const [loading, setLoading] = useState(false);
-  const [customMsg, setCustomMsg] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sendResults, setSendResults] = useState<Record<string, { ok: boolean; error?: string }>>({});
 
   function fetch_() {
     setLoading(true);
@@ -208,6 +221,32 @@ function WhatsAppPanel() {
 
   useEffect(() => { fetch_(); }, [tab, days]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const whatsappReady = !!config?.whatsapp && !!config?.whatsappTemplateConfigured;
+
+  async function sendToMember(m: ExpiringMember) {
+    setSendingId(m.id);
+    setSendResults((prev) => ({ ...prev, [m.id]: undefined as unknown as { ok: boolean; error?: string } }));
+    try {
+      const res = await fetch("/api/notifications/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          memberIds: [m.id],
+          channels: ["whatsapp"],
+          message: DEFAULT_MESSAGE,
+          subject: DEFAULT_SUBJECT,
+        }),
+      });
+      const data = (await res.json()) as { results: SendResult[] };
+      const r = data.results?.[0];
+      setSendResults((prev) => ({ ...prev, [m.id]: { ok: !!r?.waOk, error: r?.waError } }));
+    } catch {
+      setSendResults((prev) => ({ ...prev, [m.id]: { ok: false, error: "Network error" } }));
+    } finally {
+      setSendingId(null);
+    }
+  }
+
   return (
     <div className="border border-border bg-card rounded-sm overflow-hidden">
       {/* Header */}
@@ -215,12 +254,21 @@ function WhatsAppPanel() {
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-green-400" />
           <span className="font-mono text-xs uppercase tracking-wider text-foreground">WhatsApp Quick Links</span>
-          <span className="font-mono text-[10px] text-muted-foreground">(no API needed — 100% free)</span>
+          <span className="font-mono text-[10px] text-muted-foreground">(via Meta WhatsApp Cloud API)</span>
         </div>
         <button onClick={fetch_} className="text-muted-foreground hover:text-primary">
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+
+      {!whatsappReady && (
+        <div className="mx-4 mt-3 flex items-start gap-2 border border-amber-400/30 bg-amber-400/5 rounded-sm px-3 py-2">
+          <AlertTriangle className="h-3.5 w-3.5 text-amber-400 flex-shrink-0 mt-0.5" />
+          <span className="text-[10px] font-mono text-amber-400">
+            WhatsApp Cloud API isn't fully configured yet — set WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN and WHATSAPP_TEMPLATE_NAME_RENEWAL (see Setup above) before sending.
+          </span>
+        </div>
+      )}
 
       <div className="px-4 py-3 space-y-3">
         {/* Tab + filter */}
@@ -268,9 +316,9 @@ function WhatsAppPanel() {
           ) : (
             <div className="divide-y divide-border">
               {members.map((m) => {
-                const msg = editingId === m.id && customMsg ? customMsg : buildWhatsAppMessage(m);
-                const link = whatsAppLink(m.phone, msg);
                 const hasPhone = !!m.phone;
+                const result = sendResults[m.id];
+                const isSending = sendingId === m.id;
                 return (
                   <div key={m.id} className="px-3 py-3 space-y-2">
                     <div className="flex items-center gap-3">
@@ -286,21 +334,25 @@ function WhatsAppPanel() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2 flex-shrink-0">
-                        <button
-                          onClick={() => setEditingId(editingId === m.id ? null : m.id)}
-                          className="font-mono text-[9px] uppercase tracking-wider px-2 py-1 border border-border rounded-sm text-muted-foreground hover:text-primary hover:border-primary/40 transition-all"
-                        >
-                          {editingId === m.id ? "Done" : "Edit Msg"}
-                        </button>
+                        {result?.ok && <CheckCircle className="h-3.5 w-3.5 text-primary" />}
+                        {result && !result.ok && (
+                          <span title={result.error}>
+                            <XCircle className="h-3.5 w-3.5 text-destructive" />
+                          </span>
+                        )}
                         {hasPhone ? (
-                          <a
-                            href={link}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500/10 border border-green-500/30 text-green-400 font-mono text-xs rounded-sm hover:bg-green-500/20 transition-colors"
+                          <button
+                            onClick={() => void sendToMember(m)}
+                            disabled={isSending || !whatsappReady}
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500/10 border border-green-500/30 text-green-400 font-mono text-xs rounded-sm hover:bg-green-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
-                            <ExternalLink className="h-3 w-3" /> Open WA
-                          </a>
+                            {isSending ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Send className="h-3 w-3" />
+                            )}
+                            {isSending ? "Sending…" : "Send WhatsApp"}
+                          </button>
                         ) : (
                           <span className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground px-2">
                             <AlertTriangle className="h-3 w-3 text-amber-400" /> No phone
@@ -308,14 +360,8 @@ function WhatsAppPanel() {
                         )}
                       </div>
                     </div>
-                    {editingId === m.id && (
-                      <Textarea
-                        value={customMsg || buildWhatsAppMessage(m)}
-                        onChange={(e) => setCustomMsg(e.target.value)}
-                        className="bg-background border-border font-mono text-xs min-h-24 resize-none focus-visible:border-primary"
-                        placeholder="Customise this member's message…"
-                        onClick={() => { if (!customMsg) setCustomMsg(buildWhatsAppMessage(m)); }}
-                      />
+                    {result && !result.ok && result.error && (
+                      <div className="text-[10px] font-mono text-destructive pl-1">{result.error}</div>
                     )}
                   </div>
                 );
@@ -325,7 +371,7 @@ function WhatsAppPanel() {
         </ScrollArea>
 
         <p className="text-[10px] font-mono text-muted-foreground">
-          Clicking "Open WA" opens WhatsApp Web/App with a pre-filled message. You just hit send. No API or account needed.
+          Sends your Meta-approved renewal template message directly through the WhatsApp Business Platform — no manual clicking or phone app needed. The preset text below is used only for the Email Blast; the actual WhatsApp wording comes from your approved template.
         </p>
       </div>
     </div>
@@ -512,7 +558,7 @@ export default function MarketingTab() {
       <ConfigBar config={config} onRefresh={fetchConfig} />
 
       {/* ── WhatsApp Quick Links ── */}
-      <WhatsAppPanel />
+      <WhatsAppPanel config={config} />
 
       {/* Stats row */}
       <div className="grid grid-cols-3 gap-3">
@@ -762,7 +808,7 @@ export default function MarketingTab() {
                 <div>
                   <div className="font-mono text-xs text-foreground">Daily auto-send</div>
                   <div className="font-mono text-[10px] text-muted-foreground mt-0.5">
-                    Automatically email renewal reminders every day at the set time
+                    Automatically send renewal reminders every day at the set time
                   </div>
                 </div>
                 <button
@@ -774,6 +820,34 @@ export default function MarketingTab() {
                     : <><ToggleLeft className="h-4 w-4" /> Disabled</>
                   }
                 </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => void saveSchedule({
+                      channels: schedule.channels.includes("email")
+                        ? schedule.channels.filter((c) => c !== "email")
+                        : [...schedule.channels, "email"],
+                    })}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all ${schedule.channels.includes("email") ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
+                  >
+                    <Mail className="h-3 w-3" /> Email
+                  </button>
+                  <button
+                    onClick={() => void saveSchedule({
+                      channels: schedule.channels.includes("whatsapp")
+                        ? schedule.channels.filter((c) => c !== "whatsapp")
+                        : [...schedule.channels, "whatsapp"],
+                    })}
+                    disabled={!config?.whatsapp}
+                    title={!config?.whatsapp ? "Configure WhatsApp Cloud API in Setup above first" : undefined}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all disabled:opacity-40 disabled:cursor-not-allowed ${schedule.channels.includes("whatsapp") ? "bg-primary/10 text-primary border-primary/40" : "border-border text-muted-foreground hover:text-foreground"}`}
+                  >
+                    <MessageSquare className="h-3 w-3" /> WhatsApp
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -884,13 +958,18 @@ export default function MarketingTab() {
             ) : (
               <div className="divide-y divide-border">
                 {log.map((entry) => (
-                  <div key={entry.id} className="flex items-center gap-3 px-4 py-2.5">
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${entry.status === "ok" ? "bg-primary" : entry.status === "partial" ? "bg-amber-400" : "bg-destructive"}`} />
+                  <div key={entry.id} className="flex items-start gap-3 px-4 py-2.5">
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${entry.status === "ok" ? "bg-primary" : entry.status === "partial" ? "bg-amber-400" : "bg-destructive"}`} />
                     <div className="flex-1 min-w-0">
                       <span className="font-mono text-xs text-foreground">{entry.memberName}</span>
                       <span className="font-mono text-[10px] text-muted-foreground ml-2">
                         via {entry.channels.join(" + ")}
                       </span>
+                      {entry.waError && (
+                        <div className="font-mono text-[10px] text-destructive mt-0.5 truncate" title={entry.waError}>
+                          WA: {entry.waError}
+                        </div>
+                      )}
                     </div>
                     <span className="font-mono text-[10px] text-muted-foreground flex-shrink-0">
                       {new Date(entry.sentAt).toLocaleString("en-GH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}

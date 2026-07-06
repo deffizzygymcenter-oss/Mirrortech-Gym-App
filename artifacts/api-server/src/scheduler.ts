@@ -12,6 +12,7 @@ import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
 import { db, membersTable, notificationLogsTable } from "@workspace/db";
 import { sendEmail, isResendConfigured } from "./lib/email.js";
+import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "./lib/whatsapp.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../data");
@@ -53,6 +54,8 @@ export interface NotifLog {
   emailOk?: boolean;
   waOk?: boolean;
   error?: string;
+  waError?: string;
+  waMessageId?: string;
 }
 
 const DEFAULT_CONFIG: ScheduleConfig = {
@@ -109,6 +112,8 @@ export async function appendLog(entry: NotifLog): Promise<void> {
       emailOk: entry.emailOk,
       waOk: entry.waOk,
       error: entry.error,
+      waError: entry.waError,
+      waMessageId: entry.waMessageId,
     });
   } catch (err) {
     logger.error({ err }, "Failed to write notification log to DB");
@@ -178,12 +183,21 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
   let failed = 0;
   let skipped = 0;
 
+  const templateName = getRenewalTemplateName();
+
   for (const member of members) {
     const renderedMsg = renderTemplate(config.message, member);
     const renderedSubject = renderTemplate(config.subject, member);
+    const days = Math.max(daysUntil(member.endDate), 0);
+    const expDate = member.endDate
+      ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+      : "—";
 
     let emailOk: boolean | undefined;
     let emailError: string | undefined;
+    let waOk: boolean | undefined;
+    let waError: string | undefined;
+    let waMessageId: string | undefined;
 
     if (config.channels.includes("email")) {
       if (!member.email) {
@@ -200,8 +214,31 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
       }
     }
 
-    const anyOk = emailOk;
-    const allFailed = config.channels.includes("email") && !emailOk;
+    if (config.channels.includes("whatsapp")) {
+      if (!isWhatsAppCloudConfigured()) {
+        waError = "WhatsApp Cloud API not configured";
+      } else {
+        const result = await sendWhatsAppTemplate(member.phone, templateName, [
+          member.name || "Member",
+          member.packageName || "membership",
+          expDate,
+          String(days),
+        ]);
+        waOk = result.ok;
+        waError = result.error;
+        waMessageId = result.messageId;
+      }
+    }
+
+    const activeChannels = config.channels;
+    const oks = [
+      activeChannels.includes("email") ? emailOk : undefined,
+      activeChannels.includes("whatsapp") ? waOk : undefined,
+    ].filter((v) => v !== undefined) as boolean[];
+    const anyOk = oks.some(Boolean);
+    const allOk = oks.length > 0 && oks.every(Boolean);
+    const allFailed = oks.length > 0 && oks.every((ok) => !ok);
+    const status: "ok" | "partial" | "failed" = allOk ? "ok" : allFailed ? "failed" : "partial";
 
     if (anyOk) sent++;
     else if (allFailed) failed++;
@@ -213,9 +250,12 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
       memberName: member.name,
       channels: config.channels,
       sentAt: new Date().toISOString(),
-      status: emailOk ? "ok" : emailError ? "failed" : "partial",
+      status,
       emailOk,
       error: emailError,
+      waOk,
+      waError,
+      waMessageId,
     });
 
     await new Promise((r) => setTimeout(r, 150));
