@@ -203,6 +203,9 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
     paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
     renewalHistory: [],
+    // Carry over the face photo captured during QR self-registration so it's
+    // available for Hikvision face enrollment on the next device sync.
+    ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
   });
 
   await db.update(applicationsTable).set({

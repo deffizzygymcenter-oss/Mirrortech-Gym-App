@@ -97,6 +97,22 @@ function paramStr(p: string | string[]): string {
   return Array.isArray(p) ? p[0] : p;
 }
 
+/**
+ * Fetch a remote image (e.g. a Cloudinary photoUrl) and return it as a base64
+ * string, so it can be pushed as a face template even when no local disk
+ * cache or request-body photo is available.
+ */
+async function fetchPhotoAsBase64(url: string): Promise<string | undefined> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return undefined;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.toString("base64");
+  } catch {
+    return undefined;
+  }
+}
+
 const SCRIPT_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../scripts/discover-hikvision.mjs",
@@ -649,11 +665,16 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
   // Use card from request body OR from stored member credential
   const cardNo: string | undefined = (req.body as { cardNo?: string }).cardNo ?? (member.cardNo as string | undefined);
 
-  // Use face photo from request body OR from persisted face file on disk
+  // Use face photo from request body, OR persisted face file on disk,
+  // OR the member's Cloudinary photo (captured during onboarding, QR
+  // registration, or Face ID enrollment).
   const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
   let photoBase64 = bodyPhoto;
   if (!photoBase64 && fs.existsSync(faceFilePath)) {
     photoBase64 = fs.readFileSync(faceFilePath).toString("base64");
+  }
+  if (!photoBase64 && member.photoUrl) {
+    photoBase64 = await fetchPhotoAsBase64(member.photoUrl);
   }
 
   const results: { deviceId: string; deviceName: string; userPush: boolean; cardPush?: boolean; facePush?: boolean; error?: string }[] = [];
@@ -702,18 +723,20 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     const patch: Record<string, unknown> = { lastSyncedAt: new Date().toISOString() };
     if (cardNo) patch.cardNo = cardNo;
     const anyFaceSynced = results.some((r) => r.facePush);
-    if (bodyPhoto && anyFaceSynced) {
+    if (photoBase64 && anyFaceSynced) {
       // Save face photo to disk for future re-sync without re-upload
       // Strip data URL prefix (data:image/jpeg;base64,...) before writing raw bytes
       try {
-        const pureB64 = bodyPhoto.includes(",") ? bodyPhoto.split(",")[1] : bodyPhoto;
+        const pureB64 = photoBase64.includes(",") ? photoBase64.split(",")[1] : photoBase64;
         fs.mkdirSync(FACES_DIR, { recursive: true });
         fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
       } catch { /* non-fatal */ }
       patch.hasFaceEnrolled = true;
 
-      // Also upload to Cloudinary for permanent cloud storage of face photo
-      if (isCloudinaryConfigured()) {
+      // Also upload to Cloudinary for permanent cloud storage of face photo,
+      // unless we already sourced the photo from the member's existing
+      // Cloudinary photoUrl (no need to re-upload the same image).
+      if (bodyPhoto && isCloudinaryConfigured()) {
         try {
           const cloudResult = await uploadToCloudinary(
             bodyPhoto,
@@ -812,10 +835,23 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
       }
 
       const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
+      let photoB64: string | undefined;
       if (fs.existsSync(faceFilePath)) {
-        const photoB64 = fs.readFileSync(faceFilePath).toString("base64");
+        photoB64 = fs.readFileSync(faceFilePath).toString("base64");
+      } else if (member.photoUrl) {
+        photoB64 = await fetchPhotoAsBase64(member.photoUrl);
+      }
+      if (photoB64) {
         const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64);
         r.facePushed = faceRes.status === 200;
+        if (r.facePushed) {
+          try {
+            const pureB64 = photoB64.includes(",") ? photoB64.split(",")[1] : photoB64;
+            fs.mkdirSync(FACES_DIR, { recursive: true });
+            fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
+          } catch { /* non-fatal */ }
+          await patchMember(member.employeeNo, { hasFaceEnrolled: true });
+        }
       }
 
       if (r.pushed) {
