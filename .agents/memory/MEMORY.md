@@ -7,3 +7,4 @@
 - [Generated hooks auth getter](generated-hooks-auth-getter.md) — gym-app's Orval/React Query hooks need setAuthTokenGetter registered in main.tsx or they silently 401; raw fetch call sites mask this since they attach the token manually.
 - [Duplicated hardcoded constants](duplicated-hardcoded-constants.md) — grep for literal values across the whole app when "edits in admin tab don't show up elsewhere"; fix with one shared live-fetching store, not per-screen patches.
 - [Feature missing from parallel flow](feature-missing-from-parallel-flow.md) — a feature (DB+API+UI) wired into only one of several parallel record-creation flows; grep the field name app-wide to find every flow that needs it.
+- [Hikvision sync always-200 bug](hikvision-sync-always-200.md) — device sync routes returned HTTP 200 even when every device push failed; frontend only checked res.ok, so failures showed as false "success" toasts.

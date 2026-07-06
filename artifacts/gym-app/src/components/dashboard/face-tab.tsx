@@ -34,9 +34,9 @@ async function uploadFaceBase64(memberId: string, base64: string): Promise<void>
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ photoBase64: base64 }),
   });
-  if (!res.ok) {
-    const d = await res.json() as { error?: string };
-    throw new Error(d.error || "Upload failed");
+  const d = await res.json() as { error?: string; success?: boolean };
+  if (!res.ok || d.success === false) {
+    throw new Error(d.error || "Face was not accepted by any device — check device connection");
   }
 }
 

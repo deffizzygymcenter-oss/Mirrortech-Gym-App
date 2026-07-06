@@ -648,7 +648,11 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
 router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: Response) => {
   const devices = await loadDevices();
   if (!devices.length) {
-    return void res.json({ results: [], message: "No devices configured" });
+    return void res.status(502).json({
+      results: [],
+      success: false,
+      error: "No Hikvision devices configured — add a device in Access Control first",
+    });
   }
   const members = await readAllMembers();
   const member = members.find(
@@ -750,7 +754,46 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     await patchMember(member.employeeNo, patch);
   }
 
-  res.json({ results, synced: results.filter((r) => r.userPush).length, total: devices.length });
+  // Determine whether the credentials the caller actually asked to sync made
+  // it onto at least one device. A device being unreachable/erroring should
+  // NEVER be reported to the client as a success — that silently hides
+  // failures (e.g. member "enrolled" in the UI but nothing on the physical
+  // device, and hasFaceEnrolled never actually gets set).
+  const anyUserSynced = results.some((r) => r.userPush);
+  const faceRequested = !!photoBase64;
+  const cardRequested = !!cardNo;
+  const faceOk = !faceRequested || results.some((r) => r.facePush);
+  const cardOk = !cardRequested || results.some((r) => r.cardPush);
+  const success = anyUserSynced && faceOk && cardOk;
+
+  let error: string | undefined;
+  if (!success) {
+    const deviceErrors = results
+      .filter((r) => r.error)
+      .map((r) => `${r.deviceName}: ${r.error}`)
+      .join("; ");
+    if (!anyUserSynced) {
+      error = deviceErrors
+        ? `Could not reach any device (${deviceErrors})`
+        : "Could not reach any configured device";
+    } else if (faceRequested && !faceOk) {
+      error = deviceErrors
+        ? `Face photo was not accepted by any device (${deviceErrors})`
+        : "Face photo was not accepted by any device";
+    } else if (cardRequested && !cardOk) {
+      error = deviceErrors
+        ? `Card was not accepted by any device (${deviceErrors})`
+        : "Card was not accepted by any device";
+    }
+  }
+
+  res.status(success ? 200 : 502).json({
+    results,
+    synced: results.filter((r) => r.userPush).length,
+    total: devices.length,
+    success,
+    ...(error ? { error } : {}),
+  });
 });
 
 /* ── Member sync status across all devices ────────────────────────────────── */

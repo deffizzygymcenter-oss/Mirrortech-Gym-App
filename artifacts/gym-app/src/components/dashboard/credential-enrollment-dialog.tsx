@@ -452,6 +452,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [showWebcam, setShowWebcam] = useState(false);
   const [syncResults, setSyncResults] = useState<SyncResult[] | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [deviceStatuses, setDeviceStatuses] = useState<DeviceStatus[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
@@ -466,6 +467,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
     setPhotoDataUrl(null);
     setShowWebcam(false);
     setSyncResults(null);
+    setSyncError(null);
     setDeviceStatuses(null);
   };
 
@@ -500,15 +502,18 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
     if (!member) return;
     setLoading(true);
     setSyncResults(null);
+    setSyncError(null);
     try {
       const body: Record<string, unknown> = {};
       if (section === "rfid" && cardNo.trim()) body.cardNo = cardNo.trim();
       if (section === "face" && photoDataUrl) body.photoBase64 = photoDataUrl;
       const r = await apiPost(`/api/hik/members/${member.id}/sync-to-devices`, body);
       setSyncResults(r.results ?? []);
+      if (r.success === false) setSyncError(r.error || "Sync failed — nothing was pushed to any device");
       await loadStatus();
     } catch {
       setSyncResults([]);
+      setSyncError("Network error — could not reach the server");
     } finally {
       setLoading(false);
     }
@@ -518,13 +523,16 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
     if (!member) return;
     setSyncAllLoading(true);
     setSyncResults(null);
+    setSyncError(null);
     try {
       // Empty body — server uses stored cardNo + stored face file from disk
       const r = await apiPost(`/api/hik/members/${member.id}/sync-to-devices`, {});
       setSyncResults(r.results ?? []);
+      if (r.success === false) setSyncError(r.error || "Sync failed — nothing was pushed to any device");
       await loadStatus();
     } catch {
       setSyncResults([]);
+      setSyncError("Network error — could not reach the server");
     } finally {
       setSyncAllLoading(false);
     }
@@ -691,6 +699,12 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
             <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
               <Zap className="h-3.5 w-3.5 text-primary" /> Sync Results
             </div>
+            {syncError && (
+              <div className="flex items-start gap-2 border border-destructive/40 bg-destructive/10 rounded-sm p-2.5">
+                <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
+                <p className="text-xs font-mono text-destructive">{syncError}</p>
+              </div>
+            )}
             {syncResults.length === 0 ? (
               <p className="text-xs font-mono text-muted-foreground text-center py-2">No devices configured in the system.</p>
             ) : (
