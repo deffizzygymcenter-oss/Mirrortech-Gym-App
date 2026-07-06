@@ -6,15 +6,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { PACKAGES, usePackages } from "@/lib/packages-store";
+
+export { PACKAGES };
 
 // ─── Shared constants ─────────────────────────────────────────────────────────
-
-export const PACKAGES = [
-  { name: "Monthly Basic",   price: 2500,  months: 1  },
-  { name: "Monthly Premium", price: 4500,  months: 1  },
-  { name: "Quarterly",       price: 10000, months: 3  },
-  { name: "Annual",          price: 35000, months: 12 },
-] as const;
 
 export const PAYMENT_METHODS = [
   { key: "cash",  label: "Cash",          Icon: Banknote   },
@@ -123,6 +119,7 @@ interface RenewDialogProps {
 }
 
 export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
+  usePackages();
   const today = new Date().toISOString().slice(0, 10);
   const [packageName, setPackageName] = useState(member.packageName || "");
   const [startDate, setStartDate] = useState(today);

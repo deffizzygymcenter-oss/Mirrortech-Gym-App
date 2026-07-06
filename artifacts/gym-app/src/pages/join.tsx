@@ -4,13 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { WebcamCapture } from "@/components/webcam-capture";
-
-const PACKAGES = [
-  { name: "Monthly Basic",   price: 2500,  months: 1,  desc: "Full gym access · 1 month" },
-  { name: "Monthly Premium", price: 4500,  months: 1,  desc: "Full access + classes · 1 month" },
-  { name: "Quarterly",       price: 10000, months: 3,  desc: "Full access + classes · 3 months" },
-  { name: "Annual",          price: 35000, months: 12, desc: "All-in · 12 months · best value" },
-];
+import { PACKAGES, usePackages, packageDesc } from "@/lib/packages-store";
 
 const FITNESS_GOALS = ["Weight Loss", "Muscle Gain", "General Fitness", "Bodybuilding", "Rehabilitation"];
 
@@ -138,6 +132,7 @@ function Field({ label, value, onChange, type = "text", placeholder = "", icon, 
 }
 
 export default function JoinPage() {
+  usePackages();
   const [step, setStep] = useState(1);
   const [form, setForm] = useState<FormData>(EMPTY);
   const [facePhoto, setFacePhoto] = useState<string | null>(null);
@@ -301,7 +296,7 @@ export default function JoinPage() {
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
-                            <div className="text-xs font-mono text-muted-foreground mt-0.5">{pkg.desc}</div>
+                            <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
                           </div>
                           <div className="text-right flex-shrink-0">
                             <div className={`font-display font-bold text-lg ${selected ? "text-primary" : "text-foreground"}`}>GH₵{pkg.price.toLocaleString()}</div>

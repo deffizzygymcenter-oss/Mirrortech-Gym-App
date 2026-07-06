@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
+import { PACKAGES, usePackages } from "@/lib/packages-store";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,13 +40,6 @@ interface Application {
   emergencyPhone: string;
   employeeNo?: string;
 }
-
-const PACKAGES = [
-  { name: "Monthly Basic",   price: 2500,  months: 1  },
-  { name: "Monthly Premium", price: 4500,  months: 1  },
-  { name: "Quarterly",       price: 10000, months: 3  },
-  { name: "Annual",          price: 35000, months: 12 },
-];
 
 const PAYMENT_METHODS = [
   { key: "cash",  label: "Cash",          Icon: Banknote   },
@@ -985,6 +979,7 @@ function RenewPanel({ onRenewed }: { onRenewed: () => void }) {
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
 export default function QrStudioTab() {
+  usePackages();
   const [registrationUrl, setRegistrationUrl] = useState(() => {
     return `${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/join`;
   });

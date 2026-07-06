@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { useUpsertMember, useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
+import { PACKAGES, usePackages, packageColor, packageDesc } from "@/lib/packages-store";
 
 interface FormData {
   name: string; phone: string; email: string;
@@ -30,13 +31,6 @@ const EMPTY: FormData = {
   credentialType: "qr",
   paymentMethod: "cash", paymentAmount: "", paymentRef: "",
 };
-
-const PACKAGES = [
-  { name: "Monthly Basic",   price: 2500,  months: 1,  color: "border-border",       desc: "Full gym access · 1 month" },
-  { name: "Monthly Premium", price: 4500,  months: 1,  color: "border-secondary/50", desc: "Full access + classes · 1 month" },
-  { name: "Quarterly",       price: 10000, months: 3,  color: "border-primary/50",   desc: "Full access + classes · 3 months" },
-  { name: "Annual",          price: 35000, months: 12, color: "border-amber-400/50", desc: "All-in · 12 months · best value" },
-];
 
 const PAYMENT_METHODS = [
   { key: "cash",  label: "Cash",         icon: Banknote,    sub: "Physical notes/coins" },
@@ -309,15 +303,15 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {PACKAGES.map((pkg) => {
+        {PACKAGES.map((pkg, i) => {
           const selected = f.packageName === pkg.name;
           return (
             <button key={pkg.name} onClick={() => handlePackage(pkg)}
-              className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${pkg.color} bg-card hover:bg-primary/3`}`}>
+              className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${packageColor(i)} bg-card hover:bg-primary/3`}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
-                  <div className="text-xs font-mono text-muted-foreground mt-0.5">{pkg.desc}</div>
+                  <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
                 </div>
                 <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${selected ? "border-primary bg-primary/20" : "border-border"}`}>
                   {selected && <div className="w-2 h-2 rounded-full bg-primary" />}
@@ -864,15 +858,15 @@ function RenewalFlow() {
         {renewStep === 2 && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {PACKAGES.map((p) => {
+              {PACKAGES.map((p, i) => {
                 const selected = renewForm.packageName === p.name;
                 return (
                   <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${p.color} bg-card hover:bg-primary/3`}`}>
+                    className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${packageColor(i)} bg-card hover:bg-primary/3`}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{p.name}</div>
-                        <div className="text-xs font-mono text-muted-foreground mt-0.5">{p.desc}</div>
+                        <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(p)}</div>
                       </div>
                       <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${selected ? "border-primary bg-primary/20" : "border-border"}`}>
                         {selected && <div className="w-2 h-2 rounded-full bg-primary" />}
@@ -1046,6 +1040,7 @@ function RenewalFlow() {
 
 /* ── Main ── */
 export default function OnboardingTab() {
+  usePackages();
   const [mode, setMode] = useState<"new" | "renew">("new");
   const [step, setStep] = useState(1);
   const [form, setForm] = useState<FormData>(EMPTY);

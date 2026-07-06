@@ -5,3 +5,4 @@
 - [Mock UI vs. real backend](mock-ui-vs-real-backend.md) — before trusting any admin CRUD tab, verify it actually calls the API and not localStorage; disconnected mock UIs look functional but silently fail downstream.
 - [Silent frontend error swallowing](silent-frontend-error-swallowing.md) — gym-app onError/catch blocks often discard err.message and show generic "failed, try again" banners; fix that first when debugging vague failure reports.
 - [Generated hooks auth getter](generated-hooks-auth-getter.md) — gym-app's Orval/React Query hooks need setAuthTokenGetter registered in main.tsx or they silently 401; raw fetch call sites mask this since they attach the token manually.
+- [Duplicated hardcoded constants](duplicated-hardcoded-constants.md) — grep for literal values across the whole app when "edits in admin tab don't show up elsewhere"; fix with one shared live-fetching store, not per-screen patches.
