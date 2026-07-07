@@ -99,10 +99,20 @@ function printHtml(html: string) {
   doc.open();
   doc.write(html);
   doc.close();
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { document.body.removeChild(iframe); } catch { /* already removed */ }
+  };
+  // Remove iframe only AFTER the print dialog closes, not on a fixed timer
+  iframe.contentWindow?.addEventListener("afterprint", cleanup);
+  // Safety fallback: remove after 2 minutes if afterprint never fires
+  setTimeout(cleanup, 120_000);
+
   setTimeout(() => {
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
-    setTimeout(() => { try { document.body.removeChild(iframe); } catch { /* already removed */ } }, 2000);
   }, 400);
 }
 
