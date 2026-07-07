@@ -140,7 +140,6 @@ export default function JoinPage() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [termsPdfUrl, setTermsPdfUrl] = useState<string | null>(null);
 
   const set = <K extends keyof FormData>(k: K, v: FormData[K]) => setForm((f) => ({ ...f, [k]: v }));
   const today = new Date().toISOString().slice(0, 10);
@@ -172,18 +171,6 @@ export default function JoinPage() {
         body: JSON.stringify({ ...form, facePhoto }),
       });
       if (!res.ok) throw new Error("Submission failed");
-      const data = await res.json();
-      if (data.termsPdfUrl) {
-        setTermsPdfUrl(data.termsPdfUrl);
-        const a = document.createElement("a");
-        a.href = data.termsPdfUrl;
-        a.download = "iSHIELD-Gym-Terms-and-Conditions.pdf";
-        a.target = "_blank";
-        a.rel = "noopener";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }
       setSubmitted(true);
     } catch (e) {
       setError((e as Error).message || "Something went wrong. Please try again.");
@@ -217,14 +204,20 @@ export default function JoinPage() {
               </div>
             ))}
           </div>
-          {termsPdfUrl && (
-            <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground space-y-2">
-              <p>A copy of your signed Terms & Conditions has been downloaded to this device, and sent to your email and WhatsApp.</p>
-              <a href={termsPdfUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-                Download it again
-              </a>
-            </div>
-          )}
+          <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-3">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Gym Rules &amp; Regulations</div>
+            <p className="text-xs font-mono text-muted-foreground leading-relaxed">
+              Download and keep a copy of the iSHIELD Gym Rules &amp; Regulations.
+              Your email and WhatsApp will also receive them once your membership is approved.
+            </p>
+            <a
+              href="/api/terms-and-conditions.png"
+              download="iSHIELD-Gym-Rules-and-Regulations.png"
+              className="inline-flex items-center gap-2 bg-primary text-black font-mono text-xs font-bold px-4 py-2 rounded-sm hover:bg-primary/90 transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" /> Download Rules &amp; Regulations
+            </a>
+          </div>
           <p className="text-xs font-mono text-muted-foreground/50">You may now close this tab.</p>
         </div>
       </div>

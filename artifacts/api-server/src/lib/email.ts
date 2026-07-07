@@ -84,6 +84,52 @@ Our front desk team will review your application shortly and get you set up.
   if (error) throw new Error(error.message);
 }
 
+export async function sendApprovalEmail(member: {
+  name: string;
+  email: string;
+  employeeNo: string;
+  packageName: string;
+  startDate: string;
+  endDate: string;
+  termsImageBuffer: Buffer;
+}): Promise<void> {
+  if (!member.email || !member.email.includes("@")) return;
+  const resend = getClient();
+  const subject = `🎉 Welcome to iSHIELD Gym, ${member.name}!`;
+  const text = `Hi ${member.name}!
+
+Congratulations — your membership at iSHIELD Gym & Fitness Center has been approved!
+
+Membership Details:
+• Member No: ${member.employeeNo}
+• Package: ${member.packageName}
+• Start Date: ${member.startDate}
+• Expiry Date: ${member.endDate}
+
+Attached are the iSHIELD Gym Rules & Regulations. Please review them carefully and abide by them at all times.
+
+Please visit the front desk to collect your access credential (QR code / card / biometric).
+
+We look forward to seeing you reach your fitness goals! 💪
+
+— The iSHIELD Gym Team`;
+  const { error } = await resend.emails.send({
+    from: FROM,
+    to: member.email,
+    subject,
+    text,
+    html: htmlWrap(text),
+    attachments: [
+      {
+        filename: "iSHIELD-Gym-Rules-and-Regulations.png",
+        content: member.termsImageBuffer,
+        contentType: "image/png",
+      },
+    ],
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function sendWelcomeEmail(member: {
   name: string;
   email: string;

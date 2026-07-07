@@ -1,12 +1,27 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
+import fs from "fs";
+import path from "path";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { sendWhatsApp, sendWhatsAppDocument } from "../lib/whatsapp.js";
-import { sendTermsAcceptedEmail } from "../lib/email.js";
-import { uploadToCloudinary, uploadRawToCloudinary } from "../lib/cloudinary.js";
-import { generateTermsPdf } from "../lib/terms-pdf.js";
+import { sendApprovalEmail } from "../lib/email.js";
+import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
+
+// URL members receive to download the T&C image via WhatsApp.
+// Render sets RENDER_EXTERNAL_URL automatically; fall back to the known prod URL.
+const TERMS_IMAGE_PUBLIC_URL =
+  (process.env.RENDER_EXTERNAL_URL || "https://ishield-app.onrender.com") +
+  "/api/terms-and-conditions.png";
+
+function readTermsImage(): Buffer | null {
+  try {
+    return fs.readFileSync(path.resolve(process.cwd(), "public", "terms-and-conditions.png"));
+  } catch {
+    return null;
+  }
+}
 
 export interface Application {
   id: string; status: "pending" | "approved" | "declined";
@@ -105,7 +120,7 @@ router.post("/applications", async (req: Request, res: Response) => {
     }
   }
 
-  const pdfData = {
+  const trimmed = {
     name: name.trim(), phone: phone.trim(), email: (email ?? "").trim(),
     packagePreference: (packagePreference ?? "").trim(),
     emergencyName: (emergencyName ?? "").trim(), emergencyPhone: (emergencyPhone ?? "").trim(),
@@ -116,47 +131,26 @@ router.post("/applications", async (req: Request, res: Response) => {
     doctorPhone: (doctorPhone ?? "").trim(), fitnessGoals: fitnessGoals ?? [],
     preferredWorkoutTime: (preferredWorkoutTime ?? "").trim(),
     termsSignatureName: termsSignatureName.trim(),
-    termsAcceptedAt: termsAcceptedAt.toLocaleString("en-GH", { dateStyle: "long", timeStyle: "short" }),
   };
 
-  let pdfBuffer: Buffer | null = null;
-  let termsPdfUrl: string | undefined;
-  try {
-    pdfBuffer = await generateTermsPdf(pdfData);
-    const uploaded = await uploadRawToCloudinary(pdfBuffer, `terms-${id}`);
-    if (uploaded) termsPdfUrl = uploaded.url;
-  } catch (err) {
-    req.log.warn({ err }, "Failed to generate/upload terms PDF");
-  }
-
   await db.insert(applicationsTable).values({
-    id, name: pdfData.name, phone: pdfData.phone,
-    email: pdfData.email, packagePreference: pdfData.packagePreference,
+    id, name: trimmed.name, phone: trimmed.phone,
+    email: trimmed.email, packagePreference: trimmed.packagePreference,
     preferredStartDate: (preferredStartDate ?? "").trim(),
-    emergencyName: pdfData.emergencyName, emergencyPhone: pdfData.emergencyPhone,
-    emergencyRelationship: pdfData.emergencyRelationship,
-    medicalConditions: pdfData.medicalConditions, currentMedication: pdfData.currentMedication,
-    allergies: pdfData.allergies, bloodPressureHistory: pdfData.bloodPressureHistory,
-    heartCondition: pdfData.heartCondition, doctorName: pdfData.doctorName, doctorPhone: pdfData.doctorPhone,
-    fitnessGoals: pdfData.fitnessGoals, preferredWorkoutTime: pdfData.preferredWorkoutTime,
-    facePhotoUrl, termsAcceptedAt, termsSignatureName: pdfData.termsSignatureName, termsPdfUrl,
+    emergencyName: trimmed.emergencyName, emergencyPhone: trimmed.emergencyPhone,
+    emergencyRelationship: trimmed.emergencyRelationship,
+    medicalConditions: trimmed.medicalConditions, currentMedication: trimmed.currentMedication,
+    allergies: trimmed.allergies, bloodPressureHistory: trimmed.bloodPressureHistory,
+    heartCondition: trimmed.heartCondition, doctorName: trimmed.doctorName, doctorPhone: trimmed.doctorPhone,
+    fitnessGoals: trimmed.fitnessGoals, preferredWorkoutTime: trimmed.preferredWorkoutTime,
+    facePhotoUrl, termsAcceptedAt, termsSignatureName: trimmed.termsSignatureName,
   });
   const row = (await db.select().from(applicationsTable).where(eq(applicationsTable.id, id)).limit(1))[0];
 
-  if (pdfBuffer && pdfData.email) {
-    sendTermsAcceptedEmail({ name: pdfData.name, email: pdfData.email, pdfBuffer })
-      .catch((err) => logger.warn({ err }, "Failed to email terms PDF"));
-  }
-  if (termsPdfUrl && pdfData.phone) {
-    sendWhatsAppDocument(
-      pdfData.phone,
-      `🎉 Thanks for registering with iSHIELD Gym, ${pdfData.name}! Attached is a copy of the Terms & Conditions you agreed to. Our front desk will be in touch shortly.`,
-      termsPdfUrl,
-      "iSHIELD-Gym-Terms-and-Conditions.pdf"
-    ).catch((err) => logger.warn({ err }, "Failed to WhatsApp terms PDF"));
-  }
+  // Email and WhatsApp are sent after the member is APPROVED, not at submission.
+  // The T&C image is available for immediate download on the success screen via /api/terms-and-conditions.png
 
-  res.json({ success: true, application: serialize(row), termsPdfUrl });
+  res.json({ success: true, application: serialize(row) });
 });
 
 /* ── GET /applications/next-member-no (staff) ────────────────────────────── */
@@ -220,11 +214,24 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
   }).where(eq(applicationsTable.id, String(req.params.id)));
 
+  const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
+  const welcomeText = `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the iSHIELD Gym Rules & Regulations — please read them carefully.\n\n💪 iSHIELD Gym & Fitness Center`;
+
+  const termsBuffer = readTermsImage();
+
+  if (app.email && termsBuffer) {
+    sendApprovalEmail({
+      name: app.name, email: app.email, employeeNo,
+      packageName: app.packagePreference, startDate: start, endDate,
+      termsImageBuffer: termsBuffer,
+    }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
+  }
+
   if (app.phone) {
-    const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
-    sendWhatsApp(app.phone,
-      `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\n💪 iSHIELD Gym & Fitness Center`
-    ).catch(() => {});
+    const notifier = termsBuffer
+      ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "iSHIELD-Gym-Rules-and-Regulations.png")
+      : sendWhatsApp(app.phone, welcomeText);
+    notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
   }
 
   const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);
