@@ -531,6 +531,39 @@ export class HikvisionClient {
           beginTime: `${user.startDate || today}T00:00:00`,
           endTime: `${user.endDate || nextYear}T23:59:59`,
         },
+        // doorRight + RightPlan are required on DS-K1T-series terminals to
+        // grant actual door-opening permission. Without these the device
+        // recognises the face/card but shows "No Permission" at the door.
+        // planTemplateNo "1" is the factory-default "All Day" time template
+        // present on every Hikvision terminal out of the box — the same plan
+        // that the device's local-UI enrollment auto-assigns.
+        doorRight: "1",
+        RightPlan: [{ doorNo: 1, planTemplateNo: "1" }],
+      },
+    });
+  }
+
+  // Assign door-opening permission to a user that already exists on the device
+  // (e.g. enrolled before this fix was in place). Safe to call on users that
+  // already have the right plan — the device simply overwrites with the same value.
+  async assignDoorPermission(
+    employeeNo: string,
+    opts?: { startDate?: string; endDate?: string },
+  ): Promise<HikvisionResponse> {
+    // The device requires userType AND Valid even on patch-only calls.
+    const today = new Date().toISOString().slice(0, 10);
+    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
+      UserInfo: {
+        employeeNo,
+        userType: "normal",
+        Valid: {
+          enable: true,
+          beginTime: `${opts?.startDate || today}T00:00:00`,
+          endTime: `${opts?.endDate || nextYear}T23:59:59`,
+        },
+        doorRight: "1",
+        RightPlan: [{ doorNo: 1, planTemplateNo: "1" }],
       },
     });
   }

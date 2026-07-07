@@ -23,6 +23,21 @@ with a `multipart/form-data` body containing two **named** parts:
 
 The `employeeNo` must already exist as a device user (via `createUser` / `UserInfo/SetUp`) **before** the face upload call, or the device returns `subStatusCode: "employeeNoNotExist"`. Always create the user first, then upload the face.
 
+## Door permission — required or device shows "No Permission" at door
+
+Simply creating a user + uploading a face is NOT enough for door access. The device recognises the face/card but shows **"No Permission"** unless the user has a `RightPlan` assignment. Include these fields in the `UserInfo/SetUp` body:
+
+```json
+"doorRight": "1",
+"RightPlan": [{ "doorNo": 1, "planTemplateNo": "1" }]
+```
+
+`planTemplateNo: "1"` is the factory-default "All Day" time template on every Hikvision terminal — the same plan the device's local-UI enrollment assigns automatically. This is why members enrolled via the physical touchscreen work but ISAPI-only enrollments didn't.
+
+**Also required even on patch calls:** `userType` AND `Valid` must be present, or the device rejects with `MessageParametersLack`. The `assignDoorPermission` method on `HikvisionClient` handles this correctly.
+
+**Fixing existing members enrolled without this:** `createUser` uses `SetUp` which is an upsert — re-running sync-to-devices on any member will update their `RightPlan` on the device automatically. No separate migration needed; just re-sync affected members via the UI.
+
 ## Timing/auth quirk (real hardware, not a code bug)
 
 The real device — accessed over an ngrok tunnel in this deployment — intermittently rejects an immediate face upload right after a user/card write with either:
