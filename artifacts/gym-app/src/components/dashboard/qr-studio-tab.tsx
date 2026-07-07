@@ -39,6 +39,7 @@ interface Application {
   emergencyName: string;
   emergencyPhone: string;
   employeeNo?: string;
+  facePhotoUrl?: string;
 }
 
 const PAYMENT_METHODS = [
@@ -87,6 +88,24 @@ function receiptNo(): string {
   return `RCP-${Date.now().toString(36).toUpperCase()}`;
 }
 
+// ─── Print helper — uses a hidden iframe so popup blockers can't interfere ────
+
+function printHtml(html: string) {
+  const iframe = document.createElement("iframe");
+  iframe.style.cssText = "position:fixed;width:0;height:0;border:0;left:-9999px;top:-9999px;visibility:hidden";
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument ?? iframe.contentWindow?.document;
+  if (!doc) { document.body.removeChild(iframe); return; }
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => { try { document.body.removeChild(iframe); } catch { /* already removed */ } }, 2000);
+  }, 400);
+}
+
 // ─── Print receipt helper (reuses the same style as onboarding) ───────────────
 
 function printApprovalReceipt(app: Application, approval: {
@@ -98,9 +117,7 @@ function printApprovalReceipt(app: Application, approval: {
   const paid = approval.paymentAmount;
   const balance = paid - (pkg?.price ?? 0) - (approval.registrationFeeCharged ?? 0);
   const now = new Date();
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html><html><head><title>Receipt ${rno}</title>
+  printHtml(`<!DOCTYPE html><html><head><title>Receipt ${rno}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:monospace;font-size:12px;width:300px;margin:0 auto;padding:10px;background:#fff;color:#000}
@@ -155,9 +172,7 @@ ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance 
   ─────────────────────<br>
   Authorised Signature: _________________
 </div>
-<script>setTimeout(function(){window.print()},400);<\/script>
 </body></html>`);
-  win.document.close();
 }
 
 // ─── Approve Dialog ───────────────────────────────────────────────────────────
@@ -259,8 +274,6 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const cashIn = Number(cashReceived) || 0;
   const change = cashIn - feeCharged;
 
-  const needsBiometric = credentialType === "fingerprint" || credentialType === "face";
-
   if (approved) {
     return (
       <>
@@ -270,8 +283,10 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="flex flex-col items-center gap-3 text-center py-4">
-              <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
-                <CheckCircle className="h-8 w-8 text-primary" />
+              <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center overflow-hidden">
+                {app.facePhotoUrl
+                  ? <img src={app.facePhotoUrl} alt={app.name} className="w-full h-full object-cover" />
+                  : <CheckCircle className="h-8 w-8 text-primary" />}
               </div>
               <div>
                 <div className="font-display font-bold text-foreground text-lg">{app.name}</div>
@@ -296,12 +311,12 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               ))}
             </div>
 
-            {needsBiometric && newMember && (
+            {newMember && (
               <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-3">
                 <Fingerprint className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <div className="text-xs font-mono font-bold text-amber-400">{credentialType === "fingerprint" ? "Fingerprint" : "Face ID"} enrollment needed</div>
-                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">Enroll biometric credential now or later from the Members tab.</div>
+                  <div className="text-xs font-mono font-bold text-amber-400">Enroll access credential</div>
+                  <div className="text-[11px] font-mono text-muted-foreground mt-0.5">Enroll face, fingerprint, or RFID card now or later from the Members tab.</div>
                 </div>
                 <Button size="sm" variant="outline" onClick={() => setEnrollOpen(true)}
                   className="flex-shrink-0 rounded-none border-amber-400/40 text-amber-400 hover:bg-amber-400/10 font-mono text-[10px] px-2 py-1">
@@ -342,6 +357,11 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
         {/* Applicant summary */}
         <div className="border border-border bg-background/50 rounded-sm p-4 space-y-2">
           <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3">Applicant Details</div>
+          {app.facePhotoUrl && (
+            <div className="flex justify-center pb-2">
+              <img src={app.facePhotoUrl} alt={app.name} className="w-20 h-20 rounded-sm object-cover border border-border" />
+            </div>
+          )}
           {[
             { Icon: Users,   label: app.name },
             { Icon: Phone,   label: app.phone },
@@ -537,8 +557,10 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
     <>
       <div className="border border-border bg-card/50 rounded-sm overflow-hidden">
         <div className="p-3 flex items-start gap-3">
-          <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary text-sm">
-            {app.name.slice(0, 2).toUpperCase()}
+          <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary text-sm overflow-hidden">
+            {app.facePhotoUrl
+              ? <img src={app.facePhotoUrl} alt={app.name} className="w-full h-full object-cover" />
+              : app.name.slice(0, 2).toUpperCase()}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-start gap-2">
@@ -620,9 +642,7 @@ function printRenewalReceipt(
   const paid = renewal.paymentAmount;
   const balance = paid - (pkg?.price ?? 0);
   const now = new Date();
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html><html><head><title>Renewal ${rno}</title>
+  printHtml(`<!DOCTYPE html><html><head><title>Renewal ${rno}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}
   body{font-family:monospace;font-size:12px;width:300px;margin:0 auto;padding:10px;background:#fff;color:#000}
@@ -674,9 +694,7 @@ ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance 
   ─────────────────────<br>
   Authorised Signature: _________________
 </div>
-<script>setTimeout(function(){window.print()},400);<\/script>
 </body></html>`);
-  win.document.close();
 }
 
 // ─── Renew Dialog ─────────────────────────────────────────────────────────────
