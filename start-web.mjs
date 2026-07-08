@@ -1,8 +1,12 @@
 import { spawn } from "child_process";
+import path from "path";
+import { fileURLToPath } from "url";
 
-const proc = spawn("pnpm", ["--filter", "@workspace/gym-app", "run", "serve"], {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const script = path.join(__dirname, "proxy-server.mjs");
+
+const proc = spawn(process.execPath, [script], {
   stdio: "inherit",
-  shell: true,
   env: { ...process.env },
 });
 
