@@ -1,0 +1,34 @@
+PS C:\ishield> $env:PORT=23457
+PS C:\ishield> $env:BASE_PATH="/"
+PS C:\ishield> pnpm --filter @workspace/gym-app run build
+
+> @workspace/gym-app@0.0.0 build C:\ishield\artifacts\gym-app
+> vite build --config vite.config.ts
+
+vite v7.3.5 building client environment for production...
+src/components/ui/tooltip.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/label.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/sheet.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+src/components/ui/select.tsx (2:0): Error when using sourcemap for reporting an error: Can't resolve original location of error.
+✓ 2480 modules transformed.
+dist/public/index.html                     1.54 kB │ gzip:   0.59 kB
+dist/public/assets/index-CB5es-kK.css    136.50 kB │ gzip:  20.33 kB
+dist/public/assets/index-BVOLXqip.js   1,347.16 kB │ gzip: 360.23 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 15.44s
+PS C:\ishield> pm2 restart all
+Use --update-env to update environment variables
+[PM2] Applying action restartProcessId on app [all](ids: [ 0, 5 ])
+[PM2] [ishield-web](0) ✓
+[PM2] [ishield-tunnel](5) ✓
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 5  │ ishield-tunnel    │ fork     │ 769  │ online    │ 0%       │ 30.6mb   │
+│ 0  │ ishield-web       │ fork     │ 14   │ online    │ 0%       │ 50.6mb   │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 48.8% | ram usage: 80% |
