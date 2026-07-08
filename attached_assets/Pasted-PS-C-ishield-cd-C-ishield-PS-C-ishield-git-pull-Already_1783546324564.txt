@@ -1,0 +1,44 @@
+PS C:\ishield> cd C:\ishield
+PS C:\ishield> git pull
+Already up to date.
+PS C:\ishield> pm2 delete ishield-api
+[PM2] Applying action deleteProcessId on app [ishield-api](ids: [ 13 ])
+[PM2] [ishield-api](13) ✓
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 22.4mb   │
+│ 8  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 6.5mb    │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 49.5% | ram usage: 85.5% |
+PS C:\ishield> pm2 start ecosystem.config.cjs --only ishield-api
+[PM2][WARN] Applications ishield-api not running, starting...
+[PM2] App [ishield-api] launched (1 instances)
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 14 │ ishield-api       │ fork     │ 1    │ stopped   │ 0%       │ 0b       │
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 22.4mb   │
+│ 8  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 6.5mb    │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 49.5% | ram usage: 85.5% |
+PS C:\ishield> pm2 list
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 14 │ ishield-api       │ fork     │ 12   │ stopped   │ 0%       │ 0b       │
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 22.4mb   │
+│ 8  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 6.5mb    │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 49.5% | ram usage: 85.5% |
+PS C:\ishield> pm2 save
+[PM2] Saving current process list...
+[PM2] Successfully saved in C:\pm2_home\dump.pm2
+PS C:\ishield> Invoke-WebRequest -Uri http://localhost:8080/api/hik/devices | Select-Object -ExpandProperty Content
+Invoke-WebRequest : Unable to connect to the remote server
+At line:1 char:1
++ Invoke-WebRequest -Uri http://localhost:8080/api/hik/devices | Select ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (System.Net.HttpWebRequest:HttpWebRequest) [Invoke-WebRequest], WebExc
+   eption
+    + FullyQualifiedErrorId : WebCmdletWebResponseException,Microsoft.PowerShell.Commands.InvokeWebRequestCommand
