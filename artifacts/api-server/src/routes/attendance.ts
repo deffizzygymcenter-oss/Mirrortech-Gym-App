@@ -130,22 +130,55 @@ function detectDirection(event: Record<string, unknown>): string {
 }
 
 async function buildRecord(event: Record<string, unknown>, device: Device | null) {
-  const empNo = (event.employeeNo as string) || "";
+  // Hikvision ISAPI push events nest access-control fields under AccessControllerEvent.
+  // Plain/manual POST events may have fields at the top level.
+  const acs = ((event.AccessControllerEvent ?? event.CardHolderTrafficEvent ?? {}) as Record<string, unknown>);
+
+  // employeeNoString is Hikvision's actual field name; fall back to employeeNo for manual posts
+  const empNo = String(
+    acs.employeeNoString ?? acs.employeeNo ??
+    event.employeeNoString ?? event.employeeNo ?? ""
+  );
   const member = empNo ? await lookupMember(empNo) : null;
   const membershipStatus = getMembershipStatus(member);
-  const ts = (event.time as string) || (event.timestamp as string) || new Date().toISOString();
+
+  // Timestamp: Hikvision sends dateTime at top level, manual posts use time/timestamp
+  const ts = String(event.dateTime ?? acs.time ?? event.time ?? event.timestamp ?? "");
+  const timestamp = ts ? new Date(ts) : new Date();
+
+  // Card number
+  const cardNo = String(acs.cardNo ?? event.cardNo ?? "");
+
+  // Name: prefer nested field, fall back to member name from DB
+  const name = String(acs.name ?? event.name ?? "") || member?.name || "";
+
+  // Credential type: Hikvision sends currentVerifyMode inside acs
+  const credentialType = String(acs.currentVerifyMode ?? acs.cardType ?? event.credentialType ?? "") || detectCredType({ ...event, ...acs });
+
+  // Door number
+  const doorNo = Number(acs.doorNo ?? event.doorNo ?? 0);
+
+  // Direction: Hikvision uses flapsDirection ("forward"=entry, "backward"=exit) or type
+  const rawDir = String(acs.flapsDirection ?? acs.type ?? event.direction ?? "").toLowerCase();
+  const direction =
+    rawDir === "forward" || rawDir === "entry" || rawDir === "in" ? "entry" :
+    rawDir === "backward" || rawDir === "exit" || rawDir === "out" ? "exit" :
+    detectDirection({ ...event, ...acs });
+
+  const eventType = String(event.eventType ?? acs.type ?? event.type ?? "");
+
   return {
     id: crypto.randomUUID(),
-    timestamp: new Date(ts),
+    timestamp,
     employeeNo: empNo,
-    name: (event.name as string) || member?.name || "",
-    cardNo: (event.cardNo as string) || "",
-    credentialType: (event.credentialType as string) || detectCredType(event),
-    doorNo: (event.doorNo as number) ?? 0,
-    deviceId: device?.id || (event.deviceId as string) || "",
-    deviceName: device?.name || (event.deviceName as string) || "",
-    direction: (event.direction as string) || detectDirection(event),
-    eventType: (event.type as string) || (event.eventType as string) || "",
+    name,
+    cardNo,
+    credentialType,
+    doorNo,
+    deviceId: device?.id || String(event.deviceId ?? ""),
+    deviceName: device?.name || String(acs.deviceName ?? event.deviceName ?? ""),
+    direction,
+    eventType,
     membershipStatus,
     membershipExpiry: member?.endDate || null,
     memberPackage: member?.packageName || null,
@@ -157,7 +190,11 @@ const seenEventKeys = new Set<string>();
 setInterval(() => seenEventKeys.clear(), 3600000);
 
 export async function logEvent(event: Record<string, unknown>, device: Device | null) {
-  const key = `${event.time || event.timestamp}|${event.employeeNo}|${event.doorNo}`;
+  const acs2 = ((event.AccessControllerEvent ?? event.CardHolderTrafficEvent ?? {}) as Record<string, unknown>);
+  const empNo2 = String(acs2.employeeNoString ?? acs2.employeeNo ?? event.employeeNoString ?? event.employeeNo ?? "");
+  const doorNo2 = Number(acs2.doorNo ?? event.doorNo ?? 0);
+  const ts2 = String(event.dateTime ?? acs2.time ?? event.time ?? event.timestamp ?? "");
+  const key = `${ts2}|${empNo2}|${doorNo2}`;
   if (seenEventKeys.has(key)) return null;
   seenEventKeys.add(key);
 

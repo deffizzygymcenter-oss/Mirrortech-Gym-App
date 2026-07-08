@@ -10,21 +10,13 @@ import {
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 
-/* ── Constants ─────────────────────────────────────────────────────────────── */
-const PACKAGE_PRICES: Record<string, number> = {
-  "Monthly Basic": 2500, "Monthly Premium": 4500, "Quarterly": 10000, "Annual": 35000,
-  "annual": 35000, "quarterly": 10000, "premium": 4500, "basic": 2500,
-};
-
-function inferPrice(packageName: string): number {
-  if (!packageName) return 3000;
-  const lower = packageName.toLowerCase();
-  for (const [key, price] of Object.entries(PACKAGE_PRICES)) {
-    if (lower.includes(key.toLowerCase())) return price;
-  }
-  const match = packageName.match(/[\d,]+/);
-  if (match) return parseInt(match[0].replace(",", ""));
-  return 3000;
+/* ── Helpers ─────────────────────────────────────────────────────────────── */
+// Use actual stored payment data rather than guessing from package name
+function memberRevenue(m: unknown): number {
+  const r = m as Record<string, unknown>;
+  const fee = typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
+  const reg = typeof r.registrationFeeCharged === "number" ? r.registrationFeeCharged : 0;
+  return fee + reg;
 }
 
 function getLast12Months(): { key: string; label: string }[] {
@@ -184,7 +176,7 @@ export default function FinancialsTab() {
     allMembers.forEach((m) => {
       if (!m.startDate) return;
       const mk = m.startDate.slice(0, 7);
-      if (buckets[mk]) { buckets[mk].revenue += inferPrice(m.packageName || ""); buckets[mk].newMembers += 1; }
+      if (buckets[mk]) { buckets[mk].revenue += memberRevenue(m); buckets[mk].newMembers += 1; }
     });
     let running = 0;
     return months.map((m) => {
@@ -199,7 +191,7 @@ export default function FinancialsTab() {
     allMembers.forEach((m) => {
       if (!m.startDate) return;
       const dk = m.startDate.slice(0, 10);
-      if (buckets[dk] !== undefined) buckets[dk] += inferPrice(m.packageName || "");
+      if (buckets[dk] !== undefined) buckets[dk] += memberRevenue(m);
     });
     return days.map((d) => ({ label: d.label, Revenue: buckets[d.key], isToday: d.key === today }));
   }, [allMembers, days, today]);
@@ -212,7 +204,7 @@ export default function FinancialsTab() {
   }, [attendanceStats]);
 
   // KPIs computed from FILTERED members
-  const totalRevenue = useMemo(() => members.reduce((s, m) => s + inferPrice(m.packageName || ""), 0), [members]);
+  const totalRevenue = useMemo(() => members.reduce((s, m) => s + memberRevenue(m), 0), [members]);
   const activeCount = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
   const expiredCount = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
   const churnRate = members.length > 0 ? Math.round((expiredCount / members.length) * 100) : 0;
@@ -249,7 +241,7 @@ export default function FinancialsTab() {
         member: m.name || m.employeeNo,
         memberNo: m.employeeNo,
         type: m.packageName || "Membership",
-        amount: inferPrice(m.packageName || ""),
+        amount: (m.paymentAmount ?? 0) + (m.registrationFeeCharged ?? 0),
         status: m.computedStatus === "active" ? "Paid" : "Expired",
         date: m.startDate ?? "",
         enrolledAt: m.createdAt ?? m.startDate ?? "",
