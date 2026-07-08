@@ -24,7 +24,7 @@ function diagnoseError(err: string | null | undefined): { label: string; hint: s
   if (e.includes("etimedout") || e.includes("timed out") || e.includes("timeout"))
     return {
       label: "Connection timed out",
-      hint: "The server cannot reach this IP. The device must be reachable from the internet — use a public IP or DDNS hostname, not a local LAN address (192.168.x.x / 10.x.x.x).",
+      hint: "The server cannot reach this IP. If using a local IP (192.168.x.x), the API server must be running on the same local network as the device.",
       kind: "route",
     };
   if (e.includes("econnrefused") || e.includes("connection refused"))
