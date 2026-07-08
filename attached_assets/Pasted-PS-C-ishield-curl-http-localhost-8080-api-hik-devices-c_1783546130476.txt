@@ -1,0 +1,82 @@
+PS C:\ishield> curl http://localhost:8080/api/hik/devices
+curl : Unable to connect to the remote server
+At line:1 char:1
++ curl http://localhost:8080/api/hik/devices
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (System.Net.HttpWebRequest:HttpWebRequest) [Invoke-WebRequest], WebExc
+   eption
+    + FullyQualifiedErrorId : WebCmdletWebResponseException,Microsoft.PowerShell.Commands.InvokeWebRequestCommand
+
+PS C:\ishield> curl -X POST http://localhost:8080/api/hik/devices/YOUR_DEVICE_ID/door/1/unlock
+Invoke-WebRequest : A parameter cannot be found that matches parameter name 'X'.
+At line:1 char:6
++ curl -X POST http://localhost:8080/api/hik/devices/YOUR_DEVICE_ID/doo ...
++      ~~
+    + CategoryInfo          : InvalidArgument: (:) [Invoke-WebRequest], ParameterBindingException
+    + FullyQualifiedErrorId : NamedParameterNotFound,Microsoft.PowerShell.Commands.InvokeWebRequestCommand
+
+PS C:\ishield> pm2 logs ishield-api --lines 30 --nostream
+[TAILING] Tailing last 30 lines for [ishield-api] process (change the value with --lines option)
+C:\pm2_home\logs\ishield-api-out.log last 30 lines:
+13|ishield |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+13|ishield | Exit status 1
+13|ishield |
+13|ishield | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+13|ishield | > export NODE_ENV=development && pnpm run build && pnpm run start
+13|ishield |
+13|ishield | C:\ishield\artifacts\api-server:
+13|ishield |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+13|ishield | Exit status 1
+13|ishield |
+13|ishield | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+13|ishield | > export NODE_ENV=development && pnpm run build && pnpm run start
+13|ishield |
+13|ishield | C:\ishield\artifacts\api-server:
+13|ishield |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+13|ishield | Exit status 1
+13|ishield |
+13|ishield | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+13|ishield | > export NODE_ENV=development && pnpm run build && pnpm run start
+13|ishield |
+13|ishield | C:\ishield\artifacts\api-server:
+13|ishield |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+13|ishield | Exit status 1
+13|ishield |
+13|ishield | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+13|ishield | > export NODE_ENV=development && pnpm run build && pnpm run start
+13|ishield |
+13|ishield | C:\ishield\artifacts\api-server:
+13|ishield |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+13|ishield | Exit status 1
+
+C:\pm2_home\logs\ishield-api-error.log last 30 lines:
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:21800) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:6972) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:20796) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:31988) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:43924) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | 'export' is not recognized as an internal or external command,
+13|ishield | operable program or batch file.
+13|ishield | (node:35224) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+13|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+13|ishield | Error: PORT environment variable is required but was not provided.
+13|ishield |     at <anonymous> (C:\ishield\artifacts\api-server\src\index.ts:10:9)
+13|ishield |     at ModuleJob.run (node:internal/modules/esm/module_job:439:25)
+13|ishield |     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+13|ishield |     at async node:internal/modules/esm/loader:643:26
