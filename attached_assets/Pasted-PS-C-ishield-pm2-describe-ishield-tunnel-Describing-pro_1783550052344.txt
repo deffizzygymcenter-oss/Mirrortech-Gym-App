@@ -1,0 +1,65 @@
+PS C:\ishield> pm2 describe ishield-tunnel
+ Describing process with id 5 - name ishield-tunnel
+┌───────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ status            │ online                                                                                                                  │
+│ name              │ ishield-tunnel                                                                                                          │
+│ namespace         │ default                                                                                                                 │
+│ version           │ N/A                                                                                                                     │
+│ restarts          │ 772                                                                                                                     │
+│ uptime            │ 2h                                                                                                                      │
+│ script path       │ C:\Users\iSHIELD\AppData\Local\Microsoft\WinGet\Links\ngrok.exe                                                         │
+│ script args       │ http 3000 --domain=croak-uselessly-habitat.ngrok-free.dev --authtoken 3FzhE8GDWZd8FJahLE3px1GDlTi_7PF4ws9W71PPw5phwDDDk │
+│ error log path    │ C:\pm2_home\logs\ishield-tunnel-error.log                                                                               │
+│ out log path      │ C:\pm2_home\logs\ishield-tunnel-out.log                                                                                 │
+│ pid path          │ C:\pm2_home\pids\ishield-tunnel-5.pid                                                                                   │
+│ interpreter       │ none                                                                                                                    │
+│ interpreter args  │ N/A                                                                                                                     │
+│ script id         │ 5                                                                                                                       │
+│ exec cwd          │ C:\ishield\artifacts\gym-app                                                                                            │
+│ exec mode         │ fork_mode                                                                                                               │
+│ node.js version   │ N/A                                                                                                                     │
+│ node env          │ N/A                                                                                                                     │
+│ watch & reload    │ ✘                                                                                                                       │
+│ unstable restarts │ 0                                                                                                                       │
+│ created at        │ 2026-07-08T20:14:37.786Z                                                                                                │
+└───────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ Divergent env variables from local env
+
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-tunnel [--lines 1000]` to display logs
+ Use `pm2 env 5` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-tunnel
+PS C:\ishield> pm2 describe ishield-tunnel
+ Describing process with id 5 - name ishield-tunnel
+┌───────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ status            │ online                                                                                                                  │
+│ name              │ ishield-tunnel                                                                                                          │
+│ namespace         │ default                                                                                                                 │
+│ version           │ N/A                                                                                                                     │
+│ restarts          │ 772                                                                                                                     │
+│ uptime            │ 2h                                                                                                                      │
+│ script path       │ C:\Users\iSHIELD\AppData\Local\Microsoft\WinGet\Links\ngrok.exe                                                         │
+│ script args       │ http 3000 --domain=croak-uselessly-habitat.ngrok-free.dev --authtoken 3FzhE8GDWZd8FJahLE3px1GDlTi_7PF4ws9W71PPw5phwDDDk │
+│ error log path    │ C:\pm2_home\logs\ishield-tunnel-error.log                                                                               │
+│ out log path      │ C:\pm2_home\logs\ishield-tunnel-out.log                                                                                 │
+│ pid path          │ C:\pm2_home\pids\ishield-tunnel-5.pid                                                                                   │
+│ interpreter       │ none                                                                                                                    │
+│ interpreter args  │ N/A                                                                                                                     │
+│ script id         │ 5                                                                                                                       │
+│ exec cwd          │ C:\ishield\artifacts\gym-app                                                                                            │
+│ exec mode         │ fork_mode                                                                                                               │
+│ node.js version   │ N/A                                                                                                                     │
+│ node env          │ N/A                                                                                                                     │
+│ watch & reload    │ ✘                                                                                                                       │
+│ unstable restarts │ 0                                                                                                                       │
+│ created at        │ 2026-07-08T20:14:37.786Z                                                                                                │
+└───────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ Divergent env variables from local env
+
+
+ Add your own code metrics: http://bit.ly/code-metrics
+ Use `pm2 logs ishield-tunnel [--lines 1000]` to display logs
+ Use `pm2 env 5` to display environment variables
+ Use `pm2 monit` to monitor CPU and Memory usage ishield-tunnel
+PS C:\ishield>
