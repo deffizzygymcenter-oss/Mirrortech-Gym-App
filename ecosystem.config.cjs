@@ -8,6 +8,9 @@
  *   [System.Environment]::SetEnvironmentVariable("SESSION_SECRET", "<any-random-string>", "Machine")
  *
  * Then restart PowerShell/terminal before running pm2 commands.
+ *
+ * Also build the API server once before starting:
+ *   node artifacts\api-server\build.mjs
  */
 module.exports = {
   apps: [
@@ -25,9 +28,10 @@ module.exports = {
     },
     {
       name: "ishield-api",
-      script: "node",
-      args: "start-api.mjs",
-      cwd: "C:\\ishield",
+      script: "artifacts/api-server/dist/index.mjs",
+      interpreter: "node",
+      interpreter_args: "--max-old-space-size=192 --enable-source-maps",
+      cwd: "C:\\ishield\\artifacts\\api-server",
       env: {
         PORT: "8080",
         NODE_ENV: "production",
