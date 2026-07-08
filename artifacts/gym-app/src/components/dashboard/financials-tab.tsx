@@ -13,10 +13,10 @@ import { Button } from "@/components/ui/button";
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
 // Use actual stored payment data rather than guessing from package name
 function memberRevenue(m: unknown): number {
+  // paymentAmount is the total collected (already includes registrationFeeCharged).
+  // Do NOT add registrationFeeCharged again — that double-counts it.
   const r = m as Record<string, unknown>;
-  const fee = typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
-  const reg = typeof r.registrationFeeCharged === "number" ? r.registrationFeeCharged : 0;
-  return fee + reg;
+  return typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
 }
 
 function getLast12Months(): { key: string; label: string }[] {
@@ -241,7 +241,7 @@ export default function FinancialsTab() {
         member: m.name || m.employeeNo,
         memberNo: m.employeeNo,
         type: m.packageName || "Membership",
-        amount: (m.paymentAmount ?? 0) + (m.registrationFeeCharged ?? 0),
+        amount: m.paymentAmount ?? 0,
         status: m.computedStatus === "active" ? "Paid" : "Expired",
         date: m.startDate ?? "",
         enrolledAt: m.createdAt ?? m.startDate ?? "",
@@ -294,8 +294,10 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Package</span><span>${t.type}</span></div>
   <div class="row"><span class="muted">Start Date</span><span>${t.date}</span></div>
   <div class="sep"></div>
-  ${t.regFee ? `<div class="row"><span class="muted">Registration Fee</span><span>GH₵${Number(t.regFee).toLocaleString()}</span></div>` : ""}
-  <div class="row big bold"><span>Membership Fee</span><span>GH₵${t.amount.toLocaleString()}</span></div>
+  ${t.regFee ? `<div class="row"><span class="muted">Package Fee</span><span>GH₵${(t.amount - Number(t.regFee)).toLocaleString()}</span></div>
+  <div class="row"><span class="muted">Registration Fee (one-time)</span><span>GH₵${Number(t.regFee).toLocaleString()}</span></div>` : `<div class="row"><span class="muted">Package Fee</span><span>GH₵${t.amount.toLocaleString()}</span></div>`}
+  <div class="sep"></div>
+  <div class="row big bold"><span>TOTAL PAID</span><span>GH₵${t.amount.toLocaleString()}</span></div>
   <div class="row"><span class="muted">Payment Method</span><span>${t.paymentMethod}</span></div>
   ${t.paymentRef !== "—" ? `<div class="row"><span class="muted">Ref / Memo</span><span>${t.paymentRef}</span></div>` : ""}
   <div class="row"><span class="muted">Status</span><span class="bold">${t.status}</span></div>
