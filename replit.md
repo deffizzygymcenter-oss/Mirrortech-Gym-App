@@ -50,9 +50,10 @@ iSHIELD Gym Management System is a complete gym operations platform supporting:
 
 ## User preferences
 
-- The user's real, live app is NOT this Replit workspace — it's deployed on Render (`https://ishield-app.onrender.com`), backed by a Neon Postgres database, and also mirrored to a local gym PC ("Mirror", `C:\ishield`, pm2-managed). The user does not use the Replit dev preview as their actual app.
-- Going forward, treat every change as needing to reach Render + the production Neon DB + the gym PC — not just this Replit workspace's dev environment. Verifying something only in Replit dev is not sufficient; it must be confirmed against production (ask the user to confirm, or connect directly to the production Neon DB with a provided connection string when DB verification is needed).
-- Code changes sync to production via: this workspace auto-commits/pushes to GitHub (`ablourjigymishield-cell/Gym-Style-Fix`, `main` branch) → user pulls on gym PC / Render redeploys from GitHub. Render may auto-deploy on push; confirm with the user. This Replit sandbox cannot reach Render or the gym PC directly (no SSH/API access) — schema pushes, rebuilds, and restarts on those targets must be done by the user or via a connection string provided as a secret (for direct Neon DB access only).
+- The user's real, live app is NOT this Replit workspace — it's deployed on Render (`https://ishield-app.onrender.com`), backed by a Neon Postgres database, and also mirrored to a local gym PC (NEW gym PC, `C:\ishield`, pm2-managed). The user does not use the Replit dev preview as their actual app.
+- The user has switched to a NEW gym PC. All local sync instructions should target the new gym PC only — do NOT reference or instruct changes on the old gym PC.
+- Going forward, treat every change as needing to reach Render + the production Neon DB + the new gym PC — not just this Replit workspace's dev environment. Verifying something only in Replit dev is not sufficient; it must be confirmed against production (ask the user to confirm, or connect directly to the production Neon DB with a provided connection string when DB verification is needed).
+- Code changes sync to production via: this workspace auto-commits/pushes to GitHub (`ablourjigymishield-cell/Gym-Style-Fix`, `main` branch) → user pulls on new gym PC / Render redeploys from GitHub. Render may auto-deploy on push; confirm with the user. This Replit sandbox cannot reach Render or the gym PC directly (no SSH/API access) — schema pushes, rebuilds, and restarts on those targets must be done by the user or via a connection string provided as a secret (for direct Neon DB access only).
 
 ## Gotchas
 
