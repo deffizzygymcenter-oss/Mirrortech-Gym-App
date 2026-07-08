@@ -1,0 +1,47 @@
+/ablourjigymishield-cell/Gym-Style-Fix
+   f706f2a..28ea102  main       -> origin/main
+Updating f706f2a..28ea102
+Fast-forward
+ .../Screenshot_2026-07-08_201610_1783541854463.png | Bin 0 -> 118499 bytes
+ ecosystem.config.cjs                               |  25 +++++++++++++++++++++
+ start-api.mjs                                      |   9 ++++++++
+ start-web.mjs                                      |   9 ++++++++
+ 4 files changed, 43 insertions(+)
+ create mode 100644 attached_assets/Screenshot_2026-07-08_201610_1783541854463.png
+ create mode 100644 ecosystem.config.cjs
+ create mode 100644 start-api.mjs
+ create mode 100644 start-web.mjs
+PS C:\ishield> pm2 delete ishield-web
+[PM2] Applying action deleteProcessId on app [ishield-web](ids: [ 0, 6 ])
+[PM2] [ishield-web](0) ✓
+[PM2] [ishield-web](6) ✓
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 18.3mb   │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 24.3% | ram usage: 89% |
+PS C:\ishield> pm2 start ecosystem.config.cjs --only ishield-web
+[PM2][WARN] Applications ishield-web not running, starting...
+[PM2] App [ishield-web] launched (1 instances)
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 18.3mb   │
+│ 7  │ ishield-web       │ fork     │ 0    │ online    │ 0%       │ 41.7mb   │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 24.3% | ram usage: 89% |
+PS C:\ishield> pm2 save
+[PM2] Saving current process list...
+[PM2] Successfully saved in C:\pm2_home\dump.pm2
+PS C:\ishield>
+
+
+
+
+
+
+
+
+
+
