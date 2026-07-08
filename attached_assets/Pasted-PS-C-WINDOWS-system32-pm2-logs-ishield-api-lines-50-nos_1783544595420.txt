@@ -1,0 +1,105 @@
+PS C:\WINDOWS\system32> pm2 logs ishield-api --lines 50 --nostream
+[TAILING] Tailing last 50 lines for [ishield-api] process (change the value with --lines option)
+C:\pm2_home\logs\ishield-api-out.log last 50 lines:
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+9|ishield- |
+9|ishield- | > @workspace/api-server@0.0.0 dev C:\ishield\artifacts\api-server
+9|ishield- | > export NODE_ENV=development && pnpm run build && pnpm run start
+9|ishield- |
+9|ishield- | C:\ishield\artifacts\api-server:
+9|ishield- |  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @workspace/api-server@0.0.0 dev: `export NODE_ENV=development && pnpm run build && pnpm run start`
+9|ishield- | Exit status 1
+
+C:\pm2_home\logs\ishield-api-error.log last 50 lines:
+9|ishield- | (node:11872) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:32692) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:27060) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:16556) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:9844) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:41508) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:34572) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:33412) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:43596) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:38820) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:35092) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:46108) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+9|ishield- | 'export' is not recognized as an internal or external command,
+9|ishield- | operable program or batch file.
+9|ishield- | (node:45712) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+9|ishield- | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
