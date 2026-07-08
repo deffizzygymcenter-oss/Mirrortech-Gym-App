@@ -1,16 +1,23 @@
 /**
  * PM2 Ecosystem config for iSHIELD Gym PC (local).
  *
- * Before starting ishield-api for the first time, set these Windows env vars
- * permanently so pm2 inherits them on every restart:
+ * One-time setup before starting ishield-api:
  *
- *   [System.Environment]::SetEnvironmentVariable("DATABASE_URL", "<your-neon-url>", "Machine")
- *   [System.Environment]::SetEnvironmentVariable("SESSION_SECRET", "<any-random-string>", "Machine")
+ * 1. Set permanent Windows env vars (elevated/admin PowerShell):
+ *      [System.Environment]::SetEnvironmentVariable("DATABASE_URL", "<neon-url>", "Machine")
+ *      [System.Environment]::SetEnvironmentVariable("SESSION_SECRET", "<random-string>", "Machine")
  *
- * Then restart PowerShell/terminal before running pm2 commands.
+ * 2. Build the API server (normal PowerShell at C:\ishield):
+ *      node artifacts\api-server\build.mjs
  *
- * Also build the API server once before starting:
- *   node artifacts\api-server\build.mjs
+ * 3. Start with the direct command (bypasses this file for ishield-api):
+ *      pm2 start "C:\ishield\artifacts\api-server\dist\index.mjs" --name ishield-api --interpreter node --interpreter-args "--max-old-space-size=192 --enable-source-maps"
+ *
+ * 4. Save:
+ *      pm2 save
+ *
+ * ishield-web uses this file normally:
+ *      pm2 start ecosystem.config.cjs --only ishield-web
  */
 module.exports = {
   apps: [
@@ -23,17 +30,6 @@ module.exports = {
         PORT: "3000",
         API_PORT: "8080",
         BASE_PATH: "/",
-        NODE_ENV: "production",
-      },
-    },
-    {
-      name: "ishield-api",
-      script: "artifacts/api-server/dist/index.mjs",
-      interpreter: "node",
-      interpreter_args: "--max-old-space-size=192 --enable-source-maps",
-      cwd: "C:\\ishield\\artifacts\\api-server",
-      env: {
-        PORT: "8080",
         NODE_ENV: "production",
       },
     },
