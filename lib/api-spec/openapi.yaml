@@ -1320,6 +1320,12 @@ components:
           type: ["string", "null"]
         registrationFeeCharged:
           type: ["number", "null"]
+        facePhotoUrl:
+          type: ["string", "null"]
+        termsSignatureName:
+          type: ["string", "null"]
+        termsAcceptedAt:
+          type: ["string", "null"]
       required: [id, status, submittedAt, name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone]
 
     ApplicationList:

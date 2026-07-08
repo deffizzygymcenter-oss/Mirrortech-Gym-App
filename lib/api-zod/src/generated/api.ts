@@ -31,7 +31,10 @@ export const ListApplicationsResponse = zod.object({
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
   "paymentRef": zod.string().nullish(),
-  "registrationFeeCharged": zod.number().nullish()
+  "registrationFeeCharged": zod.number().nullish(),
+  "facePhotoUrl": zod.string().nullish(),
+  "termsSignatureName": zod.string().nullish(),
+  "termsAcceptedAt": zod.string().nullish()
 })),
   "total": zod.number()
 })
@@ -71,7 +74,10 @@ export const CreateApplicationResponse = zod.object({
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
   "paymentRef": zod.string().nullish(),
-  "registrationFeeCharged": zod.number().nullish()
+  "registrationFeeCharged": zod.number().nullish(),
+  "facePhotoUrl": zod.string().nullish(),
+  "termsSignatureName": zod.string().nullish(),
+  "termsAcceptedAt": zod.string().nullish()
 })
 })
 
@@ -115,7 +121,10 @@ export const ApproveApplicationResponse = zod.object({
   "paymentMethod": zod.string().nullish(),
   "paymentAmount": zod.number().nullish(),
   "paymentRef": zod.string().nullish(),
-  "registrationFeeCharged": zod.number().nullish()
+  "registrationFeeCharged": zod.number().nullish(),
+  "facePhotoUrl": zod.string().nullish(),
+  "termsSignatureName": zod.string().nullish(),
+  "termsAcceptedAt": zod.string().nullish()
 }),
   "member": zod.object({
 

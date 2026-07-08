@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { sendWhatsApp, sendWhatsAppDocument } from "../lib/whatsapp.js";
@@ -9,15 +10,20 @@ import { sendApprovalEmail } from "../lib/email.js";
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 // URL members receive to download the T&C image via WhatsApp.
 // Render sets RENDER_EXTERNAL_URL automatically; fall back to the known prod URL.
 const TERMS_IMAGE_PUBLIC_URL =
   (process.env.RENDER_EXTERNAL_URL || "https://ishield-app.onrender.com") +
   "/api/terms-and-conditions.png";
 
+// Resolve relative to the compiled bundle location so it works in both dev and Render.
+const TERMS_IMAGE_PATH = path.resolve(__dirname, "../public", "terms-and-conditions.png");
+
 function readTermsImage(): Buffer | null {
   try {
-    return fs.readFileSync(path.resolve(process.cwd(), "public", "terms-and-conditions.png"));
+    return fs.readFileSync(TERMS_IMAGE_PATH);
   } catch {
     return null;
   }
@@ -219,7 +225,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
   const termsBuffer = readTermsImage();
 
-  if (app.email && termsBuffer) {
+  if (app.email) {
     sendApprovalEmail({
       name: app.name, email: app.email, employeeNo,
       packageName: app.packagePreference, startDate: start, endDate,

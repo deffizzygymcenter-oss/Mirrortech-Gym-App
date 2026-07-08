@@ -36,4 +36,10 @@ export interface Application {
   paymentRef?: string | null;
   /** @nullable */
   registrationFeeCharged?: number | null;
+  /** @nullable */
+  facePhotoUrl?: string | null;
+  /** @nullable */
+  termsSignatureName?: string | null;
+  /** @nullable */
+  termsAcceptedAt?: string | null;
 }

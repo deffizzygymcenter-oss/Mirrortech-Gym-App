@@ -91,7 +91,7 @@ export async function sendApprovalEmail(member: {
   packageName: string;
   startDate: string;
   endDate: string;
-  termsImageBuffer: Buffer;
+  termsImageBuffer: Buffer | null;
 }): Promise<void> {
   if (!member.email || !member.email.includes("@")) return;
   const resend = getClient();
@@ -106,9 +106,7 @@ Membership Details:
 • Start Date: ${member.startDate}
 • Expiry Date: ${member.endDate}
 
-Attached are the iSHIELD Gym Rules & Regulations. Please review them carefully and abide by them at all times.
-
-Please visit the front desk to collect your access credential (QR code / card / biometric).
+${member.termsImageBuffer ? "Attached are the iSHIELD Gym Rules & Regulations. Please review them carefully and abide by them at all times.\n\n" : ""}Please visit the front desk to collect your access credential (QR code / card / biometric).
 
 We look forward to seeing you reach your fitness goals! 💪
 
@@ -119,13 +117,17 @@ We look forward to seeing you reach your fitness goals! 💪
     subject,
     text,
     html: htmlWrap(text),
-    attachments: [
-      {
-        filename: "iSHIELD-Gym-Rules-and-Regulations.png",
-        content: member.termsImageBuffer,
-        contentType: "image/png",
-      },
-    ],
+    ...(member.termsImageBuffer
+      ? {
+          attachments: [
+            {
+              filename: "iSHIELD-Gym-Rules-and-Regulations.png",
+              content: member.termsImageBuffer,
+              contentType: "image/png",
+            },
+          ],
+        }
+      : {}),
   });
   if (error) throw new Error(error.message);
 }

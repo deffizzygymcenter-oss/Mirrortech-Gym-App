@@ -5,7 +5,7 @@ import {
 } from "recharts";
 import {
   Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw,
-  Users, Activity, Filter, X, Calendar, ChevronDown,
+  Users, Activity, Filter, X, Calendar, ChevronDown, Printer,
 } from "lucide-react";
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -232,22 +232,100 @@ export default function FinancialsTab() {
     { label: "Active Members", value: activeCount.toString(), icon: ArrowUpRight, color: "text-amber-400", sub: `of ${members.length} in current filter` },
   ];
 
-  const transactions = useMemo(
-    () => members
+  const transactions = useMemo(() => {
+    // Cast to include optional payment/time fields — they exist in the API response but
+    // TypeScript's project-reference resolution doesn't surface them from this package boundary.
+    interface MemberRow {
+      name: string; employeeNo: string; packageName?: string;
+      startDate?: string; computedStatus: string;
+      createdAt?: string; paymentMethod?: string; paymentRef?: string;
+      paymentAmount?: number; registrationFeeCharged?: number | null;
+    }
+    return (members as unknown as MemberRow[])
       .filter((m) => m.startDate)
-      .sort((a, b) => (b.startDate ?? "").localeCompare(a.startDate ?? ""))
+      .sort((a, b) => (b.createdAt ?? b.startDate ?? "").localeCompare(a.createdAt ?? a.startDate ?? ""))
       .map((m, i) => ({
         id: `TXN-${String(i + 1).padStart(3, "0")}`,
         member: m.name || m.employeeNo,
+        memberNo: m.employeeNo,
         type: m.packageName || "Membership",
         amount: inferPrice(m.packageName || ""),
         status: m.computedStatus === "active" ? "Paid" : "Expired",
         date: m.startDate ?? "",
-      })),
-    [members],
-  );
+        enrolledAt: m.createdAt ?? m.startDate ?? "",
+        paymentMethod: m.paymentMethod ?? "—",
+        paymentRef: m.paymentRef ?? "—",
+        regFee: m.registrationFeeCharged ?? 0,
+      }));
+  }, [members]);
 
   const handleRefresh = () => { refetchMembers(); refetchStats(); };
+
+  function fmtEnrolledAt(iso: string): string {
+    if (!iso) return "—";
+    try {
+      return new Intl.DateTimeFormat("en-GH", {
+        day: "2-digit", month: "short", year: "numeric",
+        hour: "2-digit", minute: "2-digit", hour12: true,
+      }).format(new Date(iso));
+    } catch { return iso; }
+  }
+
+  function printReceipt(t: typeof transactions[number]) {
+    const enrolledFmt = fmtEnrolledAt(t.enrolledAt);
+    const html = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Receipt</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Courier New',monospace;font-size:13px;width:320px;margin:auto;padding:20px;color:#000}
+  .center{text-align:center}
+  .bold{font-weight:700}
+  .big{font-size:16px}
+  .xl{font-size:20px;letter-spacing:.1em}
+  .sep{border-top:1px dashed #000;margin:10px 0}
+  .row{display:flex;justify-content:space-between;padding:3px 0}
+  .muted{color:#555}
+  .stamp{margin-top:14px;text-align:center;font-size:11px;color:#777}
+  @media print{body{width:100%}}
+</style></head>
+<body>
+  <div class="center" style="margin-bottom:12px">
+    <div class="xl bold">iSHIELD GYM</div>
+    <div class="muted" style="font-size:11px">& Fitness Center — Official Receipt</div>
+  </div>
+  <div class="sep"></div>
+  <div class="row"><span class="muted">Receipt No.</span><span class="bold">${t.id}</span></div>
+  <div class="row"><span class="muted">Date / Time</span><span>${enrolledFmt}</span></div>
+  <div class="sep"></div>
+  <div class="row"><span class="muted">Member</span><span class="bold">${t.member}</span></div>
+  <div class="row"><span class="muted">Member No.</span><span>${t.memberNo}</span></div>
+  <div class="row"><span class="muted">Package</span><span>${t.type}</span></div>
+  <div class="row"><span class="muted">Start Date</span><span>${t.date}</span></div>
+  <div class="sep"></div>
+  ${t.regFee ? `<div class="row"><span class="muted">Registration Fee</span><span>GH₵${Number(t.regFee).toLocaleString()}</span></div>` : ""}
+  <div class="row big bold"><span>Membership Fee</span><span>GH₵${t.amount.toLocaleString()}</span></div>
+  <div class="row"><span class="muted">Payment Method</span><span>${t.paymentMethod}</span></div>
+  ${t.paymentRef !== "—" ? `<div class="row"><span class="muted">Ref / Memo</span><span>${t.paymentRef}</span></div>` : ""}
+  <div class="row"><span class="muted">Status</span><span class="bold">${t.status}</span></div>
+  <div class="sep"></div>
+  <div class="stamp">
+    Thank you for choosing iSHIELD Gym!<br>
+    This receipt is computer-generated and valid without signature.<br>
+    ${new Date().toLocaleDateString("en-GH", { dateStyle: "long" })}
+  </div>
+</body></html>`;
+    const iframe = document.createElement("iframe");
+    iframe.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;";
+    document.body.appendChild(iframe);
+    iframe.contentDocument!.open();
+    iframe.contentDocument!.write(html);
+    iframe.contentDocument!.close();
+    iframe.contentWindow!.focus();
+    const remove = () => { try { iframe.remove(); } catch { /* ignore */ } };
+    iframe.contentWindow!.addEventListener("afterprint", remove);
+    setTimeout(remove, 120_000);
+    iframe.contentWindow!.print();
+  }
 
   return (
     <div className="space-y-6">
@@ -505,21 +583,22 @@ export default function FinancialsTab() {
           <table className="w-full">
             <thead className="sticky top-0 bg-card z-10">
               <tr className="border-b border-border">
-                {["Txn ID", "Member", "Package", "Amount", "Status", "Enrolled"].map((h) => (
+                {["Txn ID", "Member", "Package", "Amount", "Status", "Enrolled", ""].map((h) => (
                   <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {membersLoading && (
-                <tr><td colSpan={6} className="p-8 text-center">
+                <tr><td colSpan={7} className="p-8 text-center">
                   <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
                     <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
                   </div>
                 </td></tr>
               )}
+
               {!membersLoading && transactions.length === 0 && (
-                <tr><td colSpan={6} className="p-8 text-center text-muted-foreground font-mono text-sm">
+                <tr><td colSpan={7} className="p-8 text-center text-muted-foreground font-mono text-sm">
                   {activeFilterCount > 0 ? "No records match the current filters" : "No members enrolled yet"}
                 </td></tr>
               )}
@@ -534,7 +613,16 @@ export default function FinancialsTab() {
                       {t.status}
                     </span>
                   </td>
-                  <td className="p-4 text-xs font-mono text-muted-foreground">{t.date}</td>
+                  <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap">{fmtEnrolledAt(t.enrolledAt)}</td>
+                  <td className="p-4">
+                    <button
+                      onClick={() => printReceipt(t)}
+                      title="Print receipt"
+                      className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
+                    >
+                      <Printer className="h-3 w-3" /> Receipt
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
