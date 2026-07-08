@@ -1,0 +1,53 @@
+PS C:\ishield> Set-Content -Path "C:\ishield\.env.gym" -Encoding UTF8 -Value "DATABASE_URL=postgresql://neondb_owner:npg_I3Ns2YdeJGrh@ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=require`nSESSION_SECRET=ishield-gym-local-secret-2024"
+PS C:\ishield> Set-Content -Path "C:\ishield\start-api-win.mjs" -Encoding UTF8 -Value @'
+>> import fs from "fs";
+>> import path from "path";
+>> import { fileURLToPath } from "url";
+>> const __dirname = path.dirname(fileURLToPath(import.meta.url));
+>> const envFile = path.join(__dirname, ".env.gym");
+>> if (fs.existsSync(envFile)) {
+>>   for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+>>     const eq = line.indexOf("=");
+>>     if (eq > 0) process.env[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+>>   }
+>> }
+>> process.env.PORT = process.env.PORT || "8080";
+>> process.env.NODE_ENV = "production";
+>> await import("./artifacts/api-server/dist/index.mjs");
+>> '@
+PS C:\ishield> pm2 restart ishield-api
+Use --update-env to update environment variables
+[PM2] Applying action restartProcessId on app [ishield-api](ids: [ 15 ])
+[PM2] [ishield-api](15) ✓
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 15 │ ishield-api       │ fork     │ 158  │ online    │ 0%       │ 82.6mb   │
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 18.8mb   │
+│ 8  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 6.5mb    │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 28.3% | ram usage: 82.3% |
+PS C:\ishield> pm2 logs ishield-api --lines 10 --nostream
+[TAILING] Tailing last 10 lines for [ishield-api] process (change the value with --lines option)
+C:\pm2_home\logs\ishield-api-error.log last 10 lines:
+15|ishield | (Use `node --trace-warnings ...` to show where the warning was created)
+15|ishield | (node:15248) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+15|ishield | In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+15|ishield |
+15|ishield | To prepare for this change:
+15|ishield | - If you want the current behavior, explicitly use 'sslmode=verify-full'
+15|ishield | - If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+15|ishield |
+15|ishield | See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+15|ishield | (Use `node --trace-warnings ...` to show where the warning was created)
+
+C:\pm2_home\logs\ishield-api-out.log last 10 lines:
+15|ishield | ync migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)\ncaused by: Error: getaddrinfo ENOTFOUND base\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:32895:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:80082:20\n    at async NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79851:16)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76751:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)","query":"CREATE SCHEMA IF NOT EXISTS \"drizzle\"","params":[]},"msg":"Failed to start server"}
+15|ishield | {"level":30,"time":1783546858068,"pid":43512,"hostname":"DESKTOP-NDTA3DQ","msg":"Running database migrations…"}
+15|ishield | {"level":30,"time":1783546862412,"pid":43512,"hostname":"DESKTOP-NDTA3DQ","msg":"Migrations complete"}
+15|ishield | {"level":30,"time":1783546862416,"pid":43512,"hostname":"DESKTOP-NDTA3DQ","port":8080,"msg":"Server listening"}
+15|ishield | {"level":30,"time":1783546862418,"pid":43512,"hostname":"DESKTOP-NDTA3DQ","msg":"Scheduler: disabled, not starting"}
+15|ishield | {"level":30,"time":1783546867258,"pid":15248,"hostname":"DESKTOP-NDTA3DQ","msg":"Running database migrations…"}
+15|ishield | {"level":30,"time":1783546874079,"pid":15248,"hostname":"DESKTOP-NDTA3DQ","msg":"Migrations complete"}
+15|ishield | {"level":30,"time":1783546874082,"pid":15248,"hostname":"DESKTOP-NDTA3DQ","port":8080,"msg":"Server listening"}
+15|ishield | {"level":30,"time":1783546874083,"pid":15248,"hostname":"DESKTOP-NDTA3DQ","msg":"Scheduler: disabled, not starting"}
