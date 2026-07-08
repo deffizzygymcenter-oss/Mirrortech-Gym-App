@@ -1,0 +1,37 @@
+PS C:\ishield> [System.Environment]::GetEnvironmentVariable("DATABASE_URL", "Machine")
+postgresql://neondb_owner:npg_I3Ns2YdeJGrh@ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+PS C:\ishield> [System.Environment]::SetEnvironmentVariable("DATABASE_URL", "postgresql://neondb_owner:npg_I3Ns2YdeJGrh@ep-wispy-morning-atpcn2zu-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=require", "Machine")
+PS C:\ishield> pm2 restart ishield-api --update-env
+[PM2] Applying action restartProcessId on app [ishield-api](ids: [ 15 ])
+[PM2] [ishield-api](15) ✓
+┌────┬───────────────────┬──────────┬──────┬───────────┬──────────┬──────────┐
+│ id │ name              │ mode     │ ↺    │ status    │ cpu      │ memory   │
+├────┼───────────────────┼──────────┼──────┼───────────┼──────────┼──────────┤
+│ 15 │ ishield-api       │ fork     │ 100  │ online    │ 0%       │ 81.7mb   │
+│ 5  │ ishield-tunnel    │ fork     │ 772  │ online    │ 0%       │ 22.2mb   │
+│ 8  │ ishield-web       │ fork     │ 1    │ online    │ 0%       │ 6.5mb    │
+└────┴───────────────────┴──────────┴──────┴───────────┴──────────┴──────────┘
+host metrics | cpu: 27% | ram usage: 84.2% |
+PS C:\ishield> pm2 logs ishield-api --lines 15 --nostream
+[TAILING] Tailing last 15 lines for [ishield-api] process (change the value with --lines option)
+C:\pm2_home\logs\ishield-api-error.log last 15 lines:
+15|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+15|ishield | 'export' is not recognized as an internal or external command,
+15|ishield | operable program or batch file.
+15|ishield | (node:32784) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+15|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+15|ishield | 'export' is not recognized as an internal or external command,
+15|ishield | operable program or batch file.
+15|ishield | (node:26440) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+15|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+15|ishield | 'export' is not recognized as an internal or external command,
+15|ishield | operable program or batch file.
+15|ishield | (node:41292) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+15|ishield | (Use `NODE.EXE --trace-deprecation ...` to show where the warning was created)
+15|ishield | 'export' is not recognized as an internal or external command,
+15|ishield | operable program or batch file.
+
+C:\pm2_home\logs\ishield-api-out.log last 15 lines:
+15|ishield | e (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76751:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)\ncaused by: Error: getaddrinfo ENOTFOUND base\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:32895:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:80082:20\n    at async NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79851:16)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76751:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)","query":"CREATE SCHEMA IF NOT EXISTS \"drizzle\"","params":[]},"msg":"Failed to start server"}
+15|ishield | {"level":30,"time":1783546714229,"pid":37464,"hostname":"DESKTOP-NDTA3DQ","msg":"Running database migrations…"}
+15|ishield | {"level":50,"time":1783546716518,"pid":37464,"hostname":"DESKTOP-NDTA3DQ","err":{"type":"_DrizzleQueryError","message":"Failed query: CREATE SCHEMA IF NOT EXISTS \"drizzle\"\nparams: : getaddrinfo ENOTFOUND base","stack":"Error: Failed query: CREATE SCHEMA IF NOT EXISTS \"drizzle\"\nparams: \n    at NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79853:15)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76751:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)\ncaused by: Error: getaddrinfo ENOTFOUND base\n    at file:///C:/ishield/artifacts/api-server/dist/index.mjs:32895:15\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///C:/ishield/artifacts/api-server/dist/index.mjs:80082:20\n    at async NodePgPreparedQuery.queryWithCache (file:///C:/ishield/artifacts/api-server/dist/index.mjs:79851:16)\n    at async PgDialect.migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:76751:5)\n    at async migrate (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80301:3)\n    at async runMigrations (file:///C:/ishield/artifacts/api-server/dist/index.mjs:80534:3)\n    at async start (file:///C:/ishield/artifacts/api-server/dist/index.mjs:92572:3)","query":"CREATE SCHEMA IF NOT EXISTS \"drizzle\"","params":[]},"msg":"Failed to start server"}
