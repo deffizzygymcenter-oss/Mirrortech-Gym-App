@@ -144,7 +144,14 @@ function printApprovalReceipt(app: Application, approval: {
   .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
   .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
   .badge{font-size:9px;background:#f0f0f0;padding:2px 6px;border-radius:3px}
-  @media print{body{width:100%}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .label,.tagline,.footer{color:#000000 !important;font-weight:600 !important}
+    .bold,.logo{font-weight:900 !important}
+  }
 </style></head><body>
 <div class="center">
   <div class="logo">iSHIELD</div>
@@ -668,7 +675,14 @@ function printRenewalReceipt(
   .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
   .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
   .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
-  @media print{body{width:100%}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .label,.tagline,.footer{color:#000000 !important;font-weight:600 !important}
+    .bold,.logo{font-weight:900 !important}
+  }
 </style></head><body>
 <div class="center">
   <div class="logo">iSHIELD</div>

@@ -321,7 +321,16 @@ async function generateDailyReport() {
   .print-bar button{background:#00ffff;color:#000;border:none;padding:6px 18px;font-family:'Courier New',monospace;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
   .print-bar button.sec{background:transparent;color:#666;border:1px solid #333}
   .print-bar .spacer{flex:1}
-  @media print{.print-bar{display:none}body{padding:20px}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    .print-bar{display:none}
+    body{padding:20px;background:#fff !important;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;background:#fff !important;text-shadow:none !important;font-weight:600 !important}
+    .logo-row .brand{color:#000000 !important;font-weight:800 !important}
+    .stat .num,.stat.red .num{color:#000000 !important}
+    h2{color:#000000 !important;border-left-color:#000000 !important}
+  }
   .logo-row{margin-top:52px;display:flex;align-items:center;gap:16px;border-bottom:2px solid #00ffff33;padding-bottom:20px;margin-bottom:28px}
   .logo-row .brand{font-size:22px;font-weight:700;letter-spacing:.2em;color:#00ffff;text-transform:uppercase}
   .logo-row .sub{font-size:11px;color:#64748b;margin-top:4px}

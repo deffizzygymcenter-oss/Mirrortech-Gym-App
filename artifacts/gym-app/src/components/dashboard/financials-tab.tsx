@@ -278,7 +278,16 @@ export default function FinancialsTab() {
   .row{display:flex;justify-content:space-between;padding:3px 0}
   .muted{color:#555}
   .stamp{margin-top:14px;text-align:center;font-size:11px;color:#777}
-  @media print{body{width:100%}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .muted{color:#000000 !important;font-weight:600 !important}
+    .stamp{color:#000000 !important;font-weight:600 !important}
+    .bold{font-weight:800 !important}
+    .xl{font-weight:800 !important}
+  }
 </style></head>
 <body>
   <div class="center" style="margin-bottom:12px">

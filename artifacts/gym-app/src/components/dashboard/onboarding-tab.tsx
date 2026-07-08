@@ -104,7 +104,14 @@ function printQrCard(f: FormData) {
   .meta{font-size:10px;color:#555;text-align:center}
   .pkg{font-size:10px;background:#f0f0f0;padding:3px 10px;border-radius:3px}
   .exp{font-size:9px;color:#888}
-  @media print{body{padding:0}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{padding:0;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .meta,.exp,.pkg{color:#000000 !important;font-weight:600 !important}
+    .logo,.name{font-weight:900 !important}
+  }
 </style></head><body>
 <div class="card">
   <div class="logo">iSHIELD GYM</div>
@@ -144,7 +151,14 @@ function printReceipt(f: FormData, rno: string) {
   .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
   .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
   .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
-  @media print{body{width:100%}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .label,.tagline,.footer{color:#000000 !important;font-weight:600 !important}
+    .bold,.logo{font-weight:900 !important}
+  }
 </style></head><body>
 <div class="center">
   <div class="logo">iSHIELD</div>
@@ -677,7 +691,14 @@ function printRenewalReceipt(
   .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
   .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
   .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
-  @media print{body{width:100%}}
+  @media print{
+    -webkit-print-color-adjust:exact !important;
+    print-color-adjust:exact !important;
+    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
+    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
+    .label,.tagline,.footer{color:#000000 !important;font-weight:600 !important}
+    .bold,.logo{font-weight:900 !important}
+  }
 </style></head><body>
 <div class="center">
   <div class="logo">iSHIELD</div>
