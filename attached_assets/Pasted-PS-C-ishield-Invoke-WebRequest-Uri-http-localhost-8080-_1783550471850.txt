@@ -1,0 +1,46 @@
+PS C:\ishield> Invoke-WebRequest -Uri "http://localhost:8080/api/hik/devices/$devId" -Method DELETE -UseBasicParsing
+
+
+StatusCode        : 200                                                                                                 StatusDescription : OK                                                                                                  Content           : {"success":true}                                                                                    RawContent        : HTTP/1.1 200 OK                                                                                                         Access-Control-Allow-Origin: *
+                    Connection: keep-alive
+                    Keep-Alive: timeout=5
+                    Content-Length: 16
+                    Content-Type: application/json; charset=utf-8
+                    Date: Wed, 08 Jul 2026 22:39:22 GMT
+                    ...
+Forms             :
+Headers           : {[Access-Control-Allow-Origin, *], [Connection, keep-alive], [Keep-Alive, timeout=5],
+                    [Content-Length, 16]...}
+Images            : {}
+InputFields       : {}
+Links             : {}
+ParsedHtml        :
+RawContentLength  : 16
+
+
+
+PS C:\ishield> # Add with direct local IP on port 80
+PS C:\ishield> $body = '{"name":"front door","host":"192.168.0.122","port":80,"username":"admin","password":"Mirror156","protocol":"http","location":"Main Entrance"}'
+PS C:\ishield> Invoke-WebRequest -Uri "http://localhost:8080/api/hik/devices" -Method POST -ContentType "application/json" -Body $body -UseBasicParsing
+
+
+StatusCode        : 200
+StatusDescription : OK
+Content           : {"success":true,"device":{"id":"dev_1783550372221","name":"front door","host":"192.168.0.122","port
+                    ":80,"username":"admin","password":"***","protocol":"http","location":"Main
+                    Entrance","addedAt":"2026...
+RawContent        : HTTP/1.1 200 OK
+                    Access-Control-Allow-Origin: *
+                    Connection: keep-alive
+                    Keep-Alive: timeout=5
+                    Content-Length: 223
+                    Content-Type: application/json; charset=utf-8
+                    Date: Wed, 08 Jul 2026 22:39:38 GMT...
+Forms             :
+Headers           : {[Access-Control-Allow-Origin, *], [Connection, keep-alive], [Keep-Alive, timeout=5],
+                    [Content-Length, 223]...}
+Images            : {}
+InputFields       : {}
+Links             : {}
+ParsedHtml        :
+RawContentLength  : 223
