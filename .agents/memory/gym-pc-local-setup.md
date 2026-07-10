@@ -20,6 +20,10 @@ description: Rules for the gym PC (C:\ishield) PM2 + local API server setup that
 ## ngrok tunnel
 - `tunnel-config.json` forwards `hardwired-esquire-yapping.ngrok-free.dev` → `192.168.0.118:80` (Hikvision device LAN IP).
 - The device host stored in the DB must always be the ngrok domain — never a local 192.168.x.x IP.
+- ngrok binary used: `C:\ishield\ngrok.exe` (NOT the winget one).
+- Auth registered via: `C:\ishield\ngrok.exe config add-authtoken TOKEN` (saves to `C:\Users\DEFFIZZY\AppData\Local\ngrok\ngrok.yml`).
+- tunnel-config.json args: `http 192.168.0.118:80 --url=hardwired-esquire-yapping.ngrok-free.dev` (use `--url`, not `--domain`).
+- Config file must be version "2" format: `version: "2"\nauthtoken: TOKEN` — v3 format breaks auth.
 
 ## PM2 process names
 - `ishield-api` — runs `start-api-win.mjs` via node
