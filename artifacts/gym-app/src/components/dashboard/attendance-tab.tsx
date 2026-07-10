@@ -286,7 +286,7 @@ async function generateDailyReport() {
       const pct = Math.max(c > 0 ? 4 : 0, Math.round((c / maxHour) * 80));
       const isPeak = c === peakHour.c && c > 0;
       return `<div class="bar-wrap" title="${String(h).padStart(2,"0")}:00 — ${c}">
-        <div class="bar" style="height:${pct}px;background:${isPeak ? "#00ffff" : "rgba(0,255,255,0.3)"}"></div>
+        <div class="bar" style="height:${pct}px;background:${isPeak ? "#dc2626" : "rgba(0,255,255,0.3)"}"></div>
         ${h % 6 === 0 ? `<div class="bar-label">${String(h).padStart(2,"0")}</div>` : ""}
       </div>`;
     })
@@ -317,8 +317,8 @@ async function generateDailyReport() {
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Courier New',monospace;background:#0a0a0f;color:#e2e8f0;padding:40px;max-width:900px;margin:auto}
-  .print-bar{position:fixed;top:0;left:0;right:0;background:#111;border-bottom:1px solid #00ffff33;padding:10px 24px;display:flex;align-items:center;gap:12px;z-index:99}
-  .print-bar button{background:#00ffff;color:#000;border:none;padding:6px 18px;font-family:'Courier New',monospace;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
+  .print-bar{position:fixed;top:0;left:0;right:0;background:#111;border-bottom:1px solid #dc262633;padding:10px 24px;display:flex;align-items:center;gap:12px;z-index:99}
+  .print-bar button{background:#dc2626;color:#000;border:none;padding:6px 18px;font-family:'Courier New',monospace;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
   .print-bar button.sec{background:transparent;color:#666;border:1px solid #333}
   .print-bar .spacer{flex:1}
   @media print{
@@ -331,14 +331,14 @@ async function generateDailyReport() {
     .stat .num,.stat.red .num{color:#000000 !important}
     h2{color:#000000 !important;border-left-color:#000000 !important}
   }
-  .logo-row{margin-top:52px;display:flex;align-items:center;gap:16px;border-bottom:2px solid #00ffff33;padding-bottom:20px;margin-bottom:28px}
-  .logo-row .brand{font-size:22px;font-weight:700;letter-spacing:.2em;color:#00ffff;text-transform:uppercase}
+  .logo-row{margin-top:52px;display:flex;align-items:center;gap:16px;border-bottom:2px solid #dc262633;padding-bottom:20px;margin-bottom:28px}
+  .logo-row .brand{font-size:22px;font-weight:700;letter-spacing:.2em;color:#dc2626;text-transform:uppercase}
   .logo-row .sub{font-size:11px;color:#64748b;margin-top:4px}
   .meta{font-size:11px;color:#64748b;text-align:right;margin-left:auto}
-  h2{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#64748b;margin-bottom:12px;border-left:3px solid #00ffff;padding-left:8px}
+  h2{font-size:11px;letter-spacing:.15em;text-transform:uppercase;color:#64748b;margin-bottom:12px;border-left:3px solid #dc2626;padding-left:8px}
   .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:28px}
   .stat{border:1px solid #1e293b;background:#0f172a;padding:16px;border-radius:2px}
-  .stat .num{font-size:32px;font-weight:700;color:#00ffff;line-height:1}
+  .stat .num{font-size:32px;font-weight:700;color:#dc2626;line-height:1}
   .stat.red .num{color:#f87171}
   .stat .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;margin-top:6px}
   .chart-wrap{margin-bottom:28px;background:#0f172a;border:1px solid #1e293b;padding:20px;border-radius:2px}
@@ -356,7 +356,7 @@ async function generateDailyReport() {
 </head>
 <body>
 <div class="print-bar">
-  <span style="font-size:11px;color:#00ffff;letter-spacing:.15em;text-transform:uppercase">Deffizzy Daily Report</span>
+  <span style="font-size:11px;color:#dc2626;letter-spacing:.15em;text-transform:uppercase">Deffizzy Daily Report</span>
   <div class="spacer"></div>
   <button class="sec" onclick="window.close()">Close</button>
   <button onclick="window.print()">⇓ Print / Save PDF</button>

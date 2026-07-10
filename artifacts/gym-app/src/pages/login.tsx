@@ -158,7 +158,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-12 bg-primary text-black font-display font-bold tracking-[0.2em] text-sm uppercase hover:bg-primary/90 hover:shadow-[0_0_30px_rgba(0,255,255,0.4)] transition-all disabled:opacity-60 disabled:cursor-not-allowed rounded-none border border-primary flex items-center justify-center gap-2 mt-2"
+            className="w-full h-12 bg-primary text-black font-display font-bold tracking-[0.2em] text-sm uppercase hover:bg-primary/90 hover:shadow-[0_0_30px_rgba(220,38,38,0.5)] transition-all disabled:opacity-60 disabled:cursor-not-allowed rounded-none border border-primary flex items-center justify-center gap-2 mt-2"
           >
             {submitting ? (
               <><Loader2 className="h-4 w-4 animate-spin" /> Authenticating…</>

@@ -47,7 +47,7 @@ interface StatCardProps {
 }
 function StatCard({ label, value, sub, icon, accent = "primary", onClick, trend }: StatCardProps) {
   const borderMap = {
-    primary: "border-primary/20 hover:border-primary/50 hover:shadow-[0_0_16px_rgba(0,255,255,0.08)]",
+    primary: "border-primary/20 hover:border-primary/50 hover:shadow-[0_0_16px_rgba(220,38,38,0.08)]",
     destructive: "border-destructive/30 hover:border-destructive/60",
     amber: "border-amber-400/20 hover:border-amber-400/50",
     secondary: "border-secondary/20 hover:border-secondary/50",
