@@ -1,0 +1,31 @@
+---
+name: Gym PC local setup constraints
+description: Rules for the gym PC (C:\ishield) PM2 + local API server setup that must never be overridden by code syncs.
+---
+
+# Gym PC Local Setup — Hard Rules
+
+**Why:** User has migrated from VBS background tasks to a permanent PM2 Windows System Service so the setup survives reboots. Any code sync that breaks these rules will bring down the gym PC silently.
+
+## start-api-win.mjs
+- **Must always read `DATABASE_URL` and `SESSION_SECRET` from `.env.gym`** (file at `C:\ishield\.env.gym`), never from system environment variables.
+- Reason: pm2 daemon does not reliably inherit system env vars across restarts on Windows.
+- Never revert this file to the old pattern of checking `process.env.DATABASE_URL` directly without first loading `.env.gym`.
+
+## Frontend build on gym PC
+- Compiled locally with `VITE_API_URL=http://localhost:8080` so all API calls go to the local backend, not the cloud Render URL.
+- This fixes the "HTML instead of JSON" error that occurs when the SPA hits a Render 404 and gets back an HTML page.
+- Do not change `VITE_API_URL` defaults in vite.config.ts in a way that breaks local builds.
+
+## ngrok tunnel
+- `tunnel-config.json` forwards `hardwired-esquire-yapping.ngrok-free.dev` → `192.168.0.118:80` (Hikvision device LAN IP).
+- The device host stored in the DB must always be the ngrok domain — never a local 192.168.x.x IP.
+
+## PM2 process names
+- `ishield-api` — runs `start-api-win.mjs` via node
+- `ishield-tunnel` — runs ngrok tunnel via `tunnel-config.json`
+- `ishield-web` — serves built frontend via `npx serve`
+
+## How to apply
+- Before touching `start-api-win.mjs`, `vite.config.ts`, or any file that affects `VITE_API_URL` defaults, re-read this file.
+- After any code change, remind the user to `git pull` on the gym PC and rebuild if needed.
