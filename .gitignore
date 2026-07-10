@@ -48,5 +48,8 @@ Thumbs.db
 .cache/
 .local/
 
+# Development reference assets — not needed by Render or production builds
+attached_assets/
+
 # Local environment variables (e.g. gym PC DATABASE_URL)
 .env
