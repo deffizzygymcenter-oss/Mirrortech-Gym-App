@@ -40,7 +40,6 @@ interface ExpiringMember {
 
 interface Config {
   email: boolean;
-  resend: boolean;
   whatsapp: boolean;
   whatsappTemplateConfigured: boolean;
 }
@@ -114,9 +113,9 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
           </span>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${config.resend ? "bg-primary" : "bg-destructive"}`} />
-              <span className={`font-mono text-xs ${config.resend ? "text-primary" : "text-muted-foreground"}`}>
-                Email {config.resend ? "Ready (Resend)" : "Not configured"}
+              <span className={`w-2 h-2 rounded-full ${config.email ? "bg-primary" : "bg-destructive"}`} />
+              <span className={`font-mono text-xs ${config.email ? "text-primary" : "text-muted-foreground"}`}>
+                Email {config.email ? "Ready (Brevo)" : "Not configured"}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -143,22 +142,38 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
       {showSetup && (
         <div className="mt-4 pt-4 border-t border-border space-y-3">
           <p className="text-xs font-mono text-muted-foreground">
-            Add this environment variable to enable automated email sending via Resend:
+            Add these environment variables to enable automated email sending via Brevo SMTP:
           </p>
           <div className="flex items-start gap-2">
             <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
-              RESEND_API_KEY
+              SMTP_HOST
             </code>
             <span className="text-[10px] font-mono text-muted-foreground pt-1">
-              Get a free key at resend.com — 3,000 emails/month free
+              smtp-relay.brevo.com
             </span>
           </div>
           <div className="flex items-start gap-2">
             <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
-              RESEND_FROM
+              SMTP_PORT
             </code>
             <span className="text-[10px] font-mono text-muted-foreground pt-1">
-              Optional — sender name/address (default: notifications@deffizzygym.com)
+              587
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
+              SMTP_USER
+            </code>
+            <span className="text-[10px] font-mono text-muted-foreground pt-1">
+              Your Brevo account email address
+            </span>
+          </div>
+          <div className="flex items-start gap-2">
+            <code className="bg-black/40 border border-border text-primary font-mono text-[10px] px-2 py-1 rounded-sm whitespace-nowrap">
+              SMTP_PASS
+            </code>
+            <span className="text-[10px] font-mono text-muted-foreground pt-1">
+              Your Brevo SMTP key (from brevo.com → SMTP &amp; API)
             </span>
           </div>
           <p className="text-xs font-mono text-muted-foreground pt-2">
@@ -581,7 +596,7 @@ export default function MarketingTab() {
         <div className="px-4 py-3 border-b border-border flex items-center gap-2">
           <Mail className="h-4 w-4 text-primary" />
           <span className="font-mono text-xs uppercase tracking-wider text-foreground">Email Blast</span>
-          <span className="font-mono text-[10px] text-muted-foreground">(via Resend)</span>
+          <span className="font-mono text-[10px] text-muted-foreground">(via Brevo)</span>
         </div>
         <div className="p-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
