@@ -1,16 +1,6 @@
 # iSHIELD Gym Management — Render Blueprint
 #
-# This file configures two services:
-#   1. ishield-api  — Express API server (Web Service, Node)
-#   2. ishield-web  — React frontend served by a static file server (Web Service, Node)
-#
-# HOW TO USE:
-#   1. Make sure this file is committed and pushed to your GitHub repo.
-#   2. In Render: New → Blueprint → connect your repo → Render reads this file.
-#   3. Fill in the values marked  sync: false  in the Render UI before deploying.
-#   4. Deploy ishield-api FIRST. Once it\'s live, copy its URL
-#      (e.g. https://ishield-api.onrender.com) and set VITE_API_URL on
-#      ishield-web, then trigger a redeploy of that service.
+# Deploy ishield-api FIRST, then set VITE_API_URL on ishield-web.
 
 services:
 
