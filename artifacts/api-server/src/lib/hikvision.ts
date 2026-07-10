@@ -206,11 +206,17 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const empFilter = employeeNo
-      ? `<EmployeeNoList><EmployeeInfo><employeeNo>${employeeNo}</employeeNo></EmployeeInfo></EmployeeNoList>`
-      : "";
-    const xmlBody = `<CardInfoSearchCond><searchID>${Date.now()}</searchID><searchResultPosition>${searchResultPosition}</searchResultPosition><maxResults>${pageSize}</maxResults>${empFilter}</CardInfoSearchCond>`;
-    return this._request("POST", "/ISAPI/AccessControl/CardInfo/Search", xmlBody, "xml");
+    const cond: Record<string, unknown> = {
+      searchID: Date.now().toString(),
+      searchResultPosition,
+      maxResults: pageSize,
+    };
+    if (employeeNo) cond.EmployeeNoList = [{ employeeNo }];
+    return this._request(
+      "POST",
+      "/ISAPI/AccessControl/CardInfo/Search?format=json",
+      { CardInfoSearchCond: cond },
+    );
   }
 
   async getAllCards(): Promise<unknown[]> {
@@ -218,10 +224,11 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchCards(page, 50);
-      const list = this._parseXmlItems(res.raw, "CardInfo");
-      if (!list.length) break;
+      const search = res.data?.CardInfoSearch as Record<string, unknown> | undefined;
+      const list = search?.CardInfo as unknown[] | undefined;
+      if (!list?.length) break;
       cards.push(...list);
-      const total = this._parseXmlInt(res.raw, "totalMatches");
+      const total = (search?.totalMatches as number) || 0;
       if (cards.length >= total || total === 0) break;
       page++;
     }
@@ -234,11 +241,17 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const empFilter = employeeNo
-      ? `<EmployeeNoList><EmployeeInfo><employeeNo>${employeeNo}</employeeNo></EmployeeInfo></EmployeeNoList>`
-      : "";
-    const xmlBody = `<UserInfoSearchCond><searchID>${Date.now()}</searchID><searchResultPosition>${searchResultPosition}</searchResultPosition><maxResults>${pageSize}</maxResults>${empFilter}</UserInfoSearchCond>`;
-    return this._request("POST", "/ISAPI/AccessControl/UserInfo/Search", xmlBody, "xml");
+    const cond: Record<string, unknown> = {
+      searchID: Date.now().toString(),
+      searchResultPosition,
+      maxResults: pageSize,
+    };
+    if (employeeNo) cond.EmployeeNoList = [{ employeeNo }];
+    return this._request(
+      "POST",
+      "/ISAPI/AccessControl/UserInfo/Search?format=json",
+      { UserInfoSearchCond: cond },
+    );
   }
 
   async getAllUsers(): Promise<unknown[]> {
@@ -246,10 +259,11 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchUsers(page, 30);
-      const list = this._parseXmlItems(res.raw, "UserInfo");
-      if (!list.length) break;
+      const search = res.data?.UserInfoSearch as Record<string, unknown> | undefined;
+      const list = search?.UserInfo as unknown[] | undefined;
+      if (!list?.length) break;
       users.push(...list);
-      const total = this._parseXmlInt(res.raw, "totalMatches");
+      const total = (search?.totalMatches as number) || 0;
       if (users.length >= total || total === 0) break;
       page++;
     }
