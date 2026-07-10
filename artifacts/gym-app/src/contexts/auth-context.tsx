@@ -44,11 +44,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
+    let res: Response;
+    try {
+      res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+    } catch (networkErr) {
+      throw new Error(
+        "Cannot reach the API server. Check that deffizzy-api is deployed and running on Render."
+      );
+    }
+
+    // If we got HTML back (API URL wrong / service returning error page), surface it clearly
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/json")) {
+      throw new Error(
+        `API returned HTML instead of JSON (status ${res.status}). ` +
+        `The API service may be down or the URL is wrong. ` +
+        `Check that deffizzy-api is running on Render.`
+      );
+    }
 
     if (!res.ok) {
       const err = (await res.json()) as { error?: string };

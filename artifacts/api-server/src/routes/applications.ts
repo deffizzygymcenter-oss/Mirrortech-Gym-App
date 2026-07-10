@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // URL members receive to download the T&C image via WhatsApp.
 // Render sets RENDER_EXTERNAL_URL automatically; fall back to the known prod URL.
 const TERMS_IMAGE_PUBLIC_URL =
-  (process.env.RENDER_EXTERNAL_URL || "https://ishield-app.onrender.com") +
+  (process.env.RENDER_EXTERNAL_URL || "https://deffizzy-api.onrender.com") +
   "/api/terms-and-conditions.png";
 
 // Resolve relative to the compiled bundle location so it works in both dev and Render.
