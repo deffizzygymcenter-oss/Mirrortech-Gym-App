@@ -78,7 +78,7 @@ interface ScheduleConfig {
 }
 
 const DEFAULT_MESSAGE =
-  "Hi {name}! 👋\n\nThis is a friendly reminder from iSHIELD Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the iSHIELD family! 💪";
+  "Hi {name}! 👋\n\nThis is a friendly reminder from Deffizzy Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the Deffizzy family! 💪";
 
 const DEFAULT_SUBJECT = "Membership Renewal Reminder — {name}";
 
@@ -158,7 +158,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               RESEND_FROM
             </code>
             <span className="text-[10px] font-mono text-muted-foreground pt-1">
-              Optional — sender name/address (default: notifications@ishieldgym.com)
+              Optional — sender name/address (default: notifications@deffizzygym.com)
             </span>
           </div>
           <p className="text-xs font-mono text-muted-foreground pt-2">

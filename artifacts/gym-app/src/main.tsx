@@ -14,7 +14,7 @@ function resolveApiUrl(): string | undefined {
   const isLocal = host === "localhost" || host === "127.0.0.1" || host.endsWith(".replit.dev") || host.endsWith(".repl.co") || host.endsWith(".replit.app");
   if (isLocal) return undefined;
 
-  return "https://ishield-api.onrender.com";
+  return "https://deffizzy-api.onrender.com";
 }
 
 const apiUrl = resolveApiUrl();

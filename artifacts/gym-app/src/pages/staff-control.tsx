@@ -126,7 +126,7 @@ export default function StaffControlPage() {
             </a>
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
-              <span className="font-display font-bold text-primary tracking-widest text-sm uppercase">iSHIELD Control</span>
+              <span className="font-display font-bold text-primary tracking-widest text-sm uppercase">Deffizzy Control</span>
             </div>
           </div>
           <span className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">Staff Panel</span>

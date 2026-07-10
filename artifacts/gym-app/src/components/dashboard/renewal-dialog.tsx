@@ -69,7 +69,7 @@ export function printRenewalReceipt(
   }
 </style></head><body>
 <div class="center">
-  <div class="logo">iSHIELD</div>
+  <div class="logo">DEFFIZZY</div>
   <div class="tagline">GYM AND FITNESS CENTER</div>
   <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP RENEWAL RECEIPT</div>
 </div>
@@ -97,7 +97,7 @@ ${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="
 ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
 <div class="status">RENEWAL CONFIRMED</div>
 <div class="footer">
-  Thank you for renewing with iSHIELD Gym &amp; Fitness Center!<br>
+  Thank you for renewing with Deffizzy Gym &amp; Fitness Center!<br>
   Keep this receipt as proof of payment.<br>
   ─────────────────────<br>
   Authorised Signature: _________________

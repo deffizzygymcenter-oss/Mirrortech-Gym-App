@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { useAttendanceNotifications } from "@/hooks/use-attendance-notifications";
 import ExpiryAlertBanner, { useExpiringMembers } from "@/components/dashboard/expiry-alert-banner";
+import { DeffizzyLogo } from "@/components/deffizzy-logo";
 import OverviewTab from "@/components/dashboard/overview-tab";
 import MembersTab from "@/components/dashboard/members-tab";
 import AttendanceTab from "@/components/dashboard/attendance-tab";
@@ -149,14 +150,9 @@ export default function Dashboard() {
       >
         {/* Logo + collapse toggle */}
         <div className={`border-b border-border flex items-center flex-shrink-0 ${sidebarCollapsed ? "justify-center p-3" : "px-4 py-3 gap-2"}`}>
-          <img
-            src="https://i.imgur.com/1XVdmzb.jpeg"
-            alt="iSHIELD"
-            className="h-10 w-10 object-contain drop-shadow-[0_0_8px_rgba(0,255,255,0.5)] rounded-sm flex-shrink-0"
-            onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-          />
+          <DeffizzyLogo size="sm" className="flex-shrink-0" />
           {!sidebarCollapsed && (
-            <span className="text-xs font-mono font-bold text-primary tracking-widest truncate">iSHIELD</span>
+            <span className="text-xs font-mono font-bold text-primary tracking-widest truncate">DEFFIZZY</span>
           )}
           {/* Collapse toggle — desktop only */}
           <button

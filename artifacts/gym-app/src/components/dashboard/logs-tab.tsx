@@ -17,7 +17,7 @@ const levelColor: Record<string, string> = {
 
 export default function LogsTab() {
   const [logs, setLogs] = useState<LogLine[]>([
-    { ts: new Date().toISOString(), level: "INFO", msg: "iSHIELD API server started on port 8080" },
+    { ts: new Date().toISOString(), level: "INFO", msg: "Deffizzy API server started on port 8080" },
     { ts: new Date().toISOString(), level: "INFO", msg: "JSON storage initialized — members, attendance, devices" },
     { ts: new Date().toISOString(), level: "INFO", msg: "Attendance SSE stream ready" },
     { ts: new Date().toISOString(), level: "DEBUG", msg: "Hikvision client loaded (Digest Auth)" },
@@ -76,7 +76,7 @@ export default function LogsTab() {
       <div className="border border-border bg-black/60 rounded-sm font-mono text-xs h-[500px] overflow-y-auto p-4 space-y-1">
         <div className="flex items-center gap-2 text-primary/50 border-b border-border/30 pb-2 mb-3">
           <Terminal className="h-3 w-3" />
-          <span>iSHIELD System Console — {filtered.length} entries</span>
+          <span>Deffizzy System Console — {filtered.length} entries</span>
         </div>
         {filtered.map((log, i) => (
           <div key={i} className="flex gap-3 hover:bg-white/5 px-1 rounded-sm">

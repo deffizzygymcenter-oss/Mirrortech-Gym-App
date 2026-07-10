@@ -154,7 +154,7 @@ function printApprovalReceipt(app: Application, approval: {
   }
 </style></head><body>
 <div class="center">
-  <div class="logo">iSHIELD</div>
+  <div class="logo">DEFFIZZY</div>
   <div class="tagline">GYM AND FITNESS CENTER</div>
   <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP PAYMENT RECEIPT</div>
 </div>
@@ -184,7 +184,7 @@ ${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="
 ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
 <div class="status">PAYMENT CONFIRMED</div>
 <div class="footer">
-  Thank you for joining iSHIELD Gym &amp; Fitness Center!<br>
+  Thank you for joining Deffizzy Gym &amp; Fitness Center!<br>
   Keep this receipt as proof of payment.<br>
   ─────────────────────<br>
   Authorised Signature: _________________
@@ -685,7 +685,7 @@ function printRenewalReceipt(
   }
 </style></head><body>
 <div class="center">
-  <div class="logo">iSHIELD</div>
+  <div class="logo">DEFFIZZY</div>
   <div class="tagline">GYM AND FITNESS CENTER</div>
   <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP RENEWAL RECEIPT</div>
 </div>
@@ -713,7 +713,7 @@ ${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="
 ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
 <div class="status">RENEWAL CONFIRMED</div>
 <div class="footer">
-  Thank you for renewing with iSHIELD Gym &amp; Fitness Center!<br>
+  Thank you for renewing with Deffizzy Gym &amp; Fitness Center!<br>
   Keep this receipt as proof of payment.<br>
   ─────────────────────<br>
   Authorised Signature: _________________
@@ -1060,7 +1060,7 @@ export default function QrStudioTab() {
     if (!canvas) return;
     const link = document.createElement("a");
     link.href = canvas.toDataURL("image/png");
-    link.download = "ishield-registration-qr.png";
+    link.download = "deffizzy-registration-qr.png";
     link.click();
   };
 
@@ -1133,7 +1133,7 @@ export default function QrStudioTab() {
                 <QRCodeCanvas id="reg-qr-canvas" value={registrationUrl} size={512} level="M"
                   fgColor="#00FFFF" bgColor="#0A0A0F" style={{ display: "none" }} />
                 <div className="absolute bottom-7 left-0 right-0 text-center">
-                  <span className="text-[7px] font-mono tracking-widest text-primary/40">iSHIELD GYM</span>
+                  <span className="text-[7px] font-mono tracking-widest text-primary/40">DEFFIZZY GYM</span>
                 </div>
               </div>
 

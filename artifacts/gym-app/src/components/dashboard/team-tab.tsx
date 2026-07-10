@@ -272,7 +272,7 @@ function StaffForm({
         <div className="space-y-1.5">
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Email</label>
           <Input value={f.email} onChange={(e) => set("email", e.target.value)}
-            type="email" placeholder="staff@ishield.gym"
+            type="email" placeholder="staff@deffizzygym.com"
             className="bg-background border-border font-mono text-sm focus-visible:border-primary"
             data-testid="input-staff-email" />
         </div>

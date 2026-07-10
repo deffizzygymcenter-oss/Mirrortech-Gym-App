@@ -2,6 +2,7 @@ import { useState, useEffect, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { DeffizzyLogo } from "@/components/deffizzy-logo";
 
 export default function Login() {
   const { login, user, loading } = useAuth();
@@ -92,11 +93,7 @@ export default function Login() {
 
       {/* Content */}
       <div className="z-10 flex flex-col items-center gap-8 w-full max-w-sm px-6">
-        <img
-          src="https://i.imgur.com/1XVdmzb.jpeg"
-          alt="iSHIELD Gym and Fitness Center"
-          className="h-36 w-36 object-contain drop-shadow-[0_0_20px_rgba(0,255,255,0.4)] rounded-sm"
-        />
+        <DeffizzyLogo size="xl" className="deffizzy-logo-enter" />
 
         {/* Stats */}
         <div className="flex gap-8 text-center border border-primary/30 bg-card/50 backdrop-blur-md p-4 rounded-lg w-full">

@@ -5,13 +5,14 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { WebcamCapture } from "@/components/webcam-capture";
 import { PACKAGES, usePackages, packageDesc } from "@/lib/packages-store";
+import { DeffizzyLogo } from "@/components/deffizzy-logo";
 
 const FITNESS_GOALS = ["Weight Loss", "Muscle Gain", "General Fitness", "Bodybuilding", "Rehabilitation"];
 
 const TERMS_SECTIONS: { title: string; items: string[] }[] = [
   { title: "1. Membership", items: [
     "Membership becomes active only after full payment has been received.",
-    "Membership cards remain the property of iSHIELD Gym and must be presented upon request.",
+    "Membership cards remain the property of Deffizzy Gym and must be presented upon request.",
     "Lost membership cards should be reported immediately. Replacement cards may attract a fee.",
     "Memberships are strictly non-transferable.",
   ]},
@@ -49,7 +50,7 @@ const TERMS_SECTIONS: { title: string; items: string[] }[] = [
   ]},
   { title: "7. Personal Belongings", items: [
     "Members are responsible for their valuables.",
-    "iSHIELD Gym is not liable for lost or stolen property.",
+    "Deffizzy Gym is not liable for lost or stolen property.",
     "Lockers should be emptied after every workout.",
   ]},
   { title: "8. Guests", items: [
@@ -70,7 +71,7 @@ const TERMS_SECTIONS: { title: string; items: string[] }[] = [
     "Unclaimed items may be disposed of after 30 days.",
   ]},
   { title: "13. Liability Waiver", items: [
-    "I acknowledge that participation in physical exercise carries inherent risks. I voluntarily assume all responsibility for any injury, illness or loss arising from my use of iSHIELD Gym facilities.",
+    "I acknowledge that participation in physical exercise carries inherent risks. I voluntarily assume all responsibility for any injury, illness or loss arising from my use of Deffizzy Gym facilities.",
   ]},
 ];
 
@@ -207,12 +208,12 @@ export default function JoinPage() {
           <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-3">
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Gym Rules &amp; Regulations</div>
             <p className="text-xs font-mono text-muted-foreground leading-relaxed">
-              Download and keep a copy of the iSHIELD Gym Rules &amp; Regulations.
+              Download and keep a copy of the Deffizzy Gym Rules &amp; Regulations.
               Your email and WhatsApp will also receive them once your membership is approved.
             </p>
             <a
               href="/api/terms-and-conditions.png"
-              download="iSHIELD-Gym-Rules-and-Regulations.png"
+              download="Deffizzy-Gym-Rules-and-Regulations.png"
               className="inline-flex items-center gap-2 bg-primary text-black font-mono text-xs font-bold px-4 py-2 rounded-sm hover:bg-primary/90 transition-colors"
             >
               <FileText className="h-3.5 w-3.5" /> Download Rules &amp; Regulations
@@ -228,11 +229,9 @@ export default function JoinPage() {
     <div className="min-h-screen bg-background flex flex-col">
       {/* Header */}
       <div className="border-b border-border bg-card/80 px-6 py-4 flex items-center gap-3">
-        <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/30 flex items-center justify-center">
-          <span className="text-primary font-display font-bold text-sm">iS</span>
-        </div>
+        <DeffizzyLogo size="sm" />
         <div>
-          <div className="font-display font-bold text-foreground tracking-wide text-sm">iSHIELD GYM</div>
+          <div className="font-display font-bold text-foreground tracking-wide text-sm">DEFFIZZY GYM</div>
           <div className="text-[10px] font-mono text-muted-foreground tracking-widest uppercase">Membership Registration</div>
         </div>
       </div>
@@ -406,7 +405,7 @@ export default function JoinPage() {
                   ))}
                   <div className="pt-2 border-t border-border/50">
                     <p className="text-[11px] font-mono text-muted-foreground leading-relaxed">
-                      I confirm that I have read and understood the rules and regulations of iSHIELD Gym and Fitness Center and agree to abide by them.
+                      I confirm that I have read and understood the rules and regulations of Deffizzy Gym and Fitness Center and agree to abide by them.
                     </p>
                   </div>
                 </div>
@@ -478,7 +477,7 @@ export default function JoinPage() {
           </div>
 
           <p className="text-center text-[10px] font-mono text-muted-foreground/40">
-            iSHIELD Gym & Fitness Center · Accra, Ghana
+            Deffizzy Gym & Fitness Center · Accra, Ghana
           </p>
         </div>
       </div>

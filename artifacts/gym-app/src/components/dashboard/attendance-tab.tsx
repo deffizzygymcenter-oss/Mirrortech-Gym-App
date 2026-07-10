@@ -313,7 +313,7 @@ async function generateDailyReport() {
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<title>iSHIELD Daily Attendance Report — ${dateStr}</title>
+<title>Deffizzy Daily Attendance Report — ${dateStr}</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{font-family:'Courier New',monospace;background:#0a0a0f;color:#e2e8f0;padding:40px;max-width:900px;margin:auto}
@@ -356,7 +356,7 @@ async function generateDailyReport() {
 </head>
 <body>
 <div class="print-bar">
-  <span style="font-size:11px;color:#00ffff;letter-spacing:.15em;text-transform:uppercase">iSHIELD Daily Report</span>
+  <span style="font-size:11px;color:#00ffff;letter-spacing:.15em;text-transform:uppercase">Deffizzy Daily Report</span>
   <div class="spacer"></div>
   <button class="sec" onclick="window.close()">Close</button>
   <button onclick="window.print()">⇓ Print / Save PDF</button>
@@ -364,7 +364,7 @@ async function generateDailyReport() {
 
 <div class="logo-row">
   <div>
-    <div class="brand">iSHIELD Gym &amp; Fitness Center</div>
+    <div class="brand">Deffizzy Gym &amp; Fitness Center</div>
     <div class="sub">Daily Attendance Report</div>
   </div>
   <div class="meta">
@@ -415,7 +415,7 @@ ${stats.recentExpired.length > 0 ? `
   <tbody>${recentRows || "<tr><td colspan='6'>No records today</td></tr>"}</tbody>
 </table>
 
-<div class="footer">iSHIELD Gym Management System · Confidential · ${dateStr}</div>
+<div class="footer">Deffizzy Gym Management System · Confidential · ${dateStr}</div>
 </body>
 </html>`;
 

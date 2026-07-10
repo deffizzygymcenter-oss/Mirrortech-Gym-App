@@ -291,7 +291,7 @@ export default function FinancialsTab() {
 </style></head>
 <body>
   <div class="center" style="margin-bottom:12px">
-    <div class="xl bold">iSHIELD GYM</div>
+    <div class="xl bold">DEFFIZZY GYM</div>
     <div class="muted" style="font-size:11px">& Fitness Center — Official Receipt</div>
   </div>
   <div class="sep"></div>
@@ -312,7 +312,7 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Status</span><span class="bold">${t.status}</span></div>
   <div class="sep"></div>
   <div class="stamp">
-    Thank you for choosing iSHIELD Gym!<br>
+    Thank you for choosing Deffizzy Gym!<br>
     This receipt is computer-generated and valid without signature.<br>
     ${new Date().toLocaleDateString("en-GH", { dateStyle: "long" })}
   </div>

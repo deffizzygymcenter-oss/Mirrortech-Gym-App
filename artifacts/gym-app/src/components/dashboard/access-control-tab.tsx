@@ -265,7 +265,7 @@ export default function AccessControlTab() {
             {/* Sample output */}
             <div>
               <div className="text-[9px] text-muted-foreground uppercase tracking-wider mb-1">Sample output:</div>
-              <pre className="text-[10px] leading-relaxed text-primary/80 bg-black/50 border border-primary/10 rounded p-2 overflow-x-auto">{`iSHIELD — Hikvision Network Discovery
+              <pre className="text-[10px] leading-relaxed text-primary/80 bg-black/50 border border-primary/10 rounded p-2 overflow-x-auto">{`Deffizzy — Hikvision Network Discovery
 Detected subnet(s): 192.168.1
 Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
   Checked 254/254.
@@ -274,12 +274,12 @@ Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
 
   IP Address         Port    Device Name              Model                   Serial Number         Auth?
   ---------------------------------------------------------------------------------------------------
-  192.168.1.108      80      iSHIELD Access Door      DS-K1T671TM-3XF        DS-K1T0502FU2026001   no
+  192.168.1.108      80      Deffizzy Access Door      DS-K1T671TM-3XF        DS-K1T0502FU2026001   no
 
   ✓ Next steps:
     1. Note the IP address above (this is your LOCAL LAN address).
     2. Port-forward port 80 → that IP on your router.
-    3. Register with your PUBLIC IP in iSHIELD.`}</pre>
+    3. Register with your PUBLIC IP in Deffizzy.`}</pre>
             </div>
           </div>
 

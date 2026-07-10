@@ -77,7 +77,7 @@ function receiptNo(): string {
 }
 
 function qrPayload(f: FormData) {
-  return JSON.stringify({ id: f.employeeNo, name: f.name, pkg: f.packageName, exp: f.endDate, iss: "iSHIELD" });
+  return JSON.stringify({ id: f.employeeNo, name: f.name, pkg: f.packageName, exp: f.endDate, iss: "DEFFIZZY" });
 }
 
 function downloadQrPng(employeeNo: string) {
@@ -93,7 +93,7 @@ function printQrCard(f: FormData) {
   const payload = encodeURIComponent(qrPayload(f));
   const win = window.open("", "_blank");
   if (!win) return;
-  win.document.write(`<!DOCTYPE html><html><head><title>iSHIELD Pass</title>
+  win.document.write(`<!DOCTYPE html><html><head><title>Deffizzy Pass</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
 <style>
   body{font-family:monospace;display:flex;justify-content:center;padding:40px;background:#fff}
@@ -114,7 +114,7 @@ function printQrCard(f: FormData) {
   }
 </style></head><body>
 <div class="card">
-  <div class="logo">iSHIELD GYM</div>
+  <div class="logo">DEFFIZZY GYM</div>
   <div class="qr" id="qr"></div>
   <div class="name">${f.name}</div>
   <div class="meta">${f.employeeNo}</div>
@@ -161,7 +161,7 @@ function printReceipt(f: FormData, rno: string) {
   }
 </style></head><body>
 <div class="center">
-  <div class="logo">iSHIELD</div>
+  <div class="logo">DEFFIZZY</div>
   <div class="tagline">GYM AND FITNESS CENTER</div>
   <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP PAYMENT RECEIPT</div>
 </div>
@@ -190,7 +190,7 @@ ${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="
 ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
 <div class="status">PAYMENT CONFIRMED</div>
 <div class="footer">
-  Thank you for choosing iSHIELD Gym &amp; Fitness Center!<br>
+  Thank you for choosing Deffizzy Gym &amp; Fitness Center!<br>
   Keep this receipt as proof of payment.<br>
   ─────────────────────<br>
   Authorised Signature: _________________
@@ -593,7 +593,7 @@ function Step6({ f, receiptNumber, onReset, onEnrollCredentials }: {
             <Receipt className="h-3.5 w-3.5 text-primary" /> Payment Receipt
           </div>
           <div className="space-y-2 font-mono text-xs border border-border/50 rounded-sm bg-card/30 p-4">
-            <div className="text-center font-bold text-sm mb-3">iSHIELD GYM</div>
+            <div className="text-center font-bold text-sm mb-3">DEFFIZZY GYM</div>
             <div className="flex justify-between"><span className="text-muted-foreground">Receipt No</span><span className="font-bold">{receiptNumber}</span></div>
             <div className="flex justify-between"><span className="text-muted-foreground">Date</span><span>{new Date().toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" })}</span></div>
             <div className="border-t border-dashed border-border/60 my-2" />
@@ -701,7 +701,7 @@ function printRenewalReceipt(
   }
 </style></head><body>
 <div class="center">
-  <div class="logo">iSHIELD</div>
+  <div class="logo">DEFFIZZY</div>
   <div class="tagline">GYM AND FITNESS CENTER</div>
   <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP RENEWAL RECEIPT</div>
 </div>
@@ -729,7 +729,7 @@ ${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="
 ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
 <div class="status">RENEWAL CONFIRMED</div>
 <div class="footer">
-  Thank you for renewing with iSHIELD Gym &amp; Fitness Center!<br>
+  Thank you for renewing with Deffizzy Gym &amp; Fitness Center!<br>
   Keep this receipt as proof of payment.<br>
   ─────────────────────<br>
   Authorised Signature: _________________
