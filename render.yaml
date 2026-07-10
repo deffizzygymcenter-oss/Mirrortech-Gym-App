@@ -11,22 +11,14 @@
 #   4. Deploy ishield-api FIRST. Once it's live, copy its URL
 #      (e.g. https://ishield-api.onrender.com) and set VITE_API_URL on
 #      ishield-web, then trigger a redeploy of that service.
-#
-# Database:
-#   Use an external Neon PostgreSQL database. Paste your Neon connection string
-#   as DATABASE_URL. The API server runs migrations automatically on startup —
-#   no manual migration step needed.
 
 services:
 
-  # ═══════════════════════════════════════════════════════════════════════════
-  # 1. API SERVER  (Express + Node.js)
-  # ═══════════════════════════════════════════════════════════════════════════
   - type: web
     name: ishield-api
     runtime: node
-    plan: free          # Change to "starter" for always-on (no cold-start delays)
-    region: oregon      # Options: frankfurt, singapore, ohio, virginia
+    plan: free
+    region: oregon
     buildCommand: >-
       corepack enable &&
       pnpm install --frozen-lockfile &&
@@ -35,76 +27,41 @@ services:
     startCommand: node artifacts/api-server/dist/index.mjs
     healthCheckPath: /api/healthz
     envVars:
-
-      # ── Core ──────────────────────────────────────────────────────────────
       - key: NODE_ENV
         value: production
-
       - key: DATABASE_URL
-        sync: false       # ← Paste your Neon connection string
-                          #   Format: postgresql://user:pass@host/dbname?sslmode=require
-
+        sync: false
       - key: SESSION_SECRET
-        generateValue: true   # Render auto-generates a secure random value
-
-      # ── Cloudinary (member photos, PDF uploads) ────────────────────────
+        generateValue: true
       - key: CLOUDINARY_CLOUD_NAME
-        sync: false       # ← cloudinary.com → Dashboard (top-left card)
-
+        sync: false
       - key: CLOUDINARY_API_KEY
         sync: false
-
       - key: CLOUDINARY_API_SECRET
         sync: false
-
-      # ── Public URL (used to build WhatsApp document links) ─────────────
       - key: RENDER_EXTERNAL_URL
-        sync: false       # ← Fill in AFTER this service is deployed
-                          #   e.g. https://ishield-api.onrender.com
-
-      # ── WhatsApp — choose ONE option ──────────────────────────────────
-      # Option A: Fonnte (onboarding + T&C document delivery)
+        sync: false
       - key: FONNTE_TOKEN
-        sync: false       # ← fonnte.com → Account. Leave blank to disable.
-
-      # Option B: Meta WhatsApp Cloud API (renewal reminder campaigns)
+        sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false       # ← Meta Business Manager. Leave blank to disable.
-
+        sync: false
       - key: WHATSAPP_ACCESS_TOKEN
         sync: false
-
       - key: WHATSAPP_TEMPLATE_NAME_RENEWAL
-        sync: false       # ← Name of your approved Meta message template
-
-      # Option C: Twilio (alternative to Fonnte)
+        sync: false
       - key: TWILIO_ACCOUNT_SID
-        sync: false       # ← twilio.com Console. Leave blank to disable.
-
+        sync: false
       - key: TWILIO_AUTH_TOKEN
         sync: false
-
       - key: TWILIO_WHATSAPP_FROM
-        sync: false       # ← e.g. +14155238886
-
-      # ── Email (optional) ──────────────────────────────────────────────
+        sync: false
       - key: RESEND_API_KEY
-        sync: false       # ← resend.com → API Keys. Leave blank to disable.
-
+        sync: false
       - key: RESEND_FROM
-        sync: false       # ← e.g. iSHIELD Gym <no-reply@yourdomain.com>
-
-      # ── Logging ───────────────────────────────────────────────────────
+        sync: false
       - key: LOG_LEVEL
-        value: info       # Options: trace, debug, info, warn, error
+        value: info
 
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # 2. FRONTEND  (React + Vite, served as a Node web service)
-  #
-  #    Note: Render Blueprints do not support type: static.
-  #    We build the Vite app and serve the output with the "serve" package.
-  # ═══════════════════════════════════════════════════════════════════════════
   - type: web
     name: ishield-web
     runtime: node
@@ -118,18 +75,11 @@ services:
       npm install -g serve
     startCommand: serve -s artifacts/gym-app/dist/public -l tcp://0.0.0.0:$PORT
     envVars:
-
-      # Required by vite.config.ts during the build step
       - key: PORT
         value: "3000"
-
       - key: BASE_PATH
         value: /
-
       - key: NODE_ENV
         value: production
-
-      # ── API base URL (baked into the frontend bundle at build time) ────
       - key: VITE_API_URL
-        sync: false       # ← Your ishield-api URL, e.g. https://ishield-api.onrender.com
-                          #   Deploy ishield-api first, then fill this in and redeploy.
+        sync: false
