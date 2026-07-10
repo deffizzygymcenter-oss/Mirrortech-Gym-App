@@ -1,11 +1,11 @@
 # iSHIELD Gym Management — Render Blueprint
 #
-# Deploy ishield-api FIRST, then set VITE_API_URL on ishield-web.
+# Deploy deffizzy-api FIRST, then set VITE_API_URL on deffizzy-web.
 
 services:
 
   - type: web
-    name: ishield-api
+    name: deffizzy-api
     runtime: node
     plan: free
     region: oregon
@@ -52,7 +52,7 @@ services:
         value: info
 
   - type: web
-    name: ishield-web
+    name: deffizzy-web
     runtime: node
     plan: free
     region: oregon
