@@ -8,7 +8,7 @@
 #   1. Make sure this file is committed and pushed to your GitHub repo.
 #   2. In Render: New → Blueprint → connect your repo → Render reads this file.
 #   3. Fill in the values marked  sync: false  in the Render UI before deploying.
-#   4. Deploy ishield-api FIRST. Once it's live, copy its URL
+#   4. Deploy ishield-api FIRST. Once it\'s live, copy its URL
 #      (e.g. https://ishield-api.onrender.com) and set VITE_API_URL on
 #      ishield-web, then trigger a redeploy of that service.
 
@@ -20,10 +20,9 @@ services:
     plan: free
     region: oregon
     buildCommand: >-
-      npm install -g pnpm@10.26.1 &&
-      pnpm install --frozen-lockfile &&
-      pnpm run typecheck:libs &&
-      pnpm --filter @workspace/api-server run build
+      npx --yes pnpm@10.26.1 install --frozen-lockfile &&
+      npx --yes pnpm@10.26.1 run typecheck:libs &&
+      npx --yes pnpm@10.26.1 --filter @workspace/api-server run build
     startCommand: node artifacts/api-server/dist/index.mjs
     healthCheckPath: /api/healthz
     envVars:
@@ -68,12 +67,10 @@ services:
     plan: free
     region: oregon
     buildCommand: >-
-      npm install -g pnpm@10.26.1 &&
-      pnpm install --frozen-lockfile &&
-      pnpm run typecheck:libs &&
-      pnpm --filter @workspace/gym-app run build &&
-      npm install -g serve
-    startCommand: serve -s artifacts/gym-app/dist/public -l tcp://0.0.0.0:$PORT
+      npx --yes pnpm@10.26.1 install --frozen-lockfile &&
+      npx --yes pnpm@10.26.1 run typecheck:libs &&
+      npx --yes pnpm@10.26.1 --filter @workspace/gym-app run build
+    startCommand: npx --yes serve -s artifacts/gym-app/dist/public -l tcp://0.0.0.0:$PORT
     envVars:
       - key: PORT
         value: "3000"
