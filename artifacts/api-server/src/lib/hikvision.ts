@@ -83,6 +83,28 @@ export class HikvisionClient {
     };
   }
 
+  private _parseXmlItems(raw: string, itemTag: string): Record<string, unknown>[] {
+    const items: Record<string, unknown>[] = [];
+    const itemRegex = new RegExp(`<${itemTag}[^>]*>([\\s\\S]*?)<\\/${itemTag}>`, "g");
+    let match;
+    while ((match = itemRegex.exec(raw)) !== null) {
+      const block = match[1];
+      const item: Record<string, unknown> = {};
+      const fieldRegex = /<(\w+)>([^<]*)<\/\1>/g;
+      let fieldMatch;
+      while ((fieldMatch = fieldRegex.exec(block)) !== null) {
+        item[fieldMatch[1]] = fieldMatch[2];
+      }
+      if (Object.keys(item).length > 0) items.push(item);
+    }
+    return items;
+  }
+
+  private _parseXmlInt(raw: string, tag: string): number {
+    const m = raw.match(new RegExp(`<${tag}>(\\d+)<\\/${tag}>`));
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
   private _parseResponseBody(data: string): Record<string, unknown> {
     if (!data) return {};
     const trimmed = data.trim();
@@ -184,19 +206,11 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const body = {
-      CardInfoSearchCond: {
-        searchID: Date.now().toString(),
-        searchResultPosition,
-        maxResults: pageSize,
-        EmployeeNoList: [{ employeeNo: employeeNo || "" }],
-      },
-    };
-    return this._request(
-      "POST",
-      "/ISAPI/AccessControl/CardInfo/Search?format=json",
-      body,
-    );
+    const empFilter = employeeNo
+      ? `<EmployeeNoList><EmployeeInfo><employeeNo>${employeeNo}</employeeNo></EmployeeInfo></EmployeeNoList>`
+      : "";
+    const xmlBody = `<CardInfoSearchCond><searchID>${Date.now()}</searchID><searchResultPosition>${searchResultPosition}</searchResultPosition><maxResults>${pageSize}</maxResults>${empFilter}</CardInfoSearchCond>`;
+    return this._request("POST", "/ISAPI/AccessControl/CardInfo/Search", xmlBody, "xml");
   }
 
   async getAllCards(): Promise<unknown[]> {
@@ -204,16 +218,11 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchCards(page, 50);
-      const list =
-        (res.data?.CardInfoSearch as Record<string, unknown>)?.CardInfo as
-          | unknown[]
-          | undefined;
-      if (!list?.length) break;
+      const list = this._parseXmlItems(res.raw, "CardInfo");
+      if (!list.length) break;
       cards.push(...list);
-      const total =
-        ((res.data?.CardInfoSearch as Record<string, unknown>)
-          ?.totalMatches as number) || 0;
-      if (cards.length >= total) break;
+      const total = this._parseXmlInt(res.raw, "totalMatches");
+      if (cards.length >= total || total === 0) break;
       page++;
     }
     return cards;
@@ -225,19 +234,11 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const body = {
-      UserInfoSearchCond: {
-        searchID: Date.now().toString(),
-        searchResultPosition,
-        maxResults: pageSize,
-        EmployeeNoList: [{ employeeNo: employeeNo || "" }],
-      },
-    };
-    return this._request(
-      "POST",
-      "/ISAPI/AccessControl/UserInfo/Search?format=json",
-      body,
-    );
+    const empFilter = employeeNo
+      ? `<EmployeeNoList><EmployeeInfo><employeeNo>${employeeNo}</employeeNo></EmployeeInfo></EmployeeNoList>`
+      : "";
+    const xmlBody = `<UserInfoSearchCond><searchID>${Date.now()}</searchID><searchResultPosition>${searchResultPosition}</searchResultPosition><maxResults>${pageSize}</maxResults>${empFilter}</UserInfoSearchCond>`;
+    return this._request("POST", "/ISAPI/AccessControl/UserInfo/Search", xmlBody, "xml");
   }
 
   async getAllUsers(): Promise<unknown[]> {
@@ -245,16 +246,11 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchUsers(page, 30);
-      const list =
-        (res.data?.UserInfoSearch as Record<string, unknown>)?.UserInfo as
-          | unknown[]
-          | undefined;
-      if (!list?.length) break;
+      const list = this._parseXmlItems(res.raw, "UserInfo");
+      if (!list.length) break;
       users.push(...list);
-      const total =
-        ((res.data?.UserInfoSearch as Record<string, unknown>)
-          ?.totalMatches as number) || 0;
-      if (users.length >= total) break;
+      const total = this._parseXmlInt(res.raw, "totalMatches");
+      if (users.length >= total || total === 0) break;
       page++;
     }
     return users;
