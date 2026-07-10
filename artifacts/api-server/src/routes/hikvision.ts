@@ -384,7 +384,7 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
           id: crypto.randomUUID(),
           employeeNo,
           name,
-          cardNo: card?.cardNo ? String(card.cardNo) : "",
+          cardNo: card?.cardNo ? String(card.cardNo) : null,
           credentialType: "card",
           hasFaceEnrolled,
         });
@@ -393,7 +393,9 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
         results.importedMembers.push({ employeeNo, name });
       } catch (e) {
         results.failed++;
-        results.errors.push({ employeeNo, error: (e as Error).message });
+        // Expose the real PostgreSQL error, not just the Drizzle wrapper
+        const cause = (e as { cause?: { message?: string } })?.cause?.message;
+        results.errors.push({ employeeNo, error: cause ?? (e as Error).message });
       }
     }
 
