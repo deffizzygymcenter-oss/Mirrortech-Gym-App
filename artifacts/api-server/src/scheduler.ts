@@ -11,7 +11,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
 import { db, membersTable, notificationLogsTable } from "@workspace/db";
-import { sendEmail, isResendConfigured } from "./lib/email.js";
+import { sendEmail, isEmailConfigured } from "./lib/email.js";
 import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "./lib/whatsapp.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -202,8 +202,8 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
     if (config.channels.includes("email")) {
       if (!member.email) {
         emailError = "No email on file";
-      } else if (!isResendConfigured()) {
-        emailError = "RESEND_API_KEY not configured";
+      } else if (!isEmailConfigured()) {
+        emailError = "SMTP not configured";
       } else {
         try {
           await sendEmail(member.email, renderedSubject, renderedMsg);

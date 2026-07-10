@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
-import { sendEmail, isResendConfigured } from "../lib/email.js";
+import { sendEmail, isEmailConfigured } from "../lib/email.js";
 import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
 import {
   readScheduleConfig,
@@ -33,11 +33,11 @@ function daysUntil(dateStr: string): number {
 
 /* ── GET /api/notifications/config ─────────────────────────────────────── */
 router.get("/notifications/config", (_req: Request, res: Response) => {
-  const emailOk = isResendConfigured();
+  const emailOk = isEmailConfigured();
   const whatsappOk = isWhatsAppCloudConfigured();
   res.json({
     email: emailOk,
-    resend: emailOk,
+    email: emailOk,
     whatsapp: whatsappOk,
     whatsappTemplateConfigured: !!getRenewalTemplateName(),
   });
@@ -151,8 +151,8 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     if (channels.includes("email")) {
       if (!member.email) {
         emailError = "No email on file";
-      } else if (!isResendConfigured()) {
-        emailError = "RESEND_API_KEY not configured";
+      } else if (!isEmailConfigured()) {
+        emailError = "SMTP not configured";
       } else {
         try {
           await sendEmail(member.email, renderedSubject, renderedMsg);

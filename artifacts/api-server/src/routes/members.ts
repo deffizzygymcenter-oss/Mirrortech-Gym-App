@@ -4,7 +4,7 @@ import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { db, membersTable, eq, or } from "@workspace/db";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
-import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isResendConfigured } from "../lib/email.js";
+import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 
 const router: IRouter = Router();
 
@@ -168,7 +168,7 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
   const updated = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);
 
   // Fire-and-forget renewal email + receipt
-  if (isResendConfigured() && updated.email) {
+  if (isEmailConfigured() && updated.email) {
     sendRenewalEmail({
       name: updated.name, email: updated.email,
       packageName: updated.packageName, endDate: updated.endDate,
@@ -252,7 +252,7 @@ router.post("/members", async (req: Request, res: Response) => {
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, id)).limit(1))[0]);
 
   // Fire-and-forget welcome email
-  if (isResendConfigured() && m.email) {
+  if (isEmailConfigured() && m.email) {
     sendWelcomeEmail({
       name: m.name, email: m.email, employeeNo: m.employeeNo,
       packageName: m.packageName, startDate: m.startDate, endDate: m.endDate,
