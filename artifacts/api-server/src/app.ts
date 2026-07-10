@@ -40,6 +40,14 @@ app.use(express.urlencoded({ extended: true }));
 
 // Serve static assets (e.g. terms-and-conditions.png) at /api/<filename>
 // Use __dirname (relative to compiled bundle) so the path works on Render and locally.
+// Prevent browsers from caching API responses — stale 304s hide DB changes
+app.use("/api", (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  next();
+});
+
 app.use("/api", express.static(path.join(__dirname, "../public")));
 app.use("/api", router);
 
