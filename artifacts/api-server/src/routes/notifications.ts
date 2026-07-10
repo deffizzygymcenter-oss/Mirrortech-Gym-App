@@ -37,7 +37,6 @@ router.get("/notifications/config", (_req: Request, res: Response) => {
   const whatsappOk = isWhatsAppCloudConfigured();
   res.json({
     email: emailOk,
-    email: emailOk,
     whatsapp: whatsappOk,
     whatsappTemplateConfigured: !!getRenewalTemplateName(),
   });
