@@ -457,6 +457,17 @@ router.post("/hik/devices/:id/normalmode", async (req: Request, res: Response) =
   }
 });
 
+router.get("/hik/devices/:id/debug-search", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const userRes = await client.searchUsers(1, 5);
+    const cardRes = await client.searchCards(1, 5);
+    res.json({ userRaw: userRes.raw, userStatus: userRes.status, cardRaw: cardRes.raw, cardStatus: cardRes.status });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
   try {
     const { client } = await getClient(paramStr(req.params.id));
