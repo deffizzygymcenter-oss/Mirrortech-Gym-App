@@ -530,13 +530,14 @@ export class HikvisionClient {
     endDate?: string;
   }): Promise<HikvisionResponse> {
     const today = new Date().toISOString().slice(0, 10);
-    // Use Long-Term Effective User (enable:false) when no real expiry is set.
-    // This maps to the "Long-Term Effective User" toggle in the device web UI
-    // and prevents the app from writing fake today→today+1yr dates onto the device.
+    // DS-K1T firmware requires the full Valid object even when enable=false.
+    // enable:false = "Long-Term Effective User" toggle ON (no real expiry).
+    // We still supply begin/endTime because some firmware rejects the payload
+    // without them even when enable is false.
     const hasRealDates = !!(user.startDate || user.endDate);
     const valid = hasRealDates
-      ? { enable: true, beginTime: `${user.startDate || today}T00:00:00`, endTime: `${user.endDate}T23:59:59` }
-      : { enable: false };
+      ? { enable: true,  beginTime: `${user.startDate || today}T00:00:00`, endTime: `${user.endDate}T23:59:59` }
+      : { enable: false, beginTime: "2000-01-01T00:00:00", endTime: "2037-12-31T23:59:59" };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo: user.employeeNo,
@@ -566,8 +567,8 @@ export class HikvisionClient {
     const today = new Date().toISOString().slice(0, 10);
     const hasRealDates = !!(opts?.startDate || opts?.endDate);
     const valid = hasRealDates
-      ? { enable: true, beginTime: `${opts?.startDate || today}T00:00:00`, endTime: `${opts?.endDate}T23:59:59` }
-      : { enable: false };
+      ? { enable: true,  beginTime: `${opts?.startDate || today}T00:00:00`, endTime: `${opts?.endDate}T23:59:59` }
+      : { enable: false, beginTime: "2000-01-01T00:00:00", endTime: "2037-12-31T23:59:59" };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo,
