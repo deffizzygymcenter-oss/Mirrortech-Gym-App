@@ -705,18 +705,44 @@ export class HikvisionClient {
    * support it or has no face stored for this employee.
    */
   async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+    // DS-K1T face picture endpoint uses FPID (not EmployeeNo) as the query param.
+    // The response is multipart/form-data — first part is JSON metadata, second part
+    // is the raw JPEG binary. We extract the JPEG from the multipart body.
     try {
       const r = await this._binaryRequest(
         "GET",
-        `/ISAPI/Intelligent/FDLib/${FDID}/picture?EmployeeNo=${encodeURIComponent(employeeNo)}&format=json`,
+        `/ISAPI/Intelligent/FDLib/${FDID}/picture?FPID=${encodeURIComponent(employeeNo)}&format=json`,
       );
-      // A valid JPEG is at least a few hundred bytes and has an image content-type
-      if (
-        r.status === 200 &&
-        r.buffer.length > 500 &&
-        (r.contentType.includes("image") || r.contentType.includes("multipart") || r.contentType.includes("octet"))
-      ) {
-        return r.buffer;
+      if (r.status !== 200 || r.buffer.length < 200) return undefined;
+
+      if (r.contentType.includes("multipart")) {
+        // Extract the boundary from Content-Type header, e.g. multipart/form-data; boundary=<bnd>
+        const boundaryMatch = r.contentType.match(/boundary=([^;]+)/i);
+        const boundary = boundaryMatch ? boundaryMatch[1].trim() : null;
+        if (boundary) {
+          // Split on the boundary and find the part with an image content-type
+          const raw = r.buffer.toString("binary");
+          const parts = raw.split(`--${boundary}`);
+          for (const part of parts) {
+            if (part.includes("image/") || part.includes("application/octet")) {
+              // Find the blank line separating headers from body
+              const bodyStart = part.indexOf("\r\n\r\n");
+              if (bodyStart !== -1) {
+                const jpegStr = part.slice(bodyStart + 4).replace(/\r\n--$/, "");
+                const buf = Buffer.from(jpegStr, "binary");
+                // JPEG starts with FF D8
+                if (buf[0] === 0xff && buf[1] === 0xd8 && buf.length > 200) return buf;
+              }
+            }
+          }
+        }
+        // No image part found in multipart
+        return undefined;
+      }
+
+      // Plain binary response (some firmware versions)
+      if (r.contentType.includes("image") || r.contentType.includes("octet")) {
+        if (r.buffer[0] === 0xff && r.buffer[1] === 0xd8) return r.buffer;
       }
       return undefined;
     } catch {

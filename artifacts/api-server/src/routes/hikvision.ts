@@ -318,6 +318,24 @@ router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response)
   }
 });
 
+/* ── Debug: return raw user + face records from device (first 3) ─────────── */
+router.get("/hik/devices/:id/debug-users", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const users = await client.getAllUsers() as Record<string, unknown>[];
+    const sample = users.slice(0, 3);
+    // Also try searchFaces to see what face data looks like
+    let facesSample: unknown = null;
+    try {
+      const faceRes = await client.searchFaces("", "1");
+      facesSample = faceRes.data;
+    } catch { /* ignore */ }
+    res.json({ totalUsers: users.length, sampleUsers: sample, facesSample });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 router.post("/hik/devices/:id/import-members", async (req: Request, res: Response) => {
   try {
     const { client } = await getClient(paramStr(req.params.id));
@@ -370,8 +388,11 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
       const valid = (record.Valid ?? record.valid) as Record<string, unknown> | undefined;
       const beginTime = String(valid?.beginTime ?? valid?.startDate ?? record.beginTime ?? record.startDate ?? "");
       const endTime   = String(valid?.endTime   ?? valid?.endDate   ?? record.endTime   ?? record.endDate   ?? "");
-      const startDate = beginTime ? beginTime.slice(0, 10) : "";
-      const endDate   = endTime   ? endTime.slice(0, 10)   : "";
+      // Hikvision returns "2099-12-31T23:59:59" or "9999-12-31T23:59:59" when no
+      // real expiry is set on the device — treat these as "no expiry".
+      const SENTINEL = /^(9999|2099|2098)/;
+      const startDate = beginTime && !SENTINEL.test(beginTime) ? beginTime.slice(0, 10) : "";
+      const endDate   = endTime   && !SENTINEL.test(endTime)   ? endTime.slice(0, 10)   : "";
 
       try {
         await db.insert(membersTable).values({
