@@ -56,23 +56,34 @@ export async function loadPackages(force = false): Promise<void> {
 }
 
 /** Calculate end date from a start date + package definition.
- *  Uses calendar months when months > 0; falls back to exact days via `duration`. */
+ *
+ *  Priority:
+ *  1. duration < 30 → always use exact days (catches old records where months
+ *     was incorrectly forced to 1 for sub-monthly packages like "1 Day Pass").
+ *  2. months > 0   → calendar months (so "Monthly" stays same day next month).
+ *  3. fallback     → exact days from duration.
+ */
 export function addDuration(date: string, pkg: PackageDef): string {
   if (!date) return "";
   const d = new Date(date);
-  if (pkg.months > 0) {
+  const days = pkg.duration ?? 1;
+  if (days < 30) {
+    // Sub-monthly package — use exact days regardless of the months field
+    d.setDate(d.getDate() + days);
+  } else if (pkg.months > 0) {
     d.setMonth(d.getMonth() + pkg.months);
   } else {
-    d.setDate(d.getDate() + (pkg.duration ?? 1));
+    d.setDate(d.getDate() + days);
   }
   return d.toISOString().slice(0, 10);
 }
 
 /** Human-readable duration label for a package, e.g. "1 month", "7 days". */
 export function durationLabel(pkg: PackageDef): string {
-  if (pkg.months > 0) return pkg.months === 1 ? "month" : `${pkg.months} months`;
   const days = pkg.duration ?? 1;
-  return days === 1 ? "1 day" : `${days} days`;
+  if (days < 30) return days === 1 ? "1 day" : `${days} days`;
+  if (pkg.months > 0) return pkg.months === 1 ? "month" : `${pkg.months} months`;
+  return `${days} days`;
 }
 
 const COLOR_PALETTE = ["border-border", "border-secondary/50", "border-primary/50", "border-amber-400/50"];
