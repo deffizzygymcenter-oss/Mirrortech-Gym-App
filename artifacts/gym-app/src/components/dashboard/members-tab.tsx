@@ -548,7 +548,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
     } else {
       if (!form.employeeNo) return;
       upsertMember.mutate(
-        { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined, dateOfBirth: form.dateOfBirth || undefined } as Record<string, unknown> },
+        { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined, dateOfBirth: form.dateOfBirth || undefined } },
         { onSuccess: () => { handleClose(); onSaved(); } }
       );
     }

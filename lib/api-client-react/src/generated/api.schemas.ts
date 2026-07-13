@@ -64,6 +64,7 @@ export interface MemberInput {
   registrationFeeCharged?: number | null;
   paymentRef?: string;
   paymentDate?: string;
+  dateOfBirth?: string;
 }
 
 export interface MemberList {

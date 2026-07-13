@@ -122,6 +122,7 @@ function ChannelPills({
         onClick={() => toggle("whatsapp")}
         disabled={whatsappEnabled === false}
         title={whatsappEnabled === false ? "Configure FONNTE_TOKEN in environment secrets to enable WhatsApp" : undefined}
+        aria-label="WhatsApp channel"
         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all disabled:opacity-30 ${channels.includes("whatsapp") ? "bg-green-500/10 text-green-400 border-green-500/30" : "border-border text-muted-foreground hover:text-foreground"}`}
       >
         <MessageSquare className="h-3 w-3" /> WhatsApp
@@ -155,7 +156,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${process.env.FONNTE_TOKEN ? "bg-green-400" : "bg-amber-400"}`} />
+            <span className="w-2 h-2 rounded-full bg-amber-400" />
             <span className="font-mono text-[10px] text-muted-foreground">WhatsApp (Fonnte) — set FONNTE_TOKEN for free-form messages</span>
           </div>
         </div>
@@ -310,7 +311,7 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       {result?.ok && <CheckCircle className="h-3.5 w-3.5 text-primary" />}
-                      {result && !result.ok && <XCircle className="h-3.5 w-3.5 text-destructive" title={result.error} />}
+                      {result && !result.ok && <span title={result.error}><XCircle className="h-3.5 w-3.5 text-destructive" /></span>}
                       <button
                         onClick={() => setPreviewMember(previewMember?.id === m.id ? null : m)}
                         className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded-sm border transition-all ${previewMember?.id === m.id ? "border-pink-400/40 text-pink-400" : "border-border text-muted-foreground"}`}
@@ -713,9 +714,9 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {result?.emailOk && <CheckCircle className="h-3 w-3 text-primary" />}
-                          {result?.emailError && <XCircle className="h-3 w-3 text-destructive" title={result.emailError} />}
+                          {result?.emailError && <span title={result.emailError}><XCircle className="h-3 w-3 text-destructive" /></span>}
                           {waResult?.ok && <CheckCircle className="h-3 w-3 text-green-400" />}
-                          {waResult && !waResult.ok && <XCircle className="h-3 w-3 text-destructive" title={waResult.error} />}
+                          {waResult && !waResult.ok && <span title={waResult.error}><XCircle className="h-3 w-3 text-destructive" /></span>}
                           <button onClick={(e) => { e.stopPropagation(); void sendWa(m); }} disabled={sendingWaId === m.id || !m.phone}
                             title={!m.phone ? "No phone" : "Send WhatsApp"}
                             className="p-1 hover:text-green-400 text-muted-foreground disabled:opacity-30 transition-colors">
@@ -957,9 +958,9 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
                       {result && (
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {result.emailOk && <CheckCircle className="h-3 w-3 text-primary" />}
-                          {result.emailError && <XCircle className="h-3 w-3 text-destructive" title={result.emailError} />}
+                          {result.emailError && <span title={result.emailError}><XCircle className="h-3 w-3 text-destructive" /></span>}
                           {result.waOk && <CheckCircle className="h-3 w-3 text-green-400" />}
-                          {result.waError && <XCircle className="h-3 w-3 text-destructive" title={result.waError} />}
+                          {result.waError && <span title={result.waError}><XCircle className="h-3 w-3 text-destructive" /></span>}
                         </div>
                       )}
                     </div>
@@ -1019,12 +1020,20 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
 
 type Section = "birthday" | "payment" | "expiry" | "reminder";
 
-const SECTIONS: { id: Section; label: string; icon: React.ReactNode; color: string }[] = [
-  { id: "birthday",  label: "Birthday Alerts",        icon: <Cake className="h-4 w-4" />,          color: "text-pink-400 border-pink-400/40 bg-pink-400/10" },
-  { id: "payment",   label: "Payment Confirmations",  icon: <CreditCard className="h-4 w-4" />,     color: "text-primary border-primary/40 bg-primary/10" },
-  { id: "expiry",    label: "Expiry Alerts",           icon: <Clock className="h-4 w-4" />,          color: "text-destructive border-destructive/40 bg-destructive/10" },
-  { id: "reminder",  label: "Reminder Blast",         icon: <Bell className="h-4 w-4" />,            color: "text-amber-400 border-amber-400/40 bg-amber-400/10" },
+const SECTIONS: { id: Section; label: string; iconName: string; color: string }[] = [
+  { id: "birthday",  label: "Birthday Alerts",        iconName: "cake",       color: "text-pink-400 border-pink-400/40 bg-pink-400/10" },
+  { id: "payment",   label: "Payment Confirmations",  iconName: "credit-card",color: "text-primary border-primary/40 bg-primary/10" },
+  { id: "expiry",    label: "Expiry Alerts",           iconName: "clock",      color: "text-destructive border-destructive/40 bg-destructive/10" },
+  { id: "reminder",  label: "Reminder Blast",         iconName: "bell",       color: "text-amber-400 border-amber-400/40 bg-amber-400/10" },
 ];
+
+function SectionIcon({ name, className }: { name: string; className?: string }) {
+  if (name === "cake")        return <Cake className={className} />;
+  if (name === "credit-card") return <CreditCard className={className} />;
+  if (name === "clock")       return <Clock className={className} />;
+  if (name === "bell")        return <Bell className={className} />;
+  return null;
+}
 
 export default function MarketingTab() {
   const [section, setSection] = useState<Section>("expiry");
@@ -1075,14 +1084,14 @@ export default function MarketingTab() {
               section === s.id ? s.color : "border-border text-muted-foreground hover:text-foreground hover:border-border/80"
             }`}
           >
-            {s.icon}{s.label}
+            <SectionIcon name={s.iconName} className="h-4 w-4" />{s.label}
           </button>
         ))}
       </div>
 
       {/* Active section header */}
       <div className={`flex items-center gap-2 pb-1 border-b border-border`}>
-        <span className={activeSection.color.split(" ")[0]}>{activeSection.icon}</span>
+        <span className={activeSection.color.split(" ")[0]}><SectionIcon name={activeSection.iconName} className="h-4 w-4" /></span>
         <span className="font-mono text-xs uppercase tracking-wider text-muted-foreground">{activeSection.label}</span>
       </div>
 

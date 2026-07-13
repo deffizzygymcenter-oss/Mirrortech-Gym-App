@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, Component, type ReactNode, type ErrorInfo } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { useAttendanceNotifications } from "@/hooks/use-attendance-notifications";
@@ -16,6 +16,40 @@ import FinancialsTab from "@/components/dashboard/financials-tab";
 import CashAuditTab from "@/components/dashboard/cash-audit-tab";
 import ForecastingTab from "@/components/dashboard/forecasting-tab";
 import MarketingTab from "@/components/dashboard/marketing-tab";
+
+/* ── Tab error boundary — prevents a crash in one tab from blanking the whole page ── */
+interface TabErrorBoundaryState { hasError: boolean; error: string }
+class TabErrorBoundary extends Component<{ children: ReactNode; tabName: string }, TabErrorBoundaryState> {
+  constructor(props: { children: ReactNode; tabName: string }) {
+    super(props);
+    this.state = { hasError: false, error: "" };
+  }
+  static getDerivedStateFromError(error: Error): TabErrorBoundaryState {
+    return { hasError: true, error: error?.message ?? String(error) };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`[TabErrorBoundary] ${this.props.tabName} crashed:`, error, info.componentStack);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex flex-col items-center justify-center min-h-64 gap-4 p-8">
+          <div className="border border-destructive/40 bg-destructive/10 rounded-sm p-6 max-w-lg w-full space-y-3">
+            <div className="font-mono text-xs uppercase tracking-wider text-destructive">Tab render error — {this.props.tabName}</div>
+            <div className="font-mono text-xs text-muted-foreground break-all">{this.state.error}</div>
+            <button
+              onClick={() => this.setState({ hasError: false, error: "" })}
+              className="font-mono text-xs border border-border px-3 py-1.5 rounded-sm hover:border-primary/40 hover:text-primary transition-colors"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import ChangeRequestsTab from "@/components/dashboard/change-requests-tab";
 import TeamTab from "@/components/dashboard/team-tab";
 import LogsTab from "@/components/dashboard/logs-tab";
@@ -331,7 +365,7 @@ export default function Dashboard() {
             {activeTab === "attendance" && <AttendanceTab />}
             {activeTab === "members" && <MembersTab />}
             {activeTab === "cards" && <FaceTab />}
-            {activeTab === "marketing" && <MarketingTab />}
+            {activeTab === "marketing" && <TabErrorBoundary tabName="Marketing"><MarketingTab /></TabErrorBoundary>}
             {activeTab === "change-requests" && <ChangeRequestsTab />}
             {activeTab === "team" && <TeamTab />}
             {activeTab === "logs" && <LogsTab />}
