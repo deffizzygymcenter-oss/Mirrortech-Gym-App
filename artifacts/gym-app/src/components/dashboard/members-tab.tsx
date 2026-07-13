@@ -41,6 +41,7 @@ import {
   Wifi,
   Pencil,
   RefreshCw,
+  Loader2,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
@@ -654,6 +655,8 @@ export default function MembersTab() {
   const [editOpen, setEditOpen] = useState(false);
   const [renewMember, setRenewMember] = useState<Member | null>(null);
   const [renewOpen, setRenewOpen] = useState(false);
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const queryClient = useQueryClient();
   const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
@@ -686,6 +689,29 @@ export default function MembersTab() {
   const handleDelete = (id: string) => {
     if (!confirm("Remove this member from the roster?")) return;
     deleteMember.mutate({ id }, { onSuccess: refresh });
+  };
+
+  const handleDeleteAll = async () => {
+    setDeletingAll(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter !== "all") params.set("status", statusFilter);
+      if (packageFilter !== "all") params.set("package", packageFilter);
+      if (search) params.set("search", search);
+      const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
+      const r = await fetch(`/api/members/bulk?${params.toString()}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || "Delete failed");
+      setDeleteAllOpen(false);
+      refresh();
+    } catch (err) {
+      alert((err as Error).message);
+    } finally {
+      setDeletingAll(false);
+    }
   };
 
   function openHistory(m: Member) {
@@ -817,8 +843,65 @@ export default function MembersTab() {
               {filtered.length} of {members.length}
             </span>
           )}
+          {filtered.length > 0 && (
+            <button
+              onClick={() => setDeleteAllOpen(true)}
+              className="ml-auto px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm border border-destructive/30 text-destructive/60 hover:text-destructive hover:border-destructive/60 hover:bg-destructive/5 transition-all"
+              title={`Delete all ${filtered.length} member${filtered.length === 1 ? "" : "s"} matching current filters`}
+            >
+              <Trash2 className="h-3 w-3 inline mr-1" />
+              Delete {filtered.length === members.length ? "All" : `Filtered (${filtered.length})`}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Bulk delete confirmation dialog */}
+      <Dialog open={deleteAllOpen} onOpenChange={setDeleteAllOpen}>
+        <DialogContent className="bg-card border-border rounded-sm max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-display font-bold text-foreground flex items-center gap-2">
+              <Trash2 className="h-4 w-4 text-destructive" />
+              Delete {filtered.length} Member{filtered.length === 1 ? "" : "s"}?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="py-2 space-y-2">
+            <p className="text-sm font-mono text-muted-foreground">
+              This will permanently remove{" "}
+              <span className="font-bold text-destructive">{filtered.length} member{filtered.length === 1 ? "" : "s"}</span>{" "}
+              from the roster.
+            </p>
+            {(statusFilter !== "all" || packageFilter !== "all" || search) && (
+              <div className="bg-muted/30 border border-border rounded-sm p-2 text-[11px] font-mono text-muted-foreground space-y-0.5">
+                {statusFilter !== "all" && <div>Status: <span className="text-foreground">{statusFilter}</span></div>}
+                {packageFilter !== "all" && <div>Package: <span className="text-foreground">{packageFilter}</span></div>}
+                {search && <div>Search: <span className="text-foreground">"{search}"</span></div>}
+              </div>
+            )}
+            <p className="text-xs font-mono text-destructive/70">This action cannot be undone.</p>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-none font-mono text-xs"
+              onClick={() => setDeleteAllOpen(false)}
+              disabled={deletingAll}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="rounded-none font-mono text-xs"
+              onClick={handleDeleteAll}
+              disabled={deletingAll}
+            >
+              {deletingAll ? <><Loader2 className="h-3 w-3 mr-1.5 animate-spin" /> Deleting…</> : <>Delete {filtered.length}</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Member grid */}
       {isLoading ? (

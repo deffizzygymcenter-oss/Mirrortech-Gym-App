@@ -285,6 +285,38 @@ router.put("/members/:id", async (req: Request, res: Response) => {
   res.json({ success: true, member: { ...m, computedStatus: computeStatus(m) } });
 });
 
+/* ── Bulk delete by filter ──────────────────────────────────────────────── */
+router.delete("/members/bulk", async (req: Request, res: Response) => {
+  try {
+    const { status, package: pkg, search } = req.query as Record<string, string>;
+    let members = (await db.select().from(membersTable))
+      .map(serialize)
+      .map((m) => ({ ...m, computedStatus: computeStatus(m) }));
+
+    if (status === "active") members = members.filter((m) => m.computedStatus === "active");
+    if (status === "expired") members = members.filter((m) => m.computedStatus === "expired");
+    if (pkg && pkg !== "all") members = members.filter((m) => m.packageName === pkg);
+    if (search) {
+      const q = search.toLowerCase();
+      members = members.filter((m) =>
+        m.name.toLowerCase().includes(q) ||
+        m.employeeNo.toLowerCase().includes(q) ||
+        (m.phone || "").includes(q) ||
+        (m.email || "").toLowerCase().includes(q)
+      );
+    }
+
+    let deleted = 0;
+    for (const m of members) {
+      await db.delete(membersTable).where(eq(membersTable.id, m.id));
+      deleted++;
+    }
+    res.json({ deleted });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 /* ── Delete ─────────────────────────────────────────────────────────────── */
 router.delete("/members/:id", async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));

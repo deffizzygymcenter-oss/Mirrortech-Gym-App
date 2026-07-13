@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
-import { db, membersTable, devicesTable, eq } from "@workspace/db";
+import { db, membersTable, devicesTable, attendanceTable, eq } from "@workspace/db";
 
 import multer from "multer";
 
@@ -365,11 +365,13 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
       const card = cardsByEmployeeNo.get(employeeNo);
       const name = String(record.name ?? "") || `Member ${employeeNo}`;
 
-      // Skip per-member searchFaces during bulk import — 449 sequential
-      // round-trips through the ngrok tunnel causes the request to time out
-      // before any counts are returned. hasFaceEnrolled can be corrected
-      // later via a dedicated face-sync pass.
-      const hasFaceEnrolled = false;
+      // Extract start/end dates from the device's Valid object.
+      // DS-K1T sends ISO datetimes like "2024-01-01T00:00:00" — slice to YYYY-MM-DD.
+      const valid = (record.Valid ?? record.valid) as Record<string, unknown> | undefined;
+      const beginTime = String(valid?.beginTime ?? valid?.startDate ?? record.beginTime ?? record.startDate ?? "");
+      const endTime   = String(valid?.endTime   ?? valid?.endDate   ?? record.endTime   ?? record.endDate   ?? "");
+      const startDate = beginTime ? beginTime.slice(0, 10) : "";
+      const endDate   = endTime   ? endTime.slice(0, 10)   : "";
 
       try {
         await db.insert(membersTable).values({
@@ -378,7 +380,9 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
           name,
           cardNo: card?.cardNo ? String(card.cardNo) : null,
           credentialType: "card",
-          hasFaceEnrolled,
+          hasFaceEnrolled: false,
+          startDate: startDate || "",
+          endDate: endDate || "",
         });
         existing.add(employeeNo);
         results.imported++;
@@ -1070,6 +1074,106 @@ router.post("/hikvision/mark-synced", async (req: Request, res: Response) => {
   }).where(eq(membersTable.employeeNo, employeeNo));
 
   res.json({ success: true, employeeNo, hasFaceEnrolled: true });
+});
+
+/* ── Sync face photos from device → Cloudinary ───────────────────────────── */
+router.post("/hik/devices/:id/sync-faces", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const allMembers = await readAllMembers() as Array<Record<string, string>>;
+    // Only process members that don't already have a Cloudinary photo URL
+    const needsFace = allMembers.filter((m) => !m.photoUrl);
+
+    let synced = 0, failed = 0, skipped = 0;
+    for (const member of needsFace) {
+      const buf = await client.downloadFacePicture(member.employeeNo);
+      if (!buf) { skipped++; continue; }
+      try {
+        if (isCloudinaryConfigured()) {
+          const b64 = buf.toString("base64");
+          const result = await uploadToCloudinary(b64, `face_${member.employeeNo}`, "ishield-gym/faces");
+          if (result) {
+            await patchMember(member.employeeNo, { photoUrl: result.url, hasFaceEnrolled: true });
+            synced++;
+          } else { failed++; }
+        } else {
+          // No Cloudinary — cache to disk so future syncs can push it back
+          fs.mkdirSync(FACES_DIR, { recursive: true });
+          fs.writeFileSync(path.join(FACES_DIR, `${member.employeeNo}.jpg`), buf);
+          await patchMember(member.employeeNo, { hasFaceEnrolled: true });
+          synced++;
+        }
+      } catch { failed++; }
+    }
+    res.json({ synced, failed, skipped, total: needsFace.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── Pull historical access events from device → attendance DB ───────────── */
+router.post("/hik/devices/:id/pull-history", async (req: Request, res: Response) => {
+  try {
+    const { client, device } = await getClient(paramStr(req.params.id));
+    const now = new Date();
+    const yearsBack = Number((req.body as Record<string, unknown>)?.years ?? 1);
+    const oneYearAgo = new Date(now.getTime() - yearsBack * 365 * 24 * 60 * 60 * 1000);
+    const startTime = oneYearAgo.toISOString().replace("Z", "+00:00");
+    const endTime   = now.toISOString().replace("Z", "+00:00");
+
+    let inserted = 0, skipped = 0, page = 1;
+    const MAX_PAGES = 200; // cap at 20,000 events
+
+    while (page <= MAX_PAGES) {
+      const hikRes = await client.searchEvents({ startTime, endTime, page, pageSize: 100 });
+      const acsEvent = hikRes.data?.AcsEvent as Record<string, unknown> | undefined;
+      // DS-K1T returns InfoList; some firmware uses AcsEventInfo
+      const infoList = (acsEvent?.InfoList ?? acsEvent?.AcsEventInfo ?? []) as Record<string, unknown>[];
+      if (!infoList.length) break;
+
+      for (const ev of infoList) {
+        const acs = ((ev.AccessControllerEvent ?? ev.CardHolderTrafficEvent ?? {}) as Record<string, unknown>);
+        const empNo = String(acs.employeeNoString ?? acs.employeeNo ?? ev.employeeNoString ?? ev.employeeNo ?? "");
+        if (!empNo) { skipped++; continue; }
+
+        const ts = String(ev.dateTime ?? acs.time ?? ev.time ?? "");
+        const timestamp = ts ? new Date(ts) : null;
+        if (!timestamp || isNaN(timestamp.getTime())) { skipped++; continue; }
+
+        const rawDir = String(acs.flapsDirection ?? acs.type ?? "").toLowerCase();
+        const direction =
+          rawDir === "forward" || rawDir === "entry" || rawDir === "in" ? "entry" :
+          rawDir === "backward" || rawDir === "exit" || rawDir === "out" ? "exit" : "unknown";
+
+        try {
+          await db.insert(attendanceTable).values({
+            id: crypto.randomUUID(),
+            timestamp,
+            employeeNo: empNo,
+            name: String(acs.name ?? ev.name ?? ""),
+            cardNo: String(acs.cardNo ?? ev.cardNo ?? ""),
+            credentialType: String(acs.currentVerifyMode ?? acs.cardType ?? ""),
+            doorNo: Number(acs.doorNo ?? ev.doorNo ?? 0),
+            deviceId: device.id,
+            deviceName: device.name,
+            direction,
+            eventType: String(ev.eventType ?? ev.major ?? ""),
+            membershipStatus: "synced",
+            raw: ev as Record<string, unknown>,
+          });
+          inserted++;
+        } catch { skipped++; }
+      }
+
+      const totalMatches = Number(acsEvent?.totalMatches ?? 0);
+      if (infoList.length < 100 || (totalMatches > 0 && inserted + skipped >= totalMatches)) break;
+      page++;
+    }
+
+    res.json({ inserted, skipped, pages: page });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 export default router;

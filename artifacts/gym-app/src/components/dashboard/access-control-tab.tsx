@@ -395,6 +395,8 @@ function DeviceCard({
   const [showBulkResults, setShowBulkResults] = useState(false);
   const [showErrorDetail, setShowErrorDetail] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [syncingFaces, setSyncingFaces] = useState(false);
+  const [pullingHistory, setPullingHistory] = useState(false);
   const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -424,6 +426,48 @@ function DeviceCard({
       });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleSyncFaces = async () => {
+    setSyncingFaces(true);
+    try {
+      const r = await fetch(`/api/hik/devices/${device.id}/sync-faces`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || "Face sync failed");
+      toast({
+        title: "Face sync complete",
+        description: `${data.synced} face${data.synced === 1 ? "" : "s"} downloaded from device${data.skipped ? `, ${data.skipped} had no face on device` : ""}${data.failed ? `, ${data.failed} failed` : ""}.`,
+      });
+    } catch (err) {
+      toast({ title: "Face sync failed", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setSyncingFaces(false);
+    }
+  };
+
+  const handlePullHistory = async () => {
+    setPullingHistory(true);
+    try {
+      const r = await fetch(`/api/hik/devices/${device.id}/pull-history`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ years: 1 }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || "History pull failed");
+      toast({
+        title: "History pulled",
+        description: `${data.inserted} access event${data.inserted === 1 ? "" : "s"} imported from device (${data.skipped} skipped). Check the Attendance tab for details.`,
+      });
+    } catch (err) {
+      toast({ title: "Pull history failed", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setPullingHistory(false);
     }
   };
 
@@ -614,12 +658,40 @@ function DeviceCard({
           className="w-full font-mono text-xs border-secondary/30 text-secondary hover:bg-secondary/10 disabled:opacity-40"
           onClick={handleImportMembers}
           disabled={!isOnline || importing}
-          title="Pull members already on this device into the app (name, employee number, card, face status). You'll still need to fill in package, payment, and contact info."
+          title="Pull members already on this device into the app — copies name, employee number, card, start date, and expiry date. Fill in package and payment info after."
         >
           {importing ? (
             <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Importing…</>
           ) : (
             <><UserPlus className="mr-2 h-3 w-3" /> Import Members From Device</>
+          )}
+        </Button>
+
+        <Button
+          variant="outline" size="sm"
+          className="w-full font-mono text-xs border-amber-400/30 text-amber-400 hover:bg-amber-400/10 disabled:opacity-40"
+          onClick={handleSyncFaces}
+          disabled={!isOnline || syncingFaces}
+          title="Download face photos stored on the device and save them to member profiles."
+        >
+          {syncingFaces ? (
+            <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Syncing Faces…</>
+          ) : (
+            <><Download className="mr-2 h-3 w-3" /> Pull Faces From Device</>
+          )}
+        </Button>
+
+        <Button
+          variant="outline" size="sm"
+          className="w-full font-mono text-xs border-border text-muted-foreground hover:text-foreground hover:border-border/80 disabled:opacity-40"
+          onClick={handlePullHistory}
+          disabled={!isOnline || pullingHistory}
+          title="Download the last 1 year of access events (card swipes, face scans) from the device into your attendance history."
+        >
+          {pullingHistory ? (
+            <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Pulling History…</>
+          ) : (
+            <><Search className="mr-2 h-3 w-3" /> Pull Access History</>
           )}
         </Button>
 

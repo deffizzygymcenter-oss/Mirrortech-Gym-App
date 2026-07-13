@@ -639,6 +639,91 @@ export class HikvisionClient {
     return lastRes as HikvisionResponse;
   }
 
+  /** Like _request but accumulates raw Buffer chunks — needed for binary responses (face images). */
+  _binaryRequest(
+    method: string,
+    reqPath: string,
+    body: unknown = null,
+  ): Promise<{ status: number; buffer: Buffer; contentType: string }> {
+    return new Promise((resolve, reject) => {
+      const transport = this.protocol === "https" ? https : http;
+      const bodyStr = body ? JSON.stringify(body) : "";
+      const baseHeaders: Record<string, string | number> = {
+        "Content-Type": "application/json",
+        Accept: "*/*",
+      };
+      if (bodyStr) baseHeaders["Content-Length"] = Buffer.byteLength(bodyStr);
+      const options = {
+        hostname: this.host, port: this.port, path: reqPath, method,
+        timeout: this.timeout, rejectUnauthorized: false,
+        headers: { ...baseHeaders },
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const collectBuffer = (res: any) =>
+        new Promise<{ status: number; buffer: Buffer; contentType: string }>((r) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: unknown) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c as string)));
+          res.on("end", () => r({
+            status: res.statusCode ?? 0,
+            buffer: Buffer.concat(chunks),
+            contentType: String(res.headers?.["content-type"] ?? ""),
+          }));
+        });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const req1 = transport.request(options, (res1: any) => {
+        if (res1.statusCode === 401) {
+          const wwwAuth = res1.headers["www-authenticate"];
+          if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
+          res1.resume();
+          const authParams = this._parseWWWAuth(Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth);
+          const authHeader = this._buildDigestAuth(method, reqPath, authParams);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const req2 = transport.request(
+            { ...options, headers: { ...baseHeaders, Authorization: authHeader } },
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (res2: any) => { collectBuffer(res2).then(resolve).catch(reject); },
+          );
+          req2.on("error", reject);
+          req2.on("timeout", () => { req2.destroy(); reject(new Error("Request timed out")); });
+          if (bodyStr) req2.write(bodyStr);
+          req2.end();
+        } else {
+          collectBuffer(res1).then(resolve).catch(reject);
+        }
+      });
+      req1.on("error", reject);
+      req1.on("timeout", () => { req1.destroy(); reject(new Error("Request timed out")); });
+      if (bodyStr) req1.write(bodyStr);
+      req1.end();
+    });
+  }
+
+  /**
+   * Try to download the face picture for a given employee from the device.
+   * DS-K1T terminals expose face images via the FDLib picture endpoint.
+   * Returns a JPEG Buffer on success, or undefined if the device doesn't
+   * support it or has no face stored for this employee.
+   */
+  async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+    try {
+      const r = await this._binaryRequest(
+        "GET",
+        `/ISAPI/Intelligent/FDLib/${FDID}/picture?EmployeeNo=${encodeURIComponent(employeeNo)}&format=json`,
+      );
+      // A valid JPEG is at least a few hundred bytes and has an image content-type
+      if (
+        r.status === 200 &&
+        r.buffer.length > 500 &&
+        (r.contentType.includes("image") || r.contentType.includes("multipart") || r.contentType.includes("octet"))
+      ) {
+        return r.buffer;
+      }
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async ping(): Promise<boolean> {
     try {
       const res = await this.getDeviceInfo();
