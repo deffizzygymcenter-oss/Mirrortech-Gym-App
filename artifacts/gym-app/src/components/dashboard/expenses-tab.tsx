@@ -58,6 +58,45 @@ interface ExpenseSummary {
   count: number;
 }
 
+// ── Receipt thumbnail — fetches with auth on mount, shows inline preview ──────
+function ReceiptThumbnail({ id, onClick }: { id: string; onClick: () => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [err, setErr] = useState(false);
+
+  useEffect(() => {
+    let url: string | null = null;
+    const token = localStorage.getItem("ishield_token");
+    fetch(`${BASE}/expenses/${id}/receipt`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.blob() : Promise.reject()))
+      .then((blob) => { url = URL.createObjectURL(blob); setSrc(url); })
+      .catch(() => setErr(true));
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [id]);
+
+  if (err) return null;
+  if (!src) {
+    return (
+      <div className="w-14 h-14 rounded-sm border border-border bg-muted flex items-center justify-center flex-shrink-0">
+        <Loader2 className="h-3 w-3 animate-spin text-muted-foreground/50" />
+      </div>
+    );
+  }
+  return (
+    <button
+      onClick={onClick}
+      title="View receipt"
+      className="w-14 h-14 rounded-sm border border-border overflow-hidden flex-shrink-0 hover:border-primary/60 hover:ring-1 hover:ring-primary/40 transition-all group relative"
+    >
+      <img src={src} alt="Receipt" className="w-full h-full object-cover" />
+      <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center transition-all">
+        <Eye className="h-4 w-4 text-white opacity-0 group-hover:opacity-100 transition-opacity drop-shadow" />
+      </div>
+    </button>
+  );
+}
+
 function fmt(n: number) {
   return `GHS ${n.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`;
 }
@@ -461,15 +500,19 @@ export default function ExpensesTab() {
             <div className="divide-y divide-border">
               {data.expenses.map((exp) => (
                 <div key={exp.id} className="flex items-start gap-3 px-4 py-3 hover:bg-white/5 transition-colors">
-                  {/* Date */}
-                  <div className="flex-shrink-0 text-center w-10 pt-0.5">
-                    <div className="font-mono text-[10px] text-muted-foreground">
-                      {new Date(exp.date).toLocaleDateString("en-GH", { month: "short" })}
+                  {/* Receipt thumbnail — shown when receipt exists, otherwise date block */}
+                  {exp.hasReceipt ? (
+                    <ReceiptThumbnail id={exp.id} onClick={() => viewReceipt(exp.id)} />
+                  ) : (
+                    <div className="flex-shrink-0 text-center w-10 pt-0.5">
+                      <div className="font-mono text-[10px] text-muted-foreground">
+                        {new Date(exp.date).toLocaleDateString("en-GH", { month: "short" })}
+                      </div>
+                      <div className="font-mono text-sm font-bold text-foreground leading-none">
+                        {new Date(exp.date).getDate()}
+                      </div>
                     </div>
-                    <div className="font-mono text-sm font-bold text-foreground leading-none">
-                      {new Date(exp.date).getDate()}
-                    </div>
-                  </div>
+                  )}
 
                   {/* Body */}
                   <div className="flex-1 min-w-0">
@@ -479,36 +522,24 @@ export default function ExpensesTab() {
                         {exp.category}
                       </Badge>
                     </div>
+                    {exp.hasReceipt && (
+                      <div className="font-mono text-[10px] text-muted-foreground mb-0.5">
+                        {new Date(exp.date).toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" })}
+                      </div>
+                    )}
                     {exp.notes && (
                       <p className="font-mono text-[11px] text-muted-foreground truncate mb-0.5">{exp.notes}</p>
                     )}
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className="font-mono text-[10px] text-muted-foreground">by {exp.recordedByName}</span>
-                      {exp.hasReceipt && (
-                        <button
-                          onClick={() => viewReceipt(exp.id)}
-                          className="flex items-center gap-1 font-mono text-[10px] text-primary hover:underline"
-                        >
-                          <ImageIcon className="h-2.5 w-2.5" /> receipt
-                        </button>
-                      )}
                     </div>
                   </div>
 
-                  {/* Amount */}
+                  {/* Amount + actions */}
                   <div className="flex-shrink-0 text-right">
                     <div className="font-mono text-sm font-bold text-destructive">{fmt(exp.amount)}</div>
-                    <div className="flex items-center justify-end gap-1 mt-1">
-                      {exp.hasReceipt && (
-                        <button
-                          title="View receipt"
-                          onClick={() => viewReceipt(exp.id)}
-                          className="text-muted-foreground hover:text-primary transition-colors"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {canDelete && (
+                    {canDelete && (
+                      <div className="flex items-center justify-end gap-1 mt-1">
                         <button
                           title="Delete"
                           onClick={() => handleDelete(exp.id)}
@@ -520,8 +551,8 @@ export default function ExpensesTab() {
                             : <Trash2 className="h-3.5 w-3.5" />
                           }
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
