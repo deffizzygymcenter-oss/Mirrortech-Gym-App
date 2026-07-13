@@ -51,7 +51,25 @@ function createDb() {
 
 const { pool, db } = createDb();
 
+/** Idempotent column patches — run before Drizzle migrations on every boot.
+ *  ADD COLUMN IF NOT EXISTS is safe to re-run and fixes schema drift on any
+ *  environment (Render, Replit, local) without relying on migration state. */
+async function runSchemaPatches(): Promise<void> {
+  const patches: string[] = [
+    // 2026-07-13: date_of_birth added to members
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS date_of_birth text NOT NULL DEFAULT ''`,
+    // 2026-07-13: registration_fee_charged added to members (nullable numeric)
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS registration_fee_charged numeric(12,2)`,
+    // 2026-07-13: notification_type added to notification_logs
+    `ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS notification_type text NOT NULL DEFAULT 'unknown'`,
+  ];
+  for (const sql of patches) {
+    await pool.query(sql);
+  }
+}
+
 export async function runMigrations(): Promise<void> {
+  await runSchemaPatches();
   const migrationsFolder = path.join(findWorkspaceRoot(process.cwd()), "lib/db/drizzle");
   await migrate(db, { migrationsFolder });
 }
