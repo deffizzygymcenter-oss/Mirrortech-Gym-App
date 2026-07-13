@@ -639,7 +639,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
         <Button variant="outline" onClick={onClose} className="flex-1 rounded-none border-border text-muted-foreground font-mono text-xs">
           Cancel
         </Button>
-        <Button onClick={handleApprove} disabled={approving || !employeeNo}
+        <Button onClick={handleApprove} disabled={approving || !employeeNo || employeeNo === "…"}
           className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40">
           {approving ? "Creating Member…" : "Approve & Create Member"}
         </Button>

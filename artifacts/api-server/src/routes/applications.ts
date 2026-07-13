@@ -178,71 +178,77 @@ router.get("/applications", requireStaff, async (req: Request, res: Response) =>
 
 /* ── POST /applications/:id/approve (staff) ──────────────────────────────── */
 router.post("/applications/:id/approve", requireStaff, async (req: Request, res: Response) => {
-  const appRows = await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1);
-  if (!appRows.length) return void res.status(404).json({ error: "Application not found" });
-  const app = serialize(appRows[0]);
+  try {
+    const appRows = await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1);
+    if (!appRows.length) return void res.status(404).json({ error: "Application not found" });
+    const app = serialize(appRows[0]);
 
-  const memberRows = await db.select({ employeeNo: membersTable.employeeNo }).from(membersTable);
-  const nums = memberRows.map((r) => parseInt(r.employeeNo.replace(/\D/g, ""), 10)).filter(Boolean);
-  const max = nums.length ? Math.max(...nums) : 0;
+    const memberRows = await db.select({ employeeNo: membersTable.employeeNo }).from(membersTable);
+    const nums = memberRows.map((r) => parseInt(r.employeeNo.replace(/\D/g, ""), 10)).filter(Boolean);
+    const max = nums.length ? Math.max(...nums) : 0;
 
-  const {
-    employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
-    paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
-  } = req.body as Partial<Application>;
+    const {
+      employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
+      paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
+    } = req.body as Partial<Application>;
 
-  const employeeNo = reqEmployeeNo || generateMemberNo(max);
-  const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
-  const months = PACKAGE_MONTHS[app.packagePreference] ?? 1;
-  const endDate = reqEndDate || addMonths(start, months);
+    const employeeNo = reqEmployeeNo || generateMemberNo(max);
+    const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
+    const months = PACKAGE_MONTHS[app.packagePreference] ?? 1;
+    const endDate = reqEndDate || addMonths(start, months);
 
-  const memberId = crypto.randomUUID();
-  await db.insert(membersTable).values({
-    id: memberId, employeeNo, name: app.name, phone: app.phone, email: app.email,
-    emergencyName: app.emergencyName, emergencyPhone: app.emergencyPhone,
-    packageName: app.packagePreference, startDate: start, endDate,
-    credentialType: credentialType || "qr",
-    paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
-    registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
-    paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
-    renewalHistory: [],
-    // Carry over the face photo captured during QR self-registration so it's
-    // available for Hikvision face enrollment on the next device sync.
-    ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
-  });
-
-  await db.update(applicationsTable).set({
-    status: "approved", updatedAt: new Date(),
-    employeeNo, credentialType: credentialType || "qr",
-    startDate: start, endDate,
-    paymentMethod: paymentMethod || "cash",
-    paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
-    registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
-  }).where(eq(applicationsTable.id, String(req.params.id)));
-
-  const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
-  const welcomeText = `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the iSHIELD Gym Rules & Regulations — please read them carefully.\n\n💪 iSHIELD Gym & Fitness Center`;
-
-  const termsBuffer = readTermsImage();
-
-  if (app.email) {
-    sendApprovalEmail({
-      name: app.name, email: app.email, employeeNo,
+    const memberId = crypto.randomUUID();
+    await db.insert(membersTable).values({
+      id: memberId, employeeNo, name: app.name, phone: app.phone, email: app.email,
+      emergencyName: app.emergencyName, emergencyPhone: app.emergencyPhone,
       packageName: app.packagePreference, startDate: start, endDate,
-      termsImageBuffer: termsBuffer,
-    }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
-  }
+      credentialType: credentialType || "qr",
+      paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
+      registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
+      paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
+      dateOfBirth: "",
+      renewalHistory: [],
+      // Carry over the face photo captured during QR self-registration so it's
+      // available for Hikvision face enrollment on the next device sync.
+      ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
+    });
 
-  if (app.phone) {
-    const notifier = termsBuffer
-      ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "iSHIELD-Gym-Rules-and-Regulations.png")
-      : sendWhatsApp(app.phone, welcomeText);
-    notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
-  }
+    await db.update(applicationsTable).set({
+      status: "approved", updatedAt: new Date(),
+      employeeNo, credentialType: credentialType || "qr",
+      startDate: start, endDate,
+      paymentMethod: paymentMethod || "cash",
+      paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
+      registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
+    }).where(eq(applicationsTable.id, String(req.params.id)));
 
-  const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);
-  const member = (await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1))[0];
-  res.json({ success: true, application: updatedApp, member });
+    const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
+    const welcomeText = `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the iSHIELD Gym Rules & Regulations — please read them carefully.\n\n💪 iSHIELD Gym & Fitness Center`;
+
+    const termsBuffer = readTermsImage();
+
+    if (app.email) {
+      sendApprovalEmail({
+        name: app.name, email: app.email, employeeNo,
+        packageName: app.packagePreference, startDate: start, endDate,
+        termsImageBuffer: termsBuffer,
+      }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
+    }
+
+    if (app.phone) {
+      const notifier = termsBuffer
+        ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "iSHIELD-Gym-Rules-and-Regulations.png")
+        : sendWhatsApp(app.phone, welcomeText);
+      notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
+    }
+
+    const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);
+    const member = (await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1))[0];
+    res.json({ success: true, application: updatedApp, member });
+  } catch (err) {
+    logger.error({ err }, "Approval failed");
+    res.status(500).json({ error: (err as Error).message ?? "Internal server error" });
+  }
 });
 
 /* ── DELETE /applications/:id (decline) ─────────────────────────────────── */
