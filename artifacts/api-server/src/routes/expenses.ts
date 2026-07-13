@@ -54,7 +54,7 @@ router.get("/expenses", async (_req: Request, res: Response) => {
   const total = filtered.reduce((s, e) => s + e.amount, 0);
   const byCategory: Record<string, number> = {};
   for (const e of filtered) byCategory[e.category] = (byCategory[e.category] ?? 0) + e.amount;
-  res.json({ expenses: sorted.map(({ receipt: _, ...e }) => e), total, byCategory, count: filtered.length });
+  res.json({ expenses: sorted.map(({ receipt: _r, receiptMime: _m, ...e }) => ({ ...e, hasReceipt: !!_r })), total, byCategory, count: filtered.length });
 });
 
 router.post("/expenses", upload.single("receipt") as any, async (req: Request, res: Response) => {

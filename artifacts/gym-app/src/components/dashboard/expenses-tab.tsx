@@ -127,9 +127,9 @@ function useExpenses(month: string) {
       const json = await r.json();
       setData({
         ...json,
-        expenses: json.expenses.map((e: Expense & { receipt?: string }) => ({
+        expenses: json.expenses.map((e: Expense & { receipt?: string; hasReceipt?: boolean }) => ({
           ...e,
-          hasReceipt: !!e.receipt,
+          hasReceipt: e.hasReceipt ?? !!e.receipt,
         })),
       });
     } catch (e: unknown) {
