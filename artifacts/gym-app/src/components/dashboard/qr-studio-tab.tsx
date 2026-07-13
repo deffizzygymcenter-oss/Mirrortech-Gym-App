@@ -5,7 +5,7 @@ import {
   Clock, Package, Phone, Mail, Heart, ChevronDown, ChevronUp,
   Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint, Search,
-  Pencil, Check, X as XIcon,
+  Pencil, Check, X as XIcon, DoorOpen, Zap, Wifi, WifiOff, ImageOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -244,6 +244,37 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const receiptNoRef = useRef(receiptNo());
 
+  // Push-to-door state
+  type PushResult = { deviceId: string; deviceName: string; userPush: boolean; facePush?: boolean; cardPush?: boolean; error?: string };
+  const [pushState, setPushState] = useState<"idle" | "pushing" | "done" | "error">("idle");
+  const [pushResults, setPushResults] = useState<PushResult[]>([]);
+  const [pushError, setPushError] = useState<string | null>(null);
+
+  const handlePushToDoor = async () => {
+    if (!newMember) return;
+    setPushState("pushing");
+    setPushError(null);
+    try {
+      const token = localStorage.getItem("ishield_token");
+      const res = await fetch(`/api/hik/members/${newMember.id}/sync-to-devices`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      setPushResults(data.results ?? []);
+      if (data.success) {
+        setPushState("done");
+      } else {
+        setPushState("error");
+        setPushError(data.error ?? "Push failed — check device connection");
+      }
+    } catch (e) {
+      setPushState("error");
+      setPushError((e as Error).message);
+    }
+  };
+
   const handleSaveFee = () => {
     const value = Number(feeInput);
     if (Number.isNaN(value) || value < 0) return;
@@ -323,6 +354,80 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               ))}
             </div>
 
+            {/* ── Push to Access Door ── */}
+            {newMember && (
+              <div className="border border-primary/20 bg-primary/3 rounded-sm overflow-hidden">
+                <div className="flex items-start gap-3 p-3">
+                  <DoorOpen className="h-4 w-4 text-primary flex-shrink-0 mt-0.5" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-mono font-bold text-primary">Push to Access Door</div>
+                    <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                      Instantly register this member on the Hikvision door device
+                      {app.facePhotoUrl ? " with their registration photo." : "."}
+                    </div>
+                  </div>
+                  {pushState === "idle" && (
+                    <Button size="sm" onClick={handlePushToDoor}
+                      className="flex-shrink-0 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] px-3 py-1 flex items-center gap-1">
+                      <Zap className="h-3 w-3" /> Push Now
+                    </Button>
+                  )}
+                  {pushState === "pushing" && (
+                    <div className="flex-shrink-0 flex items-center gap-1.5 text-[10px] font-mono text-primary">
+                      <RefreshCw className="h-3 w-3 animate-spin" /> Pushing…
+                    </div>
+                  )}
+                  {pushState === "done" && (
+                    <div className="flex-shrink-0 flex items-center gap-1 text-[10px] font-mono text-primary">
+                      <CheckCircle className="h-3.5 w-3.5" /> Pushed
+                    </div>
+                  )}
+                  {pushState === "error" && (
+                    <Button size="sm" onClick={handlePushToDoor}
+                      className="flex-shrink-0 rounded-none bg-destructive/10 border border-destructive/40 text-destructive hover:bg-destructive/20 font-mono text-[10px] px-2 py-1">
+                      <RefreshCw className="h-3 w-3 mr-1" /> Retry
+                    </Button>
+                  )}
+                </div>
+
+                {/* Per-device results */}
+                {pushResults.length > 0 && (
+                  <div className="border-t border-primary/10 divide-y divide-primary/10">
+                    {pushResults.map((r) => (
+                      <div key={r.deviceId} className="flex items-center gap-3 px-3 py-2 text-[10px] font-mono">
+                        <div className="flex-1 text-muted-foreground truncate">{r.deviceName}</div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={`flex items-center gap-0.5 ${r.userPush ? "text-primary" : "text-muted-foreground/40"}`}>
+                            {r.userPush ? <Wifi className="h-2.5 w-2.5" /> : <WifiOff className="h-2.5 w-2.5" />} User
+                          </span>
+                          {r.facePush !== undefined && (
+                            <span className={`flex items-center gap-0.5 ${r.facePush ? "text-primary" : "text-muted-foreground/40"}`}>
+                              {r.facePush ? <Check className="h-2.5 w-2.5" /> : <ImageOff className="h-2.5 w-2.5" />} Face
+                            </span>
+                          )}
+                          {r.cardPush !== undefined && (
+                            <span className={`flex items-center gap-0.5 ${r.cardPush ? "text-primary" : "text-muted-foreground/40"}`}>
+                              {r.cardPush ? <Check className="h-2.5 w-2.5" /> : <XCircle className="h-2.5 w-2.5" />} Card
+                            </span>
+                          )}
+                        </div>
+                        {r.error && (
+                          <span className="text-destructive/70 truncate max-w-[120px]" title={r.error}>⚠ {r.error}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {pushError && pushState === "error" && (
+                  <div className="border-t border-destructive/20 px-3 py-2 text-[10px] font-mono text-destructive/80 flex items-center gap-1.5">
+                    <AlertTriangle className="h-3 w-3 shrink-0" /> {pushError}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── Credential enrollment ── */}
             {newMember && (
               <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-3">
                 <Fingerprint className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
