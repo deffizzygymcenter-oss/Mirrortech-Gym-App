@@ -63,6 +63,7 @@ interface Member {
   cardNo?: string;
   hasFaceEnrolled?: boolean;
   lastSyncedAt?: string;
+  photoUrl?: string;
 }
 
 interface CsvRow {
@@ -863,8 +864,10 @@ export default function MembersTab() {
 
               <div className="flex items-start gap-3 pr-8">
                 {/* Avatar */}
-                <div className={`w-10 h-10 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm ${m.computedStatus === "active" ? "bg-primary/10 text-primary border border-primary/30" : "bg-destructive/10 text-destructive border border-destructive/30"}`}>
-                  {(m.name || "?").slice(0, 2).toUpperCase()}
+                <div className={`w-10 h-10 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm overflow-hidden ${m.computedStatus === "active" ? "bg-primary/10 text-primary border border-primary/30" : "bg-destructive/10 text-destructive border border-destructive/30"}`}>
+                  {m.photoUrl
+                    ? <img src={m.photoUrl} alt={m.name} className="w-full h-full object-cover" />
+                    : (m.name || "?").slice(0, 2).toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-display font-bold text-foreground truncate">{m.name}</div>
