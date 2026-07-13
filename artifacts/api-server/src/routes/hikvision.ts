@@ -318,19 +318,27 @@ router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response)
   }
 });
 
-/* ── Debug: return raw user + face records from device (first 3) ─────────── */
+/* ── Debug: return raw user + face records from device (first 3 only) ───── */
 router.get("/hik/devices/:id/debug-users", async (req: Request, res: Response) => {
   try {
     const { client } = await getClient(paramStr(req.params.id));
-    const users = await client.getAllUsers() as Record<string, unknown>[];
-    const sample = users.slice(0, 3);
-    // Also try searchFaces to see what face data looks like
+    // Single small page — avoids paginating all 450 members through ngrok
+    const res1 = await client.searchUsers(1, 3);
+    const search = res1.data?.UserInfoSearch as Record<string, unknown> | undefined;
+    const sampleUsers = (search?.UserInfo ?? []) as unknown[];
+    const totalMatches = search?.totalMatches ?? 0;
+
+    // Quick face search for first employee only (if any)
     let facesSample: unknown = null;
-    try {
-      const faceRes = await client.searchFaces("", "1");
-      facesSample = faceRes.data;
-    } catch { /* ignore */ }
-    res.json({ totalUsers: users.length, sampleUsers: sample, facesSample });
+    const firstUser = sampleUsers[0] as Record<string, unknown> | undefined;
+    if (firstUser?.employeeNo) {
+      try {
+        const faceRes = await client.searchFaces(String(firstUser.employeeNo), "1");
+        facesSample = faceRes.data;
+      } catch { /* ignore */ }
+    }
+
+    res.json({ totalMatches, sampleUsers, facesSample });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
