@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useAuth } from "@/contexts/auth-context";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,7 @@ import {
 import {
   Plus, Receipt, Trash2, Camera, Upload, X, Eye,
   TrendingDown, Calendar, Tag, AlertCircle, Loader2,
-  ImageIcon, ChevronDown, ChevronUp,
+  ImageIcon, ChevronDown, ChevronUp, ZoomIn,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -118,7 +118,61 @@ export default function ExpensesTab() {
 
   const { data, loading, error, load } = useExpenses(month);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
+
+  // ── Camera modal ──────────────────────────────────────────────────────────
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraReady(false);
+  }, []);
+
+  const openCamera = useCallback(async () => {
+    setCameraError(null);
+    setCameraReady(false);
+    setCameraOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch (err) {
+      const msg = (err as Error).name === "NotAllowedError"
+        ? "Camera access denied. Please allow camera permission and try again."
+        : "Could not open camera: " + (err as Error).message;
+      setCameraError(msg);
+    }
+  }, []);
+
+  const capturePhoto = useCallback(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d")?.drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const file = new File([blob], `receipt-${Date.now()}.jpg`, { type: "image/jpeg" });
+      handleFileChange(file);
+      stopStream();
+      setCameraOpen(false);
+    }, "image/jpeg", 0.92);
+  }, [stopStream]); // handleFileChange defined below, stable ref
+
+  useEffect(() => {
+    if (!cameraOpen) stopStream();
+  }, [cameraOpen, stopStream]);
 
   const [form, setForm] = useState({
     date: new Date().toISOString().split("T")[0],
@@ -195,8 +249,25 @@ export default function ExpensesTab() {
     }
   };
 
+  const [receiptLoading, setReceiptLoading] = useState(false);
+
   const viewReceipt = async (id: string) => {
-    setViewingReceipt(`${BASE}/expenses/${id}/receipt`);
+    setReceiptLoading(true);
+    try {
+      const token = localStorage.getItem("ishield_token");
+      const r = await fetch(`${BASE}/expenses/${id}/receipt`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!r.ok) { toast.error("Receipt not found"); return; }
+      const blob = await r.blob();
+      // Revoke any previous blob URL to avoid memory leaks
+      if (viewingReceipt?.startsWith("blob:")) URL.revokeObjectURL(viewingReceipt);
+      setViewingReceipt(URL.createObjectURL(blob));
+    } catch {
+      toast.error("Failed to load receipt");
+    } finally {
+      setReceiptLoading(false);
+    }
   };
 
   if (!data && !loading) {
@@ -566,10 +637,10 @@ export default function ExpensesTab() {
                 </div>
               ) : (
                 <div className="flex gap-2">
-                  {/* Camera capture */}
+                  {/* Camera capture — uses getUserMedia so it works on desktop & mobile */}
                   <button
                     type="button"
-                    onClick={() => cameraInputRef.current?.click()}
+                    onClick={openCamera}
                     className="flex-1 flex flex-col items-center justify-center gap-1.5 border border-dashed border-border rounded-md py-3 hover:border-primary hover:bg-primary/5 transition-colors"
                   >
                     <Camera className="h-5 w-5 text-muted-foreground" />
@@ -587,15 +658,7 @@ export default function ExpensesTab() {
                 </div>
               )}
 
-              {/* Hidden inputs */}
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
-              />
+              {/* Hidden file-picker input (gallery / file system) */}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -603,6 +666,8 @@ export default function ExpensesTab() {
                 className="hidden"
                 onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
               />
+              {/* Hidden canvas used for photo capture */}
+              <canvas ref={canvasRef} className="hidden" />
             </div>
 
             {/* Actions */}
@@ -628,8 +693,70 @@ export default function ExpensesTab() {
         </DialogContent>
       </Dialog>
 
-      {/* Receipt Viewer Dialog */}
-      <Dialog open={!!viewingReceipt} onOpenChange={(o) => { if (!o) setViewingReceipt(null); }}>
+      {/* ── Camera Dialog ─────────────────────────────────────────────────── */}
+      <Dialog open={cameraOpen} onOpenChange={(o) => { if (!o) { stopStream(); setCameraOpen(false); } }}>
+        <DialogContent className="sm:max-w-lg bg-card border-border p-0 overflow-hidden">
+          <DialogHeader className="px-4 pt-4 pb-2">
+            <DialogTitle className="font-mono text-sm tracking-wider flex items-center gap-2">
+              <Camera className="h-4 w-4 text-primary" />
+              TAKE RECEIPT PHOTO
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="relative bg-black">
+            {/* Live camera feed */}
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className="w-full max-h-[55vh] object-contain"
+              onCanPlay={() => setCameraReady(true)}
+            />
+            {/* Loading overlay */}
+            {!cameraReady && !cameraError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
+                <Loader2 className="h-6 w-6 animate-spin opacity-70" />
+                <span className="font-mono text-xs opacity-60">Starting camera…</span>
+              </div>
+            )}
+          </div>
+
+          {/* Error state */}
+          {cameraError && (
+            <div className="mx-4 my-3 border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-start gap-2 text-xs font-mono text-destructive">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <span>{cameraError}</span>
+            </div>
+          )}
+
+          {/* Actions */}
+          <div className="flex gap-2 px-4 py-3">
+            <Button
+              variant="outline"
+              className="flex-1 font-mono text-xs h-9 rounded-none border-border"
+              onClick={() => { stopStream(); setCameraOpen(false); }}
+            >
+              <X className="h-3.5 w-3.5 mr-1.5" /> CANCEL
+            </Button>
+            <Button
+              className="flex-1 font-mono text-xs h-9 rounded-none gap-1.5"
+              onClick={capturePhoto}
+              disabled={!cameraReady || !!cameraError}
+            >
+              <ZoomIn className="h-3.5 w-3.5" /> CAPTURE
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Receipt Viewer Dialog ──────────────────────────────────────────── */}
+      <Dialog open={!!viewingReceipt || receiptLoading} onOpenChange={(o) => {
+        if (!o) {
+          if (viewingReceipt?.startsWith("blob:")) URL.revokeObjectURL(viewingReceipt);
+          setViewingReceipt(null);
+        }
+      }}>
         <DialogContent className="sm:max-w-lg bg-card border-border">
           <DialogHeader>
             <DialogTitle className="font-mono text-sm tracking-wider flex items-center gap-2">
@@ -637,16 +764,21 @@ export default function ExpensesTab() {
               RECEIPT
             </DialogTitle>
           </DialogHeader>
-          {viewingReceipt && (
+          {receiptLoading ? (
+            <div className="flex items-center justify-center min-h-48 gap-2 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span className="font-mono text-xs">Loading receipt…</span>
+            </div>
+          ) : viewingReceipt ? (
             <div className="flex items-center justify-center bg-muted rounded-md overflow-hidden min-h-48">
               <img
                 src={viewingReceipt}
                 alt="Receipt"
-                className="max-w-full max-h-[60vh] object-contain"
+                className="max-w-full max-h-[65vh] object-contain"
                 onError={() => { toast.error("Failed to load receipt image"); setViewingReceipt(null); }}
               />
             </div>
-          )}
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>
