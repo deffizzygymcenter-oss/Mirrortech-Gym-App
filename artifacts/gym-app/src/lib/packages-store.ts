@@ -39,8 +39,9 @@ export async function loadPackages(force = false): Promise<void> {
           id: p.id,
           name: p.name,
           price: Number(p.price) || 0,
-          months: Number(p.months) || 1,
-          duration: p.duration,
+          // Allow months = 0 for day-based packages (e.g. 1-day pass)
+          months: Number(p.months) ?? 0,
+          duration: Number(p.duration) || 1,
           features: p.features ?? [],
           active: p.active,
         })),
@@ -54,6 +55,26 @@ export async function loadPackages(force = false): Promise<void> {
   return loadPromise;
 }
 
+/** Calculate end date from a start date + package definition.
+ *  Uses calendar months when months > 0; falls back to exact days via `duration`. */
+export function addDuration(date: string, pkg: PackageDef): string {
+  if (!date) return "";
+  const d = new Date(date);
+  if (pkg.months > 0) {
+    d.setMonth(d.getMonth() + pkg.months);
+  } else {
+    d.setDate(d.getDate() + (pkg.duration ?? 1));
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+/** Human-readable duration label for a package, e.g. "1 month", "7 days". */
+export function durationLabel(pkg: PackageDef): string {
+  if (pkg.months > 0) return pkg.months === 1 ? "month" : `${pkg.months} months`;
+  const days = pkg.duration ?? 1;
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 const COLOR_PALETTE = ["border-border", "border-secondary/50", "border-primary/50", "border-amber-400/50"];
 
 export function packageColor(index: number): string {
@@ -62,7 +83,7 @@ export function packageColor(index: number): string {
 
 export function packageDesc(pkg: PackageDef): string {
   if (pkg.features?.length) return pkg.features.join(" · ");
-  return `Full gym access · ${pkg.months} month${pkg.months === 1 ? "" : "s"}`;
+  return `Full gym access · ${durationLabel(pkg)}`;
 }
 
 export function usePackages(): PackageDef[] {

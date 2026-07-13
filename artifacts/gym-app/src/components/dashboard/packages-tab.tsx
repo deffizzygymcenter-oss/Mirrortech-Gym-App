@@ -148,7 +148,7 @@ function PackageDialog({
             </div>
             <div className="space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Duration (days) *</label>
-              <Input type="number" value={form.duration || ""} onChange={(e) => { const d = Number(e.target.value); set("duration", d); set("months", Math.round(d / 30) || 1); }}
+              <Input type="number" value={form.duration || ""} onChange={(e) => { const d = Number(e.target.value); set("duration", d); set("months", Math.round(d / 30)); }}
                 placeholder="e.g. 30" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
           </div>

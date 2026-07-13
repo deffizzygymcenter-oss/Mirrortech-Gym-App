@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
-import { PACKAGES, usePackages } from "@/lib/packages-store";
+import { PACKAGES, usePackages, addDuration } from "@/lib/packages-store";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,11 +56,6 @@ const CREDENTIALS = [
   { key: "fingerprint", label: "Fingerprint" },
 ] as const;
 
-function addMonths(dateStr: string, months: number): string {
-  const d = new Date(dateStr);
-  d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
-}
 
 async function fetchNextMemberNo(): Promise<string> {
   try {
@@ -230,7 +225,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [startDate, setStartDate] = useState(app.preferredStartDate || today);
   const [endDate, setEndDate] = useState(() => {
     const start = app.preferredStartDate || today;
-    return addMonths(start, pkg?.months ?? 1);
+    return pkg ? addDuration(start, pkg) : start;
   });
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -432,8 +427,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
             <Input type="date" value={startDate} min={today}
               onChange={(e) => {
                 setStartDate(e.target.value);
-                const months = pkg?.months ?? 1;
-                setEndDate(addMonths(e.target.value, months));
+                if (pkg) setEndDate(addDuration(e.target.value, pkg));
               }}
               className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
           </div>
@@ -748,7 +742,7 @@ function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
   const handlePackage = (p: typeof PACKAGES[number]) => {
     setPackageName(p.name);
     setStartDate(today);
-    setEndDate(addMonths(today, p.months));
+    setEndDate(addDuration(today, p));
     setPaymentAmount(String(p.price));
   };
 
@@ -858,7 +852,7 @@ function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Start Date *</label>
             <Input type="date" value={startDate} min={today}
-              onChange={(e) => { setStartDate(e.target.value); if (pkg) setEndDate(addMonths(e.target.value, pkg.months)); }}
+              onChange={(e) => { setStartDate(e.target.value); if (pkg) setEndDate(addDuration(e.target.value, pkg)); }}
               className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
           </div>
           <div className="space-y-1.5">

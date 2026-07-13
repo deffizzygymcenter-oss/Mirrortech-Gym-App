@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { PACKAGES, usePackages } from "@/lib/packages-store";
+import { PACKAGES, usePackages, addDuration } from "@/lib/packages-store";
 
 export { PACKAGES };
 
@@ -19,11 +19,6 @@ export const PAYMENT_METHODS = [
   { key: "bank",  label: "Bank Transfer", Icon: Wallet     },
 ] as const;
 
-export function addMonths(dateStr: string, months: number): string {
-  const d = new Date(dateStr);
-  d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
-}
 
 export function receiptNo(): string {
   return `RCP-${Date.now().toString(36).toUpperCase()}`;
@@ -145,7 +140,7 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
   const handlePackage = (p: (typeof PACKAGES)[number]) => {
     setPackageName(p.name);
     setStartDate(today);
-    setEndDate(addMonths(today, p.months));
+    setEndDate(addDuration(today, p));
     setPaymentAmount(String(p.price));
   };
 
@@ -255,7 +250,7 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Start Date *</label>
             <Input type="date" value={startDate} min={today}
-              onChange={(e) => { setStartDate(e.target.value); if (pkg) setEndDate(addMonths(e.target.value, pkg.months)); }}
+              onChange={(e) => { setStartDate(e.target.value); if (pkg) setEndDate(addDuration(e.target.value, pkg)); }}
               className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
           </div>
           <div className="space-y-1.5">

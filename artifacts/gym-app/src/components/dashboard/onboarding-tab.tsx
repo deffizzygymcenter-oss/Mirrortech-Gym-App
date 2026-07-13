@@ -15,7 +15,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
-import { PACKAGES, usePackages, packageColor, packageDesc } from "@/lib/packages-store";
+import { PACKAGES, usePackages, packageColor, packageDesc, addDuration, durationLabel } from "@/lib/packages-store";
 
 interface FormData {
   name: string; phone: string; email: string;
@@ -59,12 +59,6 @@ const STEPS = [
   { num: 6, label: "Pass & Receipt", icon: Zap },
 ];
 
-function addMonths(date: string, months: number): string {
-  if (!date) return "";
-  const d = new Date(date);
-  d.setMonth(d.getMonth() + months);
-  return d.toISOString().slice(0, 10);
-}
 
 function generateId(existing: string[]): string {
   const nums = existing.map((s) => parseInt(s.replace(/\D/g, ""), 10)).filter(Boolean);
@@ -317,7 +311,7 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
     set("packageName", pkg.name);
     const start = f.startDate || today;
     set("startDate", start);
-    set("endDate", addMonths(start, pkg.months));
+    set("endDate", addDuration(start, pkg));
     set("paymentAmount", String(pkg.price + (Number(f.registrationFee) || 0)));
   };
   return (
@@ -339,7 +333,7 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
               </div>
               <div className={`mt-3 text-2xl font-display font-bold ${selected ? "text-primary" : "text-foreground"}`}>
                 GH₵{pkg.price.toLocaleString()}
-                <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {pkg.months === 1 ? "month" : `${pkg.months} months`}</span>
+                <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {durationLabel(pkg)}</span>
               </div>
             </button>
           );
@@ -349,7 +343,7 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
         <div className="space-y-1.5">
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5"><Calendar className="h-3 w-3" /> Start Date *</label>
           <Input type="date" value={f.startDate} min={today}
-            onChange={(e) => { set("startDate", e.target.value); const pkg = PACKAGES.find((p) => p.name === f.packageName); if (pkg) set("endDate", addMonths(e.target.value, pkg.months)); }}
+            onChange={(e) => { set("startDate", e.target.value); const pkg = PACKAGES.find((p) => p.name === f.packageName); if (pkg) set("endDate", addDuration(e.target.value, pkg)); }}
             className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
         </div>
         <div className="space-y-1.5">
@@ -796,7 +790,7 @@ function RenewalFlow() {
   const handlePackage = (p: typeof PACKAGES[number]) => {
     setField("packageName", p.name);
     setField("startDate", today);
-    setField("endDate", addMonths(today, p.months));
+    setField("endDate", addDuration(today, p));
     setField("paymentAmount", String(p.price));
   };
 
@@ -940,7 +934,7 @@ function RenewalFlow() {
               <div className="space-y-1.5">
                 <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5"><Calendar className="h-3 w-3" /> Start Date *</label>
                 <input type="date" value={renewForm.startDate} min={today}
-                  onChange={(e) => { setField("startDate", e.target.value); if (pkg) setField("endDate", addMonths(e.target.value, pkg.months)); }}
+                  onChange={(e) => { setField("startDate", e.target.value); if (pkg) setField("endDate", addDuration(e.target.value, pkg)); }}
                   className="w-full px-3 py-2 rounded-sm border border-border bg-background font-mono text-sm [color-scheme:dark] focus:outline-none focus:border-primary" />
               </div>
               <div className="space-y-1.5">
