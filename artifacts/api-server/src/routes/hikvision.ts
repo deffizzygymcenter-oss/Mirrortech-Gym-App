@@ -365,19 +365,11 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
       const card = cardsByEmployeeNo.get(employeeNo);
       const name = String(record.name ?? "") || `Member ${employeeNo}`;
 
-      let hasFaceEnrolled = false;
-      try {
-        const faceRes = await client.searchFaces(employeeNo);
-        const faceRecords =
-          (faceRes.data?.FaceDataRecord as unknown[]) ||
-          (faceRes.data?.FaceInfo as unknown[]) ||
-          [];
-        hasFaceEnrolled = Array.isArray(faceRecords)
-          ? faceRecords.length > 0
-          : !!faceRecords;
-      } catch {
-        /* non-fatal — leave hasFaceEnrolled false */
-      }
+      // Skip per-member searchFaces during bulk import — 449 sequential
+      // round-trips through the ngrok tunnel causes the request to time out
+      // before any counts are returned. hasFaceEnrolled can be corrected
+      // later via a dedicated face-sync pass.
+      const hasFaceEnrolled = false;
 
       try {
         await db.insert(membersTable).values({
@@ -879,6 +871,7 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
 /* ── Bulk sync all active members to a single device ────────────────────────── */
 
 router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) => {
+  try {
   const { client, device } = await getClient(paramStr(req.params.id));
   const allMembers = await readAllMembers() as Array<Record<string, string>>;
   const now = new Date();
@@ -957,6 +950,9 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
     failed: results.filter((r) => !r.pushed).length,
     total: results.length,
   });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 /* ── Push fingerprint template to all devices ────────────────────────────────── */
