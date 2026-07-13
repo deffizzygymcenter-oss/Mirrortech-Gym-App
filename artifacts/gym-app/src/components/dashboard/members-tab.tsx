@@ -492,13 +492,14 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
   const [form, setForm] = useState({
     employeeNo: "", name: "", phone: "", email: "",
     packageName: "", startDate: "", endDate: "",
-    emergencyName: "", emergencyPhone: "",
+    emergencyName: "", emergencyPhone: "", dateOfBirth: "",
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open && editMember) {
+      const ext = editMember as unknown as Record<string, string>;
       setForm({
         employeeNo: editMember.employeeNo,
         name: editMember.name,
@@ -507,11 +508,12 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
         packageName: editMember.packageName ?? "",
         startDate: editMember.startDate ?? "",
         endDate: editMember.endDate ?? "",
-        emergencyName: (editMember as unknown as Record<string, string>).emergencyName ?? "",
-        emergencyPhone: (editMember as unknown as Record<string, string>).emergencyPhone ?? "",
+        emergencyName: ext.emergencyName ?? "",
+        emergencyPhone: ext.emergencyPhone ?? "",
+        dateOfBirth: ext.dateOfBirth ?? "",
       });
     } else if (open && !editMember) {
-      setForm({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "", emergencyName: "", emergencyPhone: "" });
+      setForm({ employeeNo: "", name: "", phone: "", email: "", packageName: "", startDate: "", endDate: "", emergencyName: "", emergencyPhone: "", dateOfBirth: "" });
     }
     setSaveError(null);
   }, [open, editMember]);
@@ -532,6 +534,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
             name: form.name, phone: form.phone, email: form.email,
             packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined,
             emergencyName: form.emergencyName, emergencyPhone: form.emergencyPhone,
+            dateOfBirth: form.dateOfBirth || undefined,
           }),
         });
         if (!res.ok) { const d = await res.json(); throw new Error((d as { error?: string }).error || "Save failed"); }
@@ -545,7 +548,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
     } else {
       if (!form.employeeNo) return;
       upsertMember.mutate(
-        { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined } },
+        { data: { employeeNo: form.employeeNo, name: form.name, phone: form.phone, email: form.email, packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined, dateOfBirth: form.dateOfBirth || undefined } as Record<string, unknown> },
         { onSuccess: () => { handleClose(); onSaved(); } }
       );
     }
@@ -614,6 +617,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
               <option>Annual</option>
             </select>
           </div>
+          <div className="col-span-1">{field("dateOfBirth", "Date of Birth", "date")}</div>
           <div className="col-span-1">{field("startDate", "Start Date", "date")}</div>
           <div className="col-span-1">{field("endDate", "Expiry Date", "date")}</div>
         </div>

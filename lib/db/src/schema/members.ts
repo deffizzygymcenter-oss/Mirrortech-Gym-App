@@ -45,6 +45,7 @@ export const membersTable = pgTable("members", {
   termsAcceptedAt:       timestamp("terms_accepted_at", { withTimezone: true }),
   termsSignatureName:    text("terms_signature_name").notNull().default(""),
   termsPdfUrl:           text("terms_pdf_url"),
+  dateOfBirth:     text("date_of_birth").notNull().default(""),
   renewalHistory:  jsonb("renewal_history").$type<RenewalEntry[]>().notNull().default([]),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }),

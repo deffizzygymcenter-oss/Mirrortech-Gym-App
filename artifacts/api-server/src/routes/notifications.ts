@@ -6,15 +6,12 @@ import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
 import { sendEmail, isEmailConfigured } from "../lib/email.js";
 import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
 import {
-  readScheduleConfig,
-  writeScheduleConfig,
-  computeNextRun,
-  runNotificationJob,
-  restartScheduler,
-  renderTemplate,
-  appendLog,
-  type ScheduleConfig,
-  type Member,
+  readScheduleConfig, writeScheduleConfig, computeNextRun,
+  runNotificationJob, restartScheduler, renderTemplate, appendLog,
+  readBirthdayConfig, writeBirthdayConfig, computeBirthdayNextRun,
+  runBirthdayJob, restartBirthdayScheduler,
+  readPaymentConfig, writePaymentConfig,
+  type ScheduleConfig, type BirthdayConfig, type PaymentConfig, type Member,
 } from "../scheduler.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -233,6 +230,72 @@ router.post("/notifications/schedule/run-now", async (_req: Request, res: Respon
   } catch (err) {
     res.status(500).json({ ok: false, error: (err as Error).message });
   }
+});
+
+/* ── GET /api/notifications/birthdays?days=7 ───────────────────────────── */
+router.get("/notifications/birthdays", async (req: Request, res: Response) => {
+  const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 30);
+  const rows = await db.select().from(membersTable);
+  const today = new Date();
+  const upcoming = rows
+    .filter((m) => {
+      const dob = (m as unknown as Record<string, string>).dateOfBirth;
+      if (!dob) return false;
+      const d = new Date(dob);
+      for (let i = 0; i <= days; i++) {
+        const check = new Date(today);
+        check.setDate(today.getDate() + i);
+        if (d.getMonth() === check.getMonth() && d.getDate() === check.getDate()) return true;
+      }
+      return false;
+    })
+    .map((m) => {
+      const dob = new Date((m as unknown as Record<string, string>).dateOfBirth);
+      const today2 = new Date();
+      // Days until next birthday
+      const next = new Date(today2.getFullYear(), dob.getMonth(), dob.getDate());
+      if (next < today2) next.setFullYear(today2.getFullYear() + 1);
+      const daysUntil = Math.round((next.getTime() - today2.setHours(0,0,0,0)) / 86400000);
+      return { ...m, dateOfBirth: (m as unknown as Record<string, string>).dateOfBirth, daysUntilBirthday: daysUntil };
+    })
+    .sort((a, b) => a.daysUntilBirthday - b.daysUntilBirthday);
+  res.json({ birthdays: upcoming, total: upcoming.length });
+});
+
+/* ── GET  /api/notifications/birthday/schedule ─────────────────────────── */
+router.get("/notifications/birthday/schedule", (_req: Request, res: Response) => {
+  const config = readBirthdayConfig();
+  res.json({ config, nextRun: computeBirthdayNextRun(config) });
+});
+
+/* ── POST /api/notifications/birthday/schedule ─────────────────────────── */
+router.post("/notifications/birthday/schedule", (req: Request, res: Response) => {
+  const current = readBirthdayConfig();
+  const updated: BirthdayConfig = { ...current, ...req.body as Partial<BirthdayConfig> };
+  writeBirthdayConfig(updated);
+  restartBirthdayScheduler();
+  res.json({ config: updated, nextRun: computeBirthdayNextRun(updated) });
+});
+
+/* ── POST /api/notifications/birthday/run-now ──────────────────────────── */
+router.post("/notifications/birthday/run-now", async (_req: Request, res: Response) => {
+  try {
+    const result = await runBirthdayJob();
+    res.json({ ok: true, ...result });
+  } catch (err) { res.status(500).json({ ok: false, error: (err as Error).message }); }
+});
+
+/* ── GET  /api/notifications/payment/config ────────────────────────────── */
+router.get("/notifications/payment/config", (_req: Request, res: Response) => {
+  res.json({ config: readPaymentConfig() });
+});
+
+/* ── POST /api/notifications/payment/config ────────────────────────────── */
+router.post("/notifications/payment/config", (req: Request, res: Response) => {
+  const current = readPaymentConfig();
+  const updated: PaymentConfig = { ...current, ...req.body as Partial<PaymentConfig> };
+  writePaymentConfig(updated);
+  res.json({ config: updated });
 });
 
 export default router;

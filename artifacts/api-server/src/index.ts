@@ -1,6 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { initScheduler } from "./scheduler.js";
+import { initScheduler, initBirthdayScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
 import { runMigrations } from "@workspace/db";
 
@@ -31,6 +31,7 @@ async function start() {
     logger.info({ port }, "Server listening");
     seedDefaultAdmin().catch((err) => logger.error({ err }, "seedDefaultAdmin failed"));
     initScheduler();
+    initBirthdayScheduler();
   });
 }
 

@@ -271,6 +271,165 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
   return { sent, failed, skipped };
 }
 
+/* ══════════════════════════════════════════════════════════════════════════
+   BIRTHDAY SCHEDULER
+   ══════════════════════════════════════════════════════════════════════════ */
+
+const BIRTHDAY_FILE = path.join(DATA_DIR, "birthday-config.json");
+const PAYMENT_FILE  = path.join(DATA_DIR, "payment-config.json");
+
+export interface BirthdayConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  channels: ("email" | "whatsapp")[];
+  message: string;
+  subject: string;
+  lastRun: string | null;
+  lastRunCount: number;
+  lastRunStatus: "ok" | "partial" | "failed" | null;
+}
+
+export interface PaymentConfig {
+  enabled: boolean;
+  channels: ("email" | "whatsapp")[];
+  message: string;
+  subject: string;
+}
+
+const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
+  enabled: false,
+  hour: 8,
+  minute: 0,
+  channels: ["email", "whatsapp"],
+  message: "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at iSHIELD Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The iSHIELD Gym Team",
+  subject: "Happy Birthday {name}! 🎂 From iSHIELD Gym",
+  lastRun: null,
+  lastRunCount: 0,
+  lastRunStatus: null,
+};
+
+const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
+  enabled: true,
+  channels: ["email", "whatsapp"],
+  message: "Hi {name}! 🏋️\n\nThank you for your payment at iSHIELD Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing iSHIELD Gym! 💪",
+  subject: "Payment Receipt — iSHIELD Gym",
+};
+
+export function readBirthdayConfig(): BirthdayConfig {
+  try {
+    if (!fs.existsSync(BIRTHDAY_FILE)) return { ...DEFAULT_BIRTHDAY_CONFIG };
+    return { ...DEFAULT_BIRTHDAY_CONFIG, ...JSON.parse(fs.readFileSync(BIRTHDAY_FILE, "utf8")) as Partial<BirthdayConfig> };
+  } catch { return { ...DEFAULT_BIRTHDAY_CONFIG }; }
+}
+
+export function writeBirthdayConfig(c: BirthdayConfig): void {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(BIRTHDAY_FILE, JSON.stringify(c, null, 2));
+}
+
+export function readPaymentConfig(): PaymentConfig {
+  try {
+    if (!fs.existsSync(PAYMENT_FILE)) return { ...DEFAULT_PAYMENT_CONFIG };
+    return { ...DEFAULT_PAYMENT_CONFIG, ...JSON.parse(fs.readFileSync(PAYMENT_FILE, "utf8")) as Partial<PaymentConfig> };
+  } catch { return { ...DEFAULT_PAYMENT_CONFIG }; }
+}
+
+export function writePaymentConfig(c: PaymentConfig): void {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(PAYMENT_FILE, JSON.stringify(c, null, 2));
+}
+
+function renderBirthdayTemplate(tpl: string, member: Member): string {
+  return tpl
+    .replace(/\{name\}/gi, member.name || "Member")
+    .replace(/\{package\}/gi, member.packageName || "membership")
+    .replace(/\{employee_no\}/gi, member.employeeNo || "")
+    .replace(/\{phone\}/gi, member.phone || "");
+}
+
+function isBirthdayToday(dateOfBirth: string): boolean {
+  if (!dateOfBirth) return false;
+  const today = new Date();
+  const dob = new Date(dateOfBirth);
+  return dob.getMonth() === today.getMonth() && dob.getDate() === today.getDate();
+}
+
+export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): Promise<{
+  sent: number; failed: number; skipped: number;
+}> {
+  const config = { ...readBirthdayConfig(), ...overrideConfig };
+  const rows = await db.select().from(membersTable);
+
+  // Members whose birthday is today
+  const members = rows.filter((m) => isBirthdayToday((m as unknown as Record<string, string>).dateOfBirth ?? ""));
+
+  logger.info({ count: members.length }, "Birthday job: sending greetings");
+
+  let sent = 0, failed = 0, skipped = 0;
+
+  for (const row of members) {
+    const member: Member = {
+      id: row.id, employeeNo: row.employeeNo, name: row.name,
+      phone: row.phone, email: row.email,
+      packageName: row.packageName, startDate: row.startDate, endDate: row.endDate,
+    };
+    const renderedMsg = renderBirthdayTemplate(config.message, member);
+    const renderedSubject = renderBirthdayTemplate(config.subject, member);
+
+    let emailOk: boolean | undefined, emailError: string | undefined;
+    let waOk: boolean | undefined, waError: string | undefined;
+
+    if (config.channels.includes("email")) {
+      if (!member.email) { emailError = "No email on file"; }
+      else {
+        try {
+          const { sendEmail, isEmailConfigured } = await import("./lib/email.js");
+          if (!isEmailConfigured()) { emailError = "SMTP not configured"; }
+          else { await sendEmail(member.email, renderedSubject, renderedMsg); emailOk = true; }
+        } catch (e) { emailError = (e as Error).message; }
+      }
+    }
+
+    if (config.channels.includes("whatsapp")) {
+      if (!member.phone) { waError = "No phone on file"; }
+      else {
+        try {
+          const { sendWhatsApp } = await import("./lib/whatsapp.js");
+          await sendWhatsApp(member.phone, renderedMsg);
+          waOk = true;
+        } catch (e) { waError = (e as Error).message; }
+      }
+    }
+
+    const oks = [
+      config.channels.includes("email") ? emailOk : undefined,
+      config.channels.includes("whatsapp") ? waOk : undefined,
+    ].filter((v) => v !== undefined) as boolean[];
+    const allOk = oks.length > 0 && oks.every(Boolean);
+    const allFailed = oks.length > 0 && oks.every((ok) => !ok);
+    const status: "ok" | "partial" | "failed" = allOk ? "ok" : allFailed ? "failed" : "partial";
+    if (oks.some(Boolean)) sent++; else if (allFailed) failed++; else skipped++;
+
+    await appendLog({
+      id: `bday-${Date.now()}-${member.id}`,
+      memberId: member.id, memberName: member.name,
+      channels: config.channels, sentAt: new Date().toISOString(),
+      status, emailOk, error: emailError, waOk, waError,
+    });
+    await new Promise((r) => setTimeout(r, 150));
+  }
+
+  const updated = readBirthdayConfig();
+  updated.lastRun = new Date().toISOString();
+  updated.lastRunCount = sent;
+  updated.lastRunStatus = sent > 0 ? "ok" : failed > 0 ? "failed" : "ok";
+  writeBirthdayConfig(updated);
+
+  logger.info({ sent, failed, skipped }, "Birthday job: complete");
+  return { sent, failed, skipped };
+}
+
 /* ── Cron singleton ────────────────────────────────────────────────────── */
 
 let currentTask: ReturnType<typeof cron.schedule> | null = null;
@@ -285,11 +444,39 @@ export function initScheduler(): void {
 }
 
 export function restartScheduler(): void {
-  if (currentTask) {
-    currentTask.stop();
-    currentTask = null;
-  }
+  if (currentTask) { currentTask.stop(); currentTask = null; }
   initScheduler();
+}
+
+/* ── Birthday cron singleton ────────────────────────────────────────────── */
+
+let birthdayTask: ReturnType<typeof cron.schedule> | null = null;
+
+export function initBirthdayScheduler(): void {
+  const config = readBirthdayConfig();
+  if (!config.enabled) { logger.info("Birthday scheduler: disabled"); return; }
+  if (birthdayTask) { birthdayTask.stop(); birthdayTask = null; }
+  const expr = `${config.minute} ${config.hour} * * *`;
+  if (!cron.validate(expr)) { logger.error({ expr }, "Birthday scheduler: invalid cron"); return; }
+  birthdayTask = cron.schedule(expr, async () => {
+    logger.info("Birthday scheduler: job triggered");
+    try { await runBirthdayJob(); } catch (err) { logger.error({ err }, "Birthday scheduler: error"); }
+  });
+  logger.info({ hour: config.hour, minute: config.minute }, "Birthday scheduler: started");
+}
+
+export function restartBirthdayScheduler(): void {
+  if (birthdayTask) { birthdayTask.stop(); birthdayTask = null; }
+  initBirthdayScheduler();
+}
+
+export function computeBirthdayNextRun(config: BirthdayConfig): string | null {
+  if (!config.enabled) return null;
+  const now = new Date();
+  const next = new Date();
+  next.setHours(config.hour, config.minute, 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  return next.toISOString();
 }
 
 function startCronJob(config: ScheduleConfig): void {

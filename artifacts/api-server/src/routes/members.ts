@@ -5,6 +5,8 @@ import { v2 as cloudinary } from "cloudinary";
 import { db, membersTable, eq, or } from "@workspace/db";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
+import { sendWhatsApp } from "../lib/whatsapp.js";
+import { readPaymentConfig } from "../scheduler.js";
 
 const router: IRouter = Router();
 
@@ -183,6 +185,22 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
     }
   }
 
+  // Fire-and-forget payment WhatsApp via Fonnte
+  try {
+    const payConfig = readPaymentConfig();
+    if (payConfig.enabled && payConfig.channels.includes("whatsapp") && updated.phone && paymentAmount && Number(paymentAmount) > 0) {
+      const expDate = updated.endDate ? new Date(updated.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }) : "—";
+      const msg = payConfig.message
+        .replace(/\{name\}/gi, updated.name)
+        .replace(/\{package\}/gi, updated.packageName || "membership")
+        .replace(/\{amount\}/gi, Number(paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 }))
+        .replace(/\{method\}/gi, String(paymentMethod ?? ""))
+        .replace(/\{ref\}/gi, String(paymentRef ?? "N/A"))
+        .replace(/\{expiry_date\}/gi, expDate);
+      sendWhatsApp(updated.phone, msg).catch(() => {});
+    }
+  } catch { /* non-fatal */ }
+
   // Fire-and-forget Hikvision sync
   const hikPort = process.env.PORT ?? "8080";
   fetch(`http://localhost:${hikPort}/api/hik/members/${encodeURIComponent(row.id)}/sync-to-devices`, {
@@ -197,7 +215,7 @@ router.post("/members", async (req: Request, res: Response) => {
   const {
     employeeNo, name, phone, email, emergencyName, emergencyPhone,
     packageName, startDate, endDate, credentialType,
-    paymentMethod, paymentAmount, registrationFeeCharged, paymentRef, paymentDate, photoBase64,
+    paymentMethod, paymentAmount, registrationFeeCharged, paymentRef, paymentDate, photoBase64, dateOfBirth,
   } = req.body as Record<string, string | number | undefined>;
 
   if (!employeeNo) return void res.status(400).json({ error: "employeeNo is required" });
@@ -229,6 +247,7 @@ router.post("/members", async (req: Request, res: Response) => {
     if (registrationFeeCharged !== undefined) patch.registrationFeeCharged = String(registrationFeeCharged);
     if (paymentRef !== undefined) patch.paymentRef = String(paymentRef);
     if (paymentDate !== undefined) patch.paymentDate = String(paymentDate);
+    if (dateOfBirth !== undefined) patch.dateOfBirth = String(dateOfBirth);
     if (photoUrl) { patch.photoUrl = photoUrl; patch.hasFaceEnrolled = true; }
     await db.update(membersTable).set(patch).where(eq(membersTable.id, existing[0].id));
     const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, existing[0].id)).limit(1))[0]);
@@ -246,6 +265,7 @@ router.post("/members", async (req: Request, res: Response) => {
     registrationFeeCharged: registrationFeeCharged !== undefined ? String(registrationFeeCharged) : undefined,
     paymentRef: String(paymentRef || ""),
     paymentDate: String(paymentDate || new Date().toISOString().slice(0, 10)),
+    dateOfBirth: String(dateOfBirth || ""),
     renewalHistory: [],
     ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
   });
@@ -266,6 +286,22 @@ router.post("/members", async (req: Request, res: Response) => {
     }
   }
 
+  // Fire-and-forget payment WhatsApp via Fonnte for new member with payment
+  try {
+    const payConfig = readPaymentConfig();
+    if (payConfig.enabled && payConfig.channels.includes("whatsapp") && m.phone && m.paymentAmount && Number(m.paymentAmount) > 0) {
+      const expDate = m.endDate ? new Date(m.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }) : "—";
+      const msg = payConfig.message
+        .replace(/\{name\}/gi, m.name)
+        .replace(/\{package\}/gi, m.packageName || "membership")
+        .replace(/\{amount\}/gi, Number(m.paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 }))
+        .replace(/\{method\}/gi, m.paymentMethod || "")
+        .replace(/\{ref\}/gi, m.paymentRef || "N/A")
+        .replace(/\{expiry_date\}/gi, expDate);
+      sendWhatsApp(m.phone, msg).catch(() => {});
+    }
+  } catch { /* non-fatal */ }
+
   res.json({ success: true, created: true, cloudinaryUploaded: !!photoUrl, member: { ...m, computedStatus: computeStatus(m) } });
 });
 
@@ -275,7 +311,7 @@ router.put("/members/:id", async (req: Request, res: Response) => {
   if (!row) return void res.status(404).json({ error: "Not found" });
   const allowed = ["name","phone","email","emergencyName","emergencyPhone","packageName",
     "startDate","endDate","credentialType","paymentMethod","paymentAmount","registrationFeeCharged","paymentRef",
-    "paymentDate","employeeNo"] as const;
+    "paymentDate","employeeNo","dateOfBirth"] as const;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   for (const k of allowed) {
     if (req.body[k] !== undefined) patch[k] = (k === "paymentAmount" || k === "registrationFeeCharged") ? String(req.body[k]) : req.body[k];
