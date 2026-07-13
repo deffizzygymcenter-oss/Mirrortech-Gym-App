@@ -397,16 +397,11 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
       const card = cardsByEmployeeNo.get(employeeNo);
       const name = String(record.name ?? "") || `Member ${employeeNo}`;
 
-      // Extract start/end dates from the device's Valid object.
-      // DS-K1T sends ISO datetimes like "2024-01-01T00:00:00" — slice to YYYY-MM-DD.
-      const valid = (record.Valid ?? record.valid) as Record<string, unknown> | undefined;
-      const beginTime = String(valid?.beginTime ?? valid?.startDate ?? record.beginTime ?? record.startDate ?? "");
-      const endTime   = String(valid?.endTime   ?? valid?.endDate   ?? record.endTime   ?? record.endDate   ?? "");
-      // Hikvision returns "2099-12-31T23:59:59" or "9999-12-31T23:59:59" when no
-      // real expiry is set on the device — treat these as "no expiry".
-      const SENTINEL = /^(9999|2099|2098)/;
-      const startDate = beginTime && !SENTINEL.test(beginTime) ? beginTime.slice(0, 10) : "";
-      const endDate   = endTime   && !SENTINEL.test(endTime)   ? endTime.slice(0, 10)   : "";
+      // Do NOT import dates from the device — device dates were previously
+      // corrupted by the app writing today→today+1yr as defaults during sync.
+      // Membership dates must be set manually in the app after import.
+      const startDate = "";
+      const endDate   = "";
 
       try {
         await db.insert(membersTable).values({
@@ -1109,6 +1104,34 @@ router.post("/hikvision/mark-synced", async (req: Request, res: Response) => {
   }).where(eq(membersTable.employeeNo, employeeNo));
 
   res.json({ success: true, employeeNo, hasFaceEnrolled: true });
+});
+
+/* ── Reset all device members to Long-Term (no fake expiry dates) ────────── */
+router.post("/hik/devices/:id/reset-validity", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const users = await client.getAllUsers() as Record<string, unknown>[];
+    let fixed = 0, failed = 0;
+    for (const u of users) {
+      const empNo = String(u.employeeNo ?? "");
+      if (!empNo) continue;
+      // Look up matching app member for real dates
+      const [appMember] = await db
+        .select({ startDate: membersTable.startDate, endDate: membersTable.endDate })
+        .from(membersTable)
+        .where(eq(membersTable.employeeNo, empNo))
+        .limit(1);
+      const startDate = appMember?.startDate || undefined;
+      const endDate   = appMember?.endDate   || undefined;
+      try {
+        await client.assignDoorPermission(empNo, { startDate, endDate });
+        fixed++;
+      } catch { failed++; }
+    }
+    res.json({ fixed, failed, total: users.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 /* ── Sync face photos from device → Cloudinary ───────────────────────────── */

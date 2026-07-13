@@ -530,17 +530,19 @@ export class HikvisionClient {
     endDate?: string;
   }): Promise<HikvisionResponse> {
     const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    // Use Long-Term Effective User (enable:false) when no real expiry is set.
+    // This maps to the "Long-Term Effective User" toggle in the device web UI
+    // and prevents the app from writing fake today→today+1yr dates onto the device.
+    const hasRealDates = !!(user.startDate || user.endDate);
+    const valid = hasRealDates
+      ? { enable: true, beginTime: `${user.startDate || today}T00:00:00`, endTime: `${user.endDate}T23:59:59` }
+      : { enable: false };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo: user.employeeNo,
         name: user.name,
         userType: "normal",
-        Valid: {
-          enable: true,
-          beginTime: `${user.startDate || today}T00:00:00`,
-          endTime: `${user.endDate || nextYear}T23:59:59`,
-        },
+        Valid: valid,
         // doorRight + RightPlan are required on DS-K1T-series terminals to
         // grant actual door-opening permission. Without these the device
         // recognises the face/card but shows "No Permission" at the door.
@@ -562,16 +564,15 @@ export class HikvisionClient {
   ): Promise<HikvisionResponse> {
     // The device requires userType AND Valid even on patch-only calls.
     const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    const hasRealDates = !!(opts?.startDate || opts?.endDate);
+    const valid = hasRealDates
+      ? { enable: true, beginTime: `${opts?.startDate || today}T00:00:00`, endTime: `${opts?.endDate}T23:59:59` }
+      : { enable: false };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo,
         userType: "normal",
-        Valid: {
-          enable: true,
-          beginTime: `${opts?.startDate || today}T00:00:00`,
-          endTime: `${opts?.endDate || nextYear}T23:59:59`,
-        },
+        Valid: valid,
         doorRight: "1",
         RightPlan: [{ doorNo: 1, planTemplateNo: "1" }],
       },

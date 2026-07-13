@@ -397,6 +397,7 @@ function DeviceCard({
   const [importing, setImporting] = useState(false);
   const [syncingFaces, setSyncingFaces] = useState(false);
   const [pullingHistory, setPullingHistory] = useState(false);
+  const [resettingValidity, setResettingValidity] = useState(false);
   const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -426,6 +427,27 @@ function DeviceCard({
       });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleResetValidity = async () => {
+    setResettingValidity(true);
+    try {
+      const r = await fetch(`/api/hik/devices/${device.id}/reset-validity`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({}),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data?.error || "Reset failed");
+      toast({
+        title: "Device validity reset",
+        description: `${data.fixed} member${data.fixed === 1 ? "" : "s"} updated to Long-Term on device${data.failed ? `, ${data.failed} failed` : ""}.`,
+      });
+    } catch (err) {
+      toast({ title: "Reset failed", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setResettingValidity(false);
     }
   };
 
@@ -664,6 +686,20 @@ function DeviceCard({
             <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Importing…</>
           ) : (
             <><UserPlus className="mr-2 h-3 w-3" /> Import Members From Device</>
+          )}
+        </Button>
+
+        <Button
+          variant="outline" size="sm"
+          className="w-full font-mono text-xs border-destructive/30 text-destructive/70 hover:text-destructive hover:border-destructive/60 hover:bg-destructive/5 disabled:opacity-40"
+          onClick={handleResetValidity}
+          disabled={!isOnline || resettingValidity}
+          title="Re-push all members to the device as Long-Term users, removing the fake today+1yr expiry dates the app previously wrote."
+        >
+          {resettingValidity ? (
+            <><Loader2 className="mr-2 h-3 w-3 animate-spin" /> Resetting…</>
+          ) : (
+            <><RefreshCw className="mr-2 h-3 w-3" /> Reset Device Validity Dates</>
           )}
         </Button>
 
