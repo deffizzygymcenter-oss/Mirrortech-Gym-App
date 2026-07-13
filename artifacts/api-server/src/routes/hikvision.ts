@@ -383,6 +383,12 @@ router.post("/hik/devices/:id/import-members", async (req: Request, res: Respons
       errors: { employeeNo: string; error: string }[];
     } = { imported: 0, skipped: 0, failed: 0, importedMembers: [], errors: [] };
 
+    // Log the first raw user record so we can inspect the device's date format
+    const firstEntry = [...byEmployeeNo.entries()][0];
+    if (firstEntry) {
+      console.log("[import-members] RAW DEVICE RECORD SAMPLE:", JSON.stringify(firstEntry[1], null, 2));
+    }
+
     for (const [employeeNo, record] of byEmployeeNo) {
       if (!employeeNo || existing.has(employeeNo)) {
         results.skipped++;
