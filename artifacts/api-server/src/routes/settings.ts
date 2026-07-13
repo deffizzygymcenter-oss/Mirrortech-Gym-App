@@ -1,9 +1,12 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { db, appSettingsTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
+import type { DiscountDef } from "@workspace/db";
 
 export interface AppSettings {
   registrationFee: number;
+  taxRate: number;
+  discounts: DiscountDef[];
 }
 
 const SETTINGS_ID = "global";
@@ -20,32 +23,52 @@ async function loadSettings(): Promise<AppSettings> {
   const rows = await db.select().from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (!rows.length) {
     await db.insert(appSettingsTable).values({ id: SETTINGS_ID }).onConflictDoNothing();
-    return { registrationFee: 200 };
+    return { registrationFee: 200, taxRate: 0, discounts: [] };
   }
-  return { registrationFee: Number(rows[0].registrationFee ?? 0) };
+  return {
+    registrationFee: Number(rows[0].registrationFee ?? 0),
+    taxRate: Number(rows[0].taxRate ?? 0),
+    discounts: (rows[0].discounts as DiscountDef[]) ?? [],
+  };
 }
 
 const router: IRouter = Router();
 
-/* ── GET /settings (staff) ───────────────────────────────────────────────── */
+/* ── GET /settings ───────────────────────────────────────────────────────── */
 router.get("/settings", requireStaff, async (_req: Request, res: Response) => {
   res.json(await loadSettings());
 });
 
-/* ── PUT /settings (staff) ───────────────────────────────────────────────── */
+/* ── PUT /settings ───────────────────────────────────────────────────────── */
 router.put("/settings", requireStaff, async (req: Request, res: Response) => {
-  const { registrationFee } = req.body as Partial<AppSettings>;
-  if (registrationFee === undefined || registrationFee === null || Number.isNaN(Number(registrationFee)) || Number(registrationFee) < 0) {
-    return void res.status(400).json({ error: "registrationFee must be a non-negative number" });
+  const body = req.body as Partial<AppSettings>;
+
+  if (body.registrationFee !== undefined) {
+    if (Number.isNaN(Number(body.registrationFee)) || Number(body.registrationFee) < 0)
+      return void res.status(400).json({ error: "registrationFee must be a non-negative number" });
   }
+  if (body.taxRate !== undefined) {
+    if (Number.isNaN(Number(body.taxRate)) || Number(body.taxRate) < 0 || Number(body.taxRate) > 100)
+      return void res.status(400).json({ error: "taxRate must be between 0 and 100" });
+  }
+
+  const current = await loadSettings();
+  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  if (body.registrationFee !== undefined) patch.registrationFee = String(Number(body.registrationFee));
+  if (body.taxRate !== undefined) patch.taxRate = String(Number(body.taxRate));
+  if (body.discounts !== undefined) patch.discounts = JSON.stringify(body.discounts);
 
   const rows = await db.select({ id: appSettingsTable.id }).from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (rows.length) {
-    await db.update(appSettingsTable)
-      .set({ registrationFee: String(registrationFee), updatedAt: new Date() })
-      .where(eq(appSettingsTable.id, SETTINGS_ID));
+    await db.update(appSettingsTable).set(patch).where(eq(appSettingsTable.id, SETTINGS_ID));
   } else {
-    await db.insert(appSettingsTable).values({ id: SETTINGS_ID, registrationFee: String(registrationFee), updatedAt: new Date() });
+    await db.insert(appSettingsTable).values({
+      id: SETTINGS_ID,
+      registrationFee: String(body.registrationFee ?? current.registrationFee),
+      taxRate: String(body.taxRate ?? current.taxRate),
+      discounts: body.discounts ?? current.discounts,
+      updatedAt: new Date(),
+    });
   }
 
   res.json(await loadSettings());

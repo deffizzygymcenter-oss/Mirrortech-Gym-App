@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
-import { Package, Plus, Pencil, Trash2, RefreshCw, Check, X, AlertTriangle } from "lucide-react";
+import {
+  Package, Plus, Pencil, Trash2, RefreshCw, Check, X,
+  AlertTriangle, Settings2, Percent, Banknote, Tag, ToggleLeft, ToggleRight,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -7,23 +10,29 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 
+/* ── Types ───────────────────────────────────────────────────────────────── */
 interface Pkg {
-  id: string;
-  name: string;
-  price: number;
-  duration: number;
-  months: number;
-  features: string[];
-  active: boolean;
-  enrolled?: number;
+  id: string; name: string; price: number; duration: number;
+  months: number; features: string[]; active: boolean; enrolled?: number;
+}
+interface DiscountDef {
+  id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
+}
+interface FeeSettings {
+  registrationFee: number;
+  taxRate: number;
+  discounts: DiscountDef[];
 }
 
-const EMPTY: Omit<Pkg, "id" | "enrolled"> = {
+const EMPTY_PKG: Omit<Pkg, "id" | "enrolled"> = {
   name: "", price: 0, duration: 30, months: 1, features: [], active: true,
 };
+const EMPTY_DISCOUNT: Omit<DiscountDef, "id"> = {
+  name: "", type: "percent", value: 0, active: true,
+};
 
+/* ── Helpers ─────────────────────────────────────────────────────────────── */
 function token() { return localStorage.getItem("ishield_token") ?? ""; }
-function authHeader() { const t = token(); return t ? { Authorization: `Bearer ${t}` } : {}; }
 
 async function apiFetch(path: string, opts?: RequestInit) {
   const t = token();
@@ -50,29 +59,13 @@ function FeaturesEditor({ features, onChange }: { features: string[]; onChange: 
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <input
-          ref={inputRef}
-          type="text"
-          value={draft}
+        <input ref={inputRef} type="text" value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.stopPropagation();
-              commit(draft);
-            }
-          }}
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commit(draft); } }}
           placeholder="Type a feature, then press Enter or +"
-          className="flex h-9 w-full rounded-none border border-border bg-background px-3 py-1 text-xs font-mono shadow-sm transition-colors placeholder:text-muted-foreground/50 focus-visible:outline-none focus-visible:border-primary"
-        />
-        <button
-          type="button"
-          onMouseDown={(e) => {
-            e.preventDefault(); // keep input focused, prevent blur before commit
-            commit(draft);
-          }}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-none border border-border bg-background text-muted-foreground hover:text-primary hover:border-primary transition-colors shrink-0"
-        >
+          className="flex h-9 w-full rounded-none border border-border bg-background px-3 py-1 text-xs font-mono shadow-sm transition-colors placeholder:text-muted-foreground/50 focus-visible:outline-none focus-visible:border-primary" />
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); commit(draft); }}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-none border border-border bg-background text-muted-foreground hover:text-primary hover:border-primary transition-colors shrink-0">
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -80,33 +73,24 @@ function FeaturesEditor({ features, onChange }: { features: string[]; onChange: 
         {features.map((f) => (
           <span key={f} className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[11px] px-2 py-0.5 rounded-sm">
             {f}
-            <button
-              type="button"
-              onClick={() => onChange(features.filter((x) => x !== f))}
-              className="hover:text-destructive leading-none"
-            >
+            <button type="button" onClick={() => onChange(features.filter((x) => x !== f))} className="hover:text-destructive leading-none">
               <X className="h-2.5 w-2.5" />
             </button>
           </span>
         ))}
-        {features.length === 0 && (
-          <span className="text-[11px] font-mono text-muted-foreground/50">No features added yet</span>
-        )}
+        {features.length === 0 && <span className="text-[11px] font-mono text-muted-foreground/50">No features added yet</span>}
       </div>
     </div>
   );
 }
 
-/* ── Package form dialog ─────────────────────────────────────────────────── */
-function PackageDialog({
-  open, onClose, initial, onSave,
-}: {
-  open: boolean;
-  onClose: () => void;
+/* ── Package dialog ──────────────────────────────────────────────────────── */
+function PackageDialog({ open, onClose, initial, onSave }: {
+  open: boolean; onClose: () => void;
   initial: Omit<Pkg, "id" | "enrolled"> | Pkg;
   onSave: (data: Omit<Pkg, "id" | "enrolled">) => Promise<void>;
 }) {
-  const [form, setForm] = useState({ ...EMPTY });
+  const [form, setForm] = useState({ ...EMPTY_PKG });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -119,6 +103,7 @@ function PackageDialog({
   const handleSave = async () => {
     if (!form.name.trim()) { setError("Package name is required"); return; }
     if (!form.price || form.price <= 0) { setError("Price must be greater than 0"); return; }
+    if (!form.duration || form.duration <= 0) { setError("Duration must be at least 1 day"); return; }
     setSaving(true); setError(null);
     try { await onSave(form); onClose(); }
     catch (e) { setError((e as Error).message); }
@@ -133,7 +118,6 @@ function PackageDialog({
             {"id" in initial ? "Edit Package" : "New Package"}
           </DialogTitle>
         </DialogHeader>
-
         <div className="space-y-4 py-1">
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 space-y-1.5">
@@ -148,16 +132,15 @@ function PackageDialog({
             </div>
             <div className="space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Duration (days) *</label>
-              <Input type="number" value={form.duration || ""} onChange={(e) => { const d = Number(e.target.value); set("duration", d); set("months", Math.round(d / 30)); }}
+              <Input type="number" value={form.duration || ""}
+                onChange={(e) => { const d = Number(e.target.value); set("duration", d); set("months", Math.round(d / 30)); }}
                 placeholder="e.g. 30" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
           </div>
-
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Features</label>
             <FeaturesEditor features={form.features} onChange={(f) => set("features", f)} />
           </div>
-
           <div className="flex items-center gap-3">
             <button onClick={() => set("active", !form.active)}
               className={`w-9 h-5 rounded-full transition-colors relative ${form.active ? "bg-primary" : "bg-muted"}`}>
@@ -165,18 +148,14 @@ function PackageDialog({
             </button>
             <span className="font-mono text-xs text-muted-foreground">{form.active ? "Active — visible to members" : "Inactive — hidden from new sign-ups"}</span>
           </div>
-
           {error && (
             <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
               <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
             </div>
           )}
         </div>
-
         <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={onClose} disabled={saving} className="rounded-none border-border text-muted-foreground font-mono text-xs">
-            Cancel
-          </Button>
+          <Button variant="outline" onClick={onClose} disabled={saving} className="rounded-none border-border text-muted-foreground font-mono text-xs">Cancel</Button>
           <Button onClick={handleSave} disabled={saving}
             className="rounded-none bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase text-xs">
             {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5 mr-1.5" />}
@@ -188,8 +167,341 @@ function PackageDialog({
   );
 }
 
+/* ── Discount dialog ─────────────────────────────────────────────────────── */
+function DiscountDialog({ open, onClose, initial, onSave }: {
+  open: boolean; onClose: () => void;
+  initial: Omit<DiscountDef, "id"> | DiscountDef;
+  onSave: (data: Omit<DiscountDef, "id">) => Promise<void>;
+}) {
+  const [form, setForm] = useState({ ...EMPTY_DISCOUNT });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) { setForm({ name: initial.name, type: initial.type, value: initial.value, active: initial.active }); setError(null); }
+  }, [open, initial]);
+
+  const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const handleSave = async () => {
+    if (!form.name.trim()) { setError("Discount name is required"); return; }
+    if (!form.value || form.value <= 0) { setError("Value must be greater than 0"); return; }
+    if (form.type === "percent" && form.value > 100) { setError("Percentage cannot exceed 100%"); return; }
+    setSaving(true); setError(null);
+    try { await onSave(form); onClose(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setSaving(false); }
+  };
+
+  const isEdit = "id" in initial;
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
+      <DialogContent className="max-w-md bg-card border-primary/20">
+        <DialogHeader>
+          <DialogTitle className="font-display text-primary tracking-wide flex items-center gap-2">
+            <Tag className="h-4 w-4" /> {isEdit ? "Edit Discount" : "New Discount"}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-1">
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Discount Name *</label>
+            <Input value={form.name} onChange={(e) => set("name", e.target.value)}
+              placeholder="e.g. Student Discount, Promo Code" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Type *</label>
+              <div className="grid grid-cols-2 gap-1">
+                {(["percent", "fixed"] as const).map((t) => (
+                  <button key={t} onClick={() => set("type", t)}
+                    className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.type === t ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
+                    {t === "percent" ? "% Percent" : "GH₵ Fixed"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                Value * {form.type === "percent" ? "(%)" : "(GH₵)"}
+              </label>
+              <Input type="number" value={form.value || ""} onChange={(e) => set("value", Number(e.target.value))}
+                placeholder={form.type === "percent" ? "e.g. 10" : "e.g. 50"}
+                className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button onClick={() => set("active", !form.active)}
+              className={`w-9 h-5 rounded-full transition-colors relative ${form.active ? "bg-primary" : "bg-muted"}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${form.active ? "left-4" : "left-0.5"}`} />
+            </button>
+            <span className="font-mono text-xs text-muted-foreground">{form.active ? "Active — available during checkout" : "Inactive — not shown at checkout"}</span>
+          </div>
+
+          {error && (
+            <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
+              <AlertTriangle className="h-4 w-4 shrink-0" /> {error}
+            </div>
+          )}
+        </div>
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={saving} className="rounded-none border-border text-muted-foreground font-mono text-xs">Cancel</Button>
+          <Button onClick={handleSave} disabled={saving}
+            className="rounded-none bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase text-xs">
+            {saving ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5 mr-1.5" />}
+            {saving ? "Saving…" : isEdit ? "Update" : "Add Discount"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ── Fees & Discounts panel ──────────────────────────────────────────────── */
+function FeesPanel() {
+  const [fees, setFees] = useState<FeeSettings>({ registrationFee: 200, taxRate: 0, discounts: [] });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [editRegFee, setEditRegFee] = useState(false);
+  const [editTax, setEditTax] = useState(false);
+  const [regFeeVal, setRegFeeVal] = useState("");
+  const [taxVal, setTaxVal] = useState("");
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [editDiscount, setEditDiscount] = useState<DiscountDef | null>(null);
+  const [deleteDiscount, setDeleteDiscount] = useState<DiscountDef | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await apiFetch("/api/settings");
+      setFees({ registrationFee: data.registrationFee ?? 200, taxRate: data.taxRate ?? 0, discounts: data.discounts ?? [] });
+    } catch { /* silent */ }
+    finally { setLoading(false); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const patchFees = async (patch: Partial<FeeSettings>) => {
+    const updated = await apiFetch("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
+    setFees({ registrationFee: updated.registrationFee ?? 200, taxRate: updated.taxRate ?? 0, discounts: updated.discounts ?? [] });
+  };
+
+  const saveRegFee = async () => {
+    setSaving("regfee");
+    try { await patchFees({ registrationFee: Number(regFeeVal) }); setEditRegFee(false); }
+    catch { /* keep editing */ }
+    finally { setSaving(null); }
+  };
+
+  const saveTax = async () => {
+    setSaving("tax");
+    try { await patchFees({ taxRate: Number(taxVal) }); setEditTax(false); }
+    catch { /* keep editing */ }
+    finally { setSaving(null); }
+  };
+
+  const handleAddDiscount = async (form: Omit<DiscountDef, "id">) => {
+    const newDiscount: DiscountDef = { ...form, id: `disc_${Date.now()}` };
+    await patchFees({ discounts: [...fees.discounts, newDiscount] });
+  };
+
+  const handleEditDiscount = async (form: Omit<DiscountDef, "id">) => {
+    if (!editDiscount) return;
+    const updated = fees.discounts.map((d) => d.id === editDiscount.id ? { ...d, ...form } : d);
+    await patchFees({ discounts: updated });
+  };
+
+  const toggleDiscount = async (id: string) => {
+    const updated = fees.discounts.map((d) => d.id === id ? { ...d, active: !d.active } : d);
+    await patchFees({ discounts: updated });
+  };
+
+  const confirmDeleteDiscount = async () => {
+    if (!deleteDiscount) return;
+    await patchFees({ discounts: fees.discounts.filter((d) => d.id !== deleteDiscount.id) });
+    setDeleteDiscount(null);
+  };
+
+  if (loading) return (
+    <div className="flex items-center justify-center h-24 gap-2 text-xs font-mono text-muted-foreground">
+      <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Loading fee settings…
+    </div>
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Registration Fee & Tax Rate */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Registration Fee */}
+        <div className="border border-border bg-card rounded-sm p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Banknote className="h-4 w-4 text-primary" />
+              <span className="font-display font-bold text-sm text-foreground">Registration Fee</span>
+            </div>
+            <Badge className="rounded-none text-[10px] font-mono bg-primary/10 text-primary border border-primary/30">One-time</Badge>
+          </div>
+          <p className="text-[11px] font-mono text-muted-foreground">Charged once when a new member registers, on top of the package price.</p>
+          {editRegFee ? (
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground">GH₵</span>
+                <Input type="number" value={regFeeVal} onChange={(e) => setRegFeeVal(e.target.value)}
+                  className="pl-10 bg-background border-primary font-mono text-sm focus-visible:border-primary" autoFocus />
+              </div>
+              <Button size="sm" onClick={saveRegFee} disabled={saving === "regfee"}
+                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs px-3">
+                {saving === "regfee" ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEditRegFee(false)}
+                className="rounded-none border-border text-muted-foreground font-mono text-xs px-3">
+                <X className="h-3 w-3" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <span className="text-2xl font-display font-bold text-secondary">GH₵{fees.registrationFee.toLocaleString()}</span>
+              <Button size="sm" variant="outline" onClick={() => { setRegFeeVal(String(fees.registrationFee)); setEditRegFee(true); }}
+                className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
+                <Pencil className="h-3 w-3 mr-1" /> Edit
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Tax Rate */}
+        <div className="border border-border bg-card rounded-sm p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Percent className="h-4 w-4 text-primary" />
+              <span className="font-display font-bold text-sm text-foreground">Tax Rate</span>
+            </div>
+            <Badge className="rounded-none text-[10px] font-mono bg-amber-400/10 text-amber-400 border border-amber-400/30">
+              {fees.taxRate > 0 ? "Applied" : "None"}
+            </Badge>
+          </div>
+          <p className="text-[11px] font-mono text-muted-foreground">Percentage added on top of the total amount at checkout. Set to 0 to disable.</p>
+          {editTax ? (
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Input type="number" value={taxVal} onChange={(e) => setTaxVal(e.target.value)}
+                  className="pr-8 bg-background border-primary font-mono text-sm focus-visible:border-primary" autoFocus />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-muted-foreground">%</span>
+              </div>
+              <Button size="sm" onClick={saveTax} disabled={saving === "tax"}
+                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs px-3">
+                {saving === "tax" ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEditTax(false)}
+                className="rounded-none border-border text-muted-foreground font-mono text-xs px-3">
+                <X className="h-3 w-3" />
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <span className="text-2xl font-display font-bold text-secondary">{fees.taxRate}%</span>
+              <Button size="sm" variant="outline" onClick={() => { setTaxVal(String(fees.taxRate)); setEditTax(true); }}
+                className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
+                <Pencil className="h-3 w-3 mr-1" /> Edit
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Discounts */}
+      <div className="border border-border bg-card rounded-sm">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <div className="flex items-center gap-2">
+            <Tag className="h-4 w-4 text-primary" />
+            <div>
+              <div className="font-display font-bold text-sm text-foreground">Discounts</div>
+              <div className="text-[11px] font-mono text-muted-foreground mt-0.5">Reusable discounts applied during member registration or renewal</div>
+            </div>
+          </div>
+          <Button onClick={() => setDiscountOpen(true)}
+            className="bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase rounded-none text-xs">
+            <Plus className="h-3.5 w-3.5 mr-1.5" /> New Discount
+          </Button>
+        </div>
+
+        {fees.discounts.length === 0 ? (
+          <div className="flex flex-col items-center justify-center h-32 gap-3">
+            <Tag className="h-8 w-8 text-muted-foreground/20" />
+            <div className="text-xs font-mono text-muted-foreground">No discounts yet — click New Discount to create one</div>
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {fees.discounts.map((d) => (
+              <div key={d.id} className={`flex items-center gap-4 px-5 py-3.5 transition-opacity ${d.active ? "" : "opacity-50"}`}>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-foreground truncate">{d.name}</span>
+                    <Badge className={`rounded-none text-[10px] font-mono shrink-0 ${d.active ? "bg-primary/10 text-primary border border-primary/30" : "bg-muted text-muted-foreground"}`}>
+                      {d.active ? "ACTIVE" : "OFF"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {d.type === "percent" ? `${d.value}% off` : `GH₵${d.value.toLocaleString()} off`}
+                    </span>
+                    <span className="text-muted-foreground/30 text-xs">·</span>
+                    <span className="text-[10px] font-mono text-muted-foreground uppercase">{d.type}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button onClick={() => toggleDiscount(d.id)}
+                    className="h-7 w-7 flex items-center justify-center rounded-none border border-border text-muted-foreground hover:text-primary hover:border-primary transition-colors"
+                    title={d.active ? "Deactivate" : "Activate"}>
+                    {d.active ? <ToggleRight className="h-3.5 w-3.5" /> : <ToggleLeft className="h-3.5 w-3.5" />}
+                  </button>
+                  <Button size="sm" variant="outline" onClick={() => setEditDiscount(d)}
+                    className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
+                    <Pencil className="h-3 w-3 mr-1" /> Edit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setDeleteDiscount(d)}
+                    className="h-7 px-2 rounded-none border-border hover:border-destructive hover:text-destructive">
+                    <Trash2 className="h-3 w-3 mr-1" /> Delete
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Discount dialogs */}
+      <DiscountDialog open={discountOpen} onClose={() => setDiscountOpen(false)} initial={EMPTY_DISCOUNT} onSave={handleAddDiscount} />
+      {editDiscount && (
+        <DiscountDialog open={!!editDiscount} onClose={() => setEditDiscount(null)} initial={editDiscount} onSave={handleEditDiscount} />
+      )}
+
+      {/* Delete discount confirmation */}
+      <Dialog open={!!deleteDiscount} onOpenChange={(v) => { if (!v) setDeleteDiscount(null); }}>
+        <DialogContent className="max-w-sm bg-card border-destructive/20">
+          <DialogHeader>
+            <DialogTitle className="font-display text-destructive tracking-wide">Delete Discount?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm font-mono text-muted-foreground py-2">
+            Remove <span className="text-foreground font-bold">{deleteDiscount?.name}</span>? This won't affect past transactions.
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setDeleteDiscount(null)} className="rounded-none border-border text-muted-foreground font-mono text-xs">Cancel</Button>
+            <Button onClick={confirmDeleteDiscount} className="rounded-none bg-destructive text-white hover:bg-destructive/90 font-mono text-xs">
+              <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 /* ── Main component ──────────────────────────────────────────────────────── */
 export default function PackagesTab() {
+  const [tab, setTab] = useState<"packages" | "fees">("packages");
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -223,11 +535,8 @@ export default function PackagesTab() {
   const handleDelete = async () => {
     if (!deletePkg) return;
     setDeleting(true); setDeleteError(null);
-    try {
-      await apiFetch(`/api/packages/${deletePkg.id}`, { method: "DELETE" });
-      setDeletePkg(null);
-      await load();
-    } catch (e) { setDeleteError((e as Error).message); }
+    try { await apiFetch(`/api/packages/${deletePkg.id}`, { method: "DELETE" }); setDeletePkg(null); await load(); }
+    catch (e) { setDeleteError((e as Error).message); }
     finally { setDeleting(false); }
   };
 
@@ -237,130 +546,140 @@ export default function PackagesTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Package Studio</h2>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">Define and manage membership tiers</p>
+          <p className="text-muted-foreground mt-1 font-mono text-sm">Manage membership tiers, fees, taxes & discounts</p>
         </div>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={load} disabled={loading}
-            className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
-            <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-          </Button>
-          <Button onClick={() => setAddOpen(true)}
-            className="bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase rounded-none text-xs">
-            <Plus className="h-4 w-4 mr-2" /> New Package
-          </Button>
-        </div>
+        {tab === "packages" && (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={load} disabled={loading}
+              className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
+              <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+            </Button>
+            <Button onClick={() => setAddOpen(true)}
+              className="bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase rounded-none text-xs">
+              <Plus className="h-4 w-4 mr-2" /> New Package
+            </Button>
+          </div>
+        )}
       </div>
 
-      {/* Package cards */}
-      {loading ? (
-        <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
-          <RefreshCw className="h-4 w-4 animate-spin" /> Loading packages…
-        </div>
-      ) : packages.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
-          <Package className="h-10 w-10 text-muted-foreground/20" />
-          <div className="text-sm font-mono text-muted-foreground">No packages yet</div>
-          <Button size="sm" onClick={() => setAddOpen(true)}
-            className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
-            <Plus className="h-3.5 w-3.5 mr-1.5" /> Create First Package
-          </Button>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {packages.map((pkg) => (
-            <div key={pkg.id}
-              className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? "border-border bg-card" : "border-border/40 bg-card/50 opacity-60"}`}>
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-2">
-                  <Package className="h-4 w-4 text-primary" />
-                  <span className="font-display font-bold text-foreground">{pkg.name}</span>
-                </div>
-                <Badge variant={pkg.active ? "default" : "secondary"}
-                  className={`rounded-none text-xs font-mono ${pkg.active ? "bg-primary/20 text-primary border border-primary/40" : ""}`}>
-                  {pkg.active ? "ACTIVE" : "INACTIVE"}
-                </Badge>
-              </div>
+      {/* Tab switcher */}
+      <div className="flex border-b border-border">
+        {([
+          { key: "packages", label: "Packages", Icon: Package },
+          { key: "fees", label: "Fees & Discounts", Icon: Settings2 },
+        ] as const).map(({ key, label, Icon }) => (
+          <button key={key} onClick={() => setTab(key)}
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-mono border-b-2 transition-colors ${tab === key ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+            <Icon className="h-3.5 w-3.5" /> {label}
+          </button>
+        ))}
+      </div>
 
-              <div className="flex items-baseline gap-1">
-                <span className="text-2xl font-display font-bold text-secondary">GH₵{pkg.price.toLocaleString()}</span>
-                <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
-              </div>
-
-              {pkg.features.length > 0 && (
-                <ul className="space-y-1">
-                  {pkg.features.map((f) => (
-                    <li key={f} className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
-                      <div className="w-1 h-1 rounded-full bg-primary/60 shrink-0" />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="flex items-center justify-between pt-2 border-t border-border">
-                <span className="text-xs font-mono text-muted-foreground">
-                  {pkg.enrolled ?? 0} member{pkg.enrolled !== 1 ? "s" : ""} enrolled
-                </span>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setEditPkg(pkg)}
-                    className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
-                    <Pencil className="h-3 w-3 mr-1" /> Edit
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => { setDeletePkg(pkg); setDeleteError(null); }}
-                    className="h-7 px-2 rounded-none border-border hover:border-destructive hover:text-destructive">
-                    <Trash2 className="h-3 w-3 mr-1" /> Delete
-                  </Button>
-                </div>
-              </div>
+      {/* Packages tab */}
+      {tab === "packages" && (
+        <>
+          {loading ? (
+            <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
+              <RefreshCw className="h-4 w-4 animate-spin" /> Loading packages…
             </div>
-          ))}
-        </div>
+          ) : packages.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
+              <Package className="h-10 w-10 text-muted-foreground/20" />
+              <div className="text-sm font-mono text-muted-foreground">No packages yet</div>
+              <Button size="sm" onClick={() => setAddOpen(true)}
+                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
+                <Plus className="h-3.5 w-3.5 mr-1.5" /> Create First Package
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {packages.map((pkg) => (
+                <div key={pkg.id}
+                  className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? "border-border bg-card" : "border-border/40 bg-card/50 opacity-60"}`}>
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-2">
+                      <Package className="h-4 w-4 text-primary" />
+                      <span className="font-display font-bold text-foreground">{pkg.name}</span>
+                    </div>
+                    <Badge variant={pkg.active ? "default" : "secondary"}
+                      className={`rounded-none text-xs font-mono ${pkg.active ? "bg-primary/20 text-primary border border-primary/40" : ""}`}>
+                      {pkg.active ? "ACTIVE" : "INACTIVE"}
+                    </Badge>
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-2xl font-display font-bold text-secondary">GH₵{pkg.price.toLocaleString()}</span>
+                    <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
+                  </div>
+                  {pkg.features.length > 0 && (
+                    <ul className="space-y-1">
+                      {pkg.features.map((f) => (
+                        <li key={f} className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
+                          <div className="w-1 h-1 rounded-full bg-primary/60 shrink-0" />
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex items-center justify-between pt-2 border-t border-border">
+                    <span className="text-xs font-mono text-muted-foreground">
+                      {pkg.enrolled ?? 0} member{pkg.enrolled !== 1 ? "s" : ""} enrolled
+                    </span>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEditPkg(pkg)}
+                        className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
+                        <Pencil className="h-3 w-3 mr-1" /> Edit
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => { setDeletePkg(pkg); setDeleteError(null); }}
+                        className="h-7 px-2 rounded-none border-border hover:border-destructive hover:text-destructive">
+                        <Trash2 className="h-3 w-3 mr-1" /> Delete
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <PackageDialog open={addOpen} onClose={() => setAddOpen(false)} initial={EMPTY_PKG} onSave={handleCreate} />
+          {editPkg && (
+            <PackageDialog open={!!editPkg} onClose={() => setEditPkg(null)} initial={editPkg} onSave={handleEdit} />
+          )}
+          <Dialog open={!!deletePkg} onOpenChange={(v) => { if (!v) setDeletePkg(null); }}>
+            <DialogContent className="max-w-sm bg-card border-destructive/20">
+              <DialogHeader>
+                <DialogTitle className="font-display text-destructive tracking-wide">Delete Package?</DialogTitle>
+              </DialogHeader>
+              <div className="py-2 space-y-3">
+                <p className="text-sm font-mono text-muted-foreground">
+                  You are about to delete <span className="text-foreground font-bold">{deletePkg?.name}</span>. This does not affect existing members already on this package.
+                </p>
+                {deletePkg && (deletePkg.enrolled ?? 0) > 0 && (
+                  <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 text-xs font-mono text-amber-400 flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    {deletePkg.enrolled} member{deletePkg.enrolled !== 1 ? "s" : ""} currently enrolled in this package.
+                  </div>
+                )}
+                {deleteError && (
+                  <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 text-xs font-mono text-destructive flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" /> {deleteError}
+                  </div>
+                )}
+              </div>
+              <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setDeletePkg(null)} disabled={deleting}
+                  className="rounded-none border-border text-muted-foreground font-mono text-xs">Cancel</Button>
+                <Button onClick={handleDelete} disabled={deleting}
+                  className="rounded-none bg-destructive text-white hover:bg-destructive/90 font-mono text-xs">
+                  {deleting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5 mr-1.5" />}
+                  {deleting ? "Deleting…" : "Delete"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </>
       )}
 
-      {/* Add dialog */}
-      <PackageDialog open={addOpen} onClose={() => setAddOpen(false)} initial={EMPTY} onSave={handleCreate} />
-
-      {/* Edit dialog */}
-      {editPkg && (
-        <PackageDialog open={!!editPkg} onClose={() => setEditPkg(null)} initial={editPkg} onSave={handleEdit} />
-      )}
-
-      {/* Delete confirmation dialog */}
-      <Dialog open={!!deletePkg} onOpenChange={(v) => { if (!v) setDeletePkg(null); }}>
-        <DialogContent className="max-w-sm bg-card border-destructive/20">
-          <DialogHeader>
-            <DialogTitle className="font-display text-destructive tracking-wide">Delete Package?</DialogTitle>
-          </DialogHeader>
-          <div className="py-2 space-y-3">
-            <p className="text-sm font-mono text-muted-foreground">
-              You are about to delete <span className="text-foreground font-bold">{deletePkg?.name}</span>.
-              This does not affect existing members already on this package.
-            </p>
-            {deletePkg && (deletePkg.enrolled ?? 0) > 0 && (
-              <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 text-xs font-mono text-amber-400 flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                {deletePkg.enrolled} member{deletePkg.enrolled !== 1 ? "s" : ""} currently enrolled in this package.
-              </div>
-            )}
-            {deleteError && (
-              <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 text-xs font-mono text-destructive flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" /> {deleteError}
-              </div>
-            )}
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setDeletePkg(null)} disabled={deleting}
-              className="rounded-none border-border text-muted-foreground font-mono text-xs">
-              Cancel
-            </Button>
-            <Button onClick={handleDelete} disabled={deleting}
-              className="rounded-none bg-destructive text-white hover:bg-destructive/90 font-mono text-xs">
-              {deleting ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5 mr-1.5" />}
-              {deleting ? "Deleting…" : "Delete"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Fees & Discounts tab */}
+      {tab === "fees" && <FeesPanel />}
     </div>
   );
 }
