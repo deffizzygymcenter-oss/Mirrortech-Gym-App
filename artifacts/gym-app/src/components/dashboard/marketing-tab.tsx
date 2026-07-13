@@ -599,8 +599,8 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ memberIds: Array.from(selectedIds), channels: ["email"], message, subject }),
       });
-      const d = (await r.json()) as { results: SendResult[] };
-      setResults(d.results);
+      const d = (await r.json()) as { results?: SendResult[] };
+      setResults(d.results ?? []);
     } catch { setResults([{ memberId: "", name: "", emailError: "Network error" }]); } finally { setSending(false); }
   }
 
@@ -889,8 +889,8 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ memberIds: Array.from(selectedIds), channels, message, subject }),
       });
-      const d = (await r.json()) as { results: SendResult[] };
-      setResults(d.results);
+      const d = (await r.json()) as { results?: SendResult[] };
+      setResults(d.results ?? []);
     } catch { setResults([{ memberId: "", name: "", emailError: "Network error" }]); } finally { setSending(false); }
   }
 
@@ -1048,7 +1048,7 @@ export default function MarketingTab() {
 
   function fetchLog() {
     fetch("/api/notifications/log")
-      .then((r) => r.json()).then((d: { log: NotifLog[] }) => setLog(d.log)).catch(() => {});
+      .then((r) => r.json()).then((d: { log?: NotifLog[] }) => setLog(d.log ?? [])).catch(() => {});
   }
 
   useEffect(() => { fetchConfig(); fetchLog(); }, []);
