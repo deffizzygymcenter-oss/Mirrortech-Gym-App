@@ -246,8 +246,10 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     const member = (await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1))[0];
     res.json({ success: true, application: updatedApp, member });
   } catch (err) {
-    logger.error({ err }, "Approval failed");
-    res.status(500).json({ error: (err as Error).message ?? "Internal server error" });
+    const e = err as Error & { cause?: Error };
+    const detail = e.cause?.message ?? e.message ?? "Internal server error";
+    logger.error({ err, detail }, "Approval failed");
+    res.status(500).json({ error: detail });
   }
 });
 
