@@ -223,7 +223,7 @@ router.post("/members", async (req: Request, res: Response) => {
   let photoUrl: string | undefined;
   if (photoBase64 && isCloudinaryConfigured()) {
     try {
-      const r = await uploadToCloudinary(String(photoBase64), `member_${String(employeeNo)}`, "ishield-gym/members");
+      const r = await uploadToCloudinary(String(photoBase64), `member_${String(employeeNo)}`, "deffizzy-gym/members");
       if (r) photoUrl = r.url;
     } catch { /* non-fatal */ }
   }

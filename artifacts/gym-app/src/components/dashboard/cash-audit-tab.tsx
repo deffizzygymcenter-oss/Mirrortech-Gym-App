@@ -47,7 +47,7 @@ interface DayRecord {
 
 // ─── Persistence helpers ──────────────────────────────────────────────────────
 
-const STORAGE_KEY = "ishield_cash_audit";
+const STORAGE_KEY = "deffizzy_cash_audit";
 
 function loadAll(): Record<string, DayRecord> {
   try {

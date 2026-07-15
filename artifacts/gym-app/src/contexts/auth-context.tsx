@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, type React
 import type { AuthUser, TabKey, UserPermissions } from "@/lib/permissions";
 import { canView, canEdit, canManage } from "@/lib/permissions";
 
-const TOKEN_KEY = "ishield_token";
+const TOKEN_KEY = "deffizzy_token";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -77,13 +77,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(data.token);
     setUser(data.user);
     /* keep legacy flag so old guards still work during transition */
-    localStorage.setItem("ishield_auth", "1");
+    localStorage.setItem("deffizzy_auth", "1");
   }, []);
 
   const logout = useCallback(() => {
     fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem("ishield_auth");
+    localStorage.removeItem("deffizzy_auth");
     setToken(null);
     setUser(null);
   }, []);

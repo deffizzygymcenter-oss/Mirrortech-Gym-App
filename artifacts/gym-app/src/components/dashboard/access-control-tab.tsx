@@ -398,7 +398,7 @@ function DeviceCard({
   const [syncingFaces, setSyncingFaces] = useState(false);
   const [pullingHistory, setPullingHistory] = useState(false);
   const [resettingValidity, setResettingValidity] = useState(false);
-  const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
+  const token = typeof window !== "undefined" ? localStorage.getItem("deffizzy_token") : null;
   const { toast } = useToast();
   const queryClient = useQueryClient();
 

@@ -808,7 +808,7 @@ function RenewalFlow() {
     const rno = receiptNo();
     setRenewReceiptNo(rno);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(`/api/members/${selectedMember!.id}/renew`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

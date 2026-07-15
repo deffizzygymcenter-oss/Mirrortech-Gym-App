@@ -61,21 +61,21 @@ interface PaymentConfig {
 /* ── Constants ──────────────────────────────────────────────────────────── */
 
 const DEFAULT_EXPIRY_MSG =
-  "Hi {name}! 👋\n\nThis is a friendly reminder from iSHIELD Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the iSHIELD family! 💪";
+  "Hi {name}! 👋\n\nThis is a friendly reminder from Deffizzy Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the Deffizzy family! 💪";
 
 const DEFAULT_EXPIRY_SUBJECT = "Membership Renewal Reminder — {name}";
 
 const EXPIRY_VARS = ["{name}", "{package}", "{days}", "{expiry_date}", "{employee_no}"];
 
 const DEFAULT_BIRTHDAY_MSG =
-  "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at iSHIELD Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The iSHIELD Gym Team";
+  "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at Deffizzy Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The Deffizzy Gym Team";
 
-const DEFAULT_BIRTHDAY_SUBJECT = "Happy Birthday {name}! 🎂 From iSHIELD Gym";
+const DEFAULT_BIRTHDAY_SUBJECT = "Happy Birthday {name}! 🎂 From Deffizzy Gym";
 
 const DEFAULT_PAYMENT_MSG =
-  "Hi {name}! 🏋️\n\nThank you for your payment at iSHIELD Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing iSHIELD Gym! 💪";
+  "Hi {name}! 🏋️\n\nThank you for your payment at Deffizzy Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing Deffizzy Gym! 💪";
 
-const DEFAULT_PAYMENT_SUBJECT = "Payment Receipt — iSHIELD Gym";
+const DEFAULT_PAYMENT_SUBJECT = "Payment Receipt — Deffizzy Gym";
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 
@@ -93,7 +93,7 @@ function daysLabel(d: number) {
 }
 
 function authHeader(): Record<string, string> {
-  const t = localStorage.getItem("ishield_token");
+  const t = localStorage.getItem("deffizzy_token");
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 

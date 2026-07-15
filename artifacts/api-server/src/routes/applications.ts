@@ -119,7 +119,7 @@ router.post("/applications", async (req: Request, res: Response) => {
   let facePhotoUrl: string | undefined;
   if (facePhoto) {
     try {
-      const uploaded = await uploadToCloudinary(facePhoto, `applications/${id}`, "ishield-gym/applications");
+      const uploaded = await uploadToCloudinary(facePhoto, `applications/${id}`, "deffizzy-gym/applications");
       if (uploaded) facePhotoUrl = uploaded.url;
     } catch (err) {
       req.log.warn({ err }, "Failed to upload application face photo");
@@ -223,7 +223,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     }).where(eq(applicationsTable.id, String(req.params.id)));
 
     const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
-    const welcomeText = `🎉 Welcome to iSHIELD Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the iSHIELD Gym Rules & Regulations — please read them carefully.\n\n💪 iSHIELD Gym & Fitness Center`;
+    const welcomeText = `🎉 Welcome to Deffizzy Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the Deffizzy Gym Rules & Regulations — please read them carefully.\n\n💪 Deffizzy Gym & Fitness Center`;
 
     const termsBuffer = readTermsImage();
 
@@ -237,9 +237,10 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     if (app.phone) {
       const notifier = termsBuffer
-        ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "iSHIELD-Gym-Rules-and-Regulations.png")
+        ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "Deffizzy-Gym-Rules-and-Regulations.png")
         : sendWhatsApp(app.phone, welcomeText);
       notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
+
     }
 
     const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);

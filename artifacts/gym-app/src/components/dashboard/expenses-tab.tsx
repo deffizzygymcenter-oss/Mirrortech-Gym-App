@@ -65,7 +65,7 @@ function ReceiptThumbnail({ id, onClick }: { id: string; onClick: () => void }) 
 
   useEffect(() => {
     let url: string | null = null;
-    const token = localStorage.getItem("ishield_token");
+    const token = localStorage.getItem("deffizzy_token");
     fetch(`${BASE}/expenses/${id}/receipt`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
@@ -293,7 +293,7 @@ export default function ExpensesTab() {
   const viewReceipt = async (id: string) => {
     setReceiptLoading(true);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const r = await fetch(`${BASE}/expenses/${id}/receipt`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

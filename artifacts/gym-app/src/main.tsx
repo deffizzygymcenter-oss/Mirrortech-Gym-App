@@ -3,7 +3,7 @@ import App from "./App";
 import "./index.css";
 import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 
-setAuthTokenGetter(() => localStorage.getItem("ishield_token"));
+setAuthTokenGetter(() => localStorage.getItem("deffizzy_token"));
 
 function resolveApiUrl(): string | undefined {
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");

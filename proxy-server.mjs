@@ -80,5 +80,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`iSHIELD web frontend serving on http://0.0.0.0:${PORT}`);
+  console.log(`Deffizzy Gym web frontend serving on http://0.0.0.0:${PORT}`);
 });

@@ -148,7 +148,7 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
     setRenewing(true);
     setError(null);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(`/api/members/${member.id}/renew`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

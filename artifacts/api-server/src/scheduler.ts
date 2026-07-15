@@ -65,7 +65,7 @@ const DEFAULT_CONFIG: ScheduleConfig = {
   days: 7,
   channels: ["email"],
   message:
-    "Hi {name}! 👋\n\nThis is a friendly reminder from iSHIELD Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the iSHIELD family! 💪",
+    "Hi {name}! 👋\n\nThis is a friendly reminder from Deffizzy Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the Deffizzy family! 💪",
   subject: "Membership Renewal Reminder — {name}",
   lastRun: null,
   lastRunCount: 0,
@@ -302,8 +302,8 @@ const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
   hour: 8,
   minute: 0,
   channels: ["email", "whatsapp"],
-  message: "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at iSHIELD Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The iSHIELD Gym Team",
-  subject: "Happy Birthday {name}! 🎂 From iSHIELD Gym",
+  message: "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at Deffizzy Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The Deffizzy Gym Team",
+  subject: "Happy Birthday {name}! 🎂 From Deffizzy Gym",
   lastRun: null,
   lastRunCount: 0,
   lastRunStatus: null,
@@ -312,8 +312,8 @@ const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
 const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   enabled: true,
   channels: ["email", "whatsapp"],
-  message: "Hi {name}! 🏋️\n\nThank you for your payment at iSHIELD Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing iSHIELD Gym! 💪",
-  subject: "Payment Receipt — iSHIELD Gym",
+  message: "Hi {name}! 🏋️\n\nThank you for your payment at Deffizzy Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing Deffizzy Gym! 💪",
+  subject: "Payment Receipt — Deffizzy Gym",
 };
 
 export function readBirthdayConfig(): BirthdayConfig {

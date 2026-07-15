@@ -59,7 +59,7 @@ const CREDENTIALS = [
 
 async function fetchNextMemberNo(): Promise<string> {
   try {
-    const token = localStorage.getItem("ishield_token");
+    const token = localStorage.getItem("deffizzy_token");
     const res = await fetch("/api/applications/next-member-no", {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
@@ -255,7 +255,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     setPushState("pushing");
     setPushError(null);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(`/api/hik/members/${newMember.id}/sync-to-devices`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -286,7 +286,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     setApproving(true);
     setError(null);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(`/api/applications/${app.id}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -658,7 +658,7 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
   const handleDecline = async () => {
     setDeclining(true);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       await fetch(`/api/applications/${app.id}`, {
         method: "DELETE",
         headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -855,7 +855,7 @@ function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
     setRenewing(true);
     setError(null);
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(`/api/members/${member.id}/renew`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -1045,7 +1045,7 @@ function RenewPanel({ onRenewed }: { onRenewed: () => void }) {
   const { data, isLoading, refetch } = useQuery<{ members: MemberRecord[]; total: number }>({
     queryKey: ["members-renew"],
     queryFn: async () => {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch("/api/members", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (!res.ok) throw new Error("fetch failed");
       return res.json();
@@ -1132,7 +1132,7 @@ export default function QrStudioTab() {
   const { data: appsData, isLoading, dataUpdatedAt, refetch } = useQuery<{ applications: Application[]; total: number }>({
     queryKey: ["applications", showAll ? "all" : "pending"],
     queryFn: async () => {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const url = showAll ? "/api/applications" : "/api/applications?status=pending";
       const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (!res.ok) throw new Error("fetch failed");

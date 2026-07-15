@@ -32,7 +32,7 @@ const EMPTY_DISCOUNT: Omit<DiscountDef, "id"> = {
 };
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
-function token() { return localStorage.getItem("ishield_token") ?? ""; }
+function token() { return localStorage.getItem("deffizzy_token") ?? ""; }
 
 async function apiFetch(path: string, opts?: RequestInit) {
   const t = token();

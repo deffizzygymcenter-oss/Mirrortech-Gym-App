@@ -1,6 +1,6 @@
-# iSHIELD Gym Management System
+# Deffizzy Gym Management System
 
-A full-stack gym management dashboard for iSHIELD Gym and Fitness Center, built with React + Vite frontend and an Express API backend backed by Neon PostgreSQL (via Drizzle ORM).
+A full-stack gym management dashboard for Deffizzy Gym and Fitness Center, built with React + Vite frontend and an Express API backend backed by Neon PostgreSQL (via Drizzle ORM).
 
 ## Run & Operate
 
@@ -37,7 +37,7 @@ A full-stack gym management dashboard for iSHIELD Gym and Fitness Center, built 
 
 ## Product
 
-iSHIELD Gym Management System is a complete gym operations platform supporting:
+Deffizzy Gym Management System is a complete gym operations platform supporting:
 - Member registration, management, and CSV import
 - Attendance tracking with real-time check-in logs
 - Financial reporting and revenue forecasting

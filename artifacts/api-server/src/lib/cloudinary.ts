@@ -37,7 +37,7 @@ export function isCloudinaryConfigured(): boolean {
 export async function uploadToCloudinary(
   base64: string,
   publicId?: string,
-  folder = "ishield-gym/members"
+  folder = "deffizzy-gym/members"
 ): Promise<{ url: string; publicId: string } | null> {
   if (!isCloudinaryConfigured()) return null;
 
@@ -70,7 +70,7 @@ export async function uploadToCloudinary(
 export async function uploadRawToCloudinary(
   buffer: Buffer,
   publicId: string,
-  folder = "ishield-gym/terms"
+  folder = "deffizzy-gym/terms"
 ): Promise<{ url: string; publicId: string } | null> {
   if (!isCloudinaryConfigured()) return null;
 

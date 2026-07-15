@@ -47,7 +47,7 @@ interface Props {
 type Section = "rfid" | "face" | "fingerprint";
 
 async function apiPost(url: string, body: unknown) {
-  const token = localStorage.getItem("ishield_token");
+  const token = localStorage.getItem("deffizzy_token");
   const r = await fetch(url, {
     method: "POST",
     headers: {
@@ -60,7 +60,7 @@ async function apiPost(url: string, body: unknown) {
 }
 
 async function apiGet(url: string) {
-  const token = localStorage.getItem("ishield_token");
+  const token = localStorage.getItem("deffizzy_token");
   const r = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });

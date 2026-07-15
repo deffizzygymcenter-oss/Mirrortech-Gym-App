@@ -5,7 +5,7 @@ const TERMS_SECTIONS: { title: string; items: string[] }[] = [
     title: "1. Membership",
     items: [
       "Membership becomes active only after full payment has been received.",
-      "Membership cards remain the property of iSHIELD Gym and must be presented upon request.",
+      "Membership cards remain the property of Deffizzy Gym and must be presented upon request.",
       "Lost membership cards should be reported immediately. Replacement cards may attract a fee.",
       "Memberships are strictly non-transferable.",
     ],
@@ -61,7 +61,7 @@ const TERMS_SECTIONS: { title: string; items: string[] }[] = [
     title: "7. Personal Belongings",
     items: [
       "Members are responsible for their valuables.",
-      "iSHIELD Gym is not liable for lost or stolen property.",
+      "Deffizzy Gym is not liable for lost or stolen property.",
       "Lockers should be emptied after every workout.",
     ],
   },
@@ -94,7 +94,7 @@ const TERMS_SECTIONS: { title: string; items: string[] }[] = [
   {
     title: "13. Liability Waiver",
     items: [
-      "I acknowledge that participation in physical exercise carries inherent risks. I voluntarily assume all responsibility for any injury, illness or loss arising from my use of iSHIELD Gym facilities.",
+      "I acknowledge that participation in physical exercise carries inherent risks. I voluntarily assume all responsibility for any injury, illness or loss arising from my use of Deffizzy Gym facilities.",
     ],
   },
 ];
@@ -178,7 +178,7 @@ export async function generateTermsPdf(data: TermsPdfData): Promise<Buffer> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const ctx: Ctx = { doc, font, bold, page: doc.addPage([PAGE_W, PAGE_H]), y: PAGE_H - MARGIN };
 
-  drawText(ctx, "iSHIELD GYM & FITNESS CENTER", { size: 18, font: bold, color: rgb(0, 0.55, 0.55), gap: 2 });
+  drawText(ctx, "DEFFIZZY GYM & FITNESS CENTER", { size: 18, font: bold, color: rgb(0, 0.55, 0.55), gap: 2 });
   drawText(ctx, "Terms, Conditions & Gym Rules — Signed Member Agreement", { size: 11, font, color: rgb(0.35, 0.35, 0.4), gap: 14 });
 
   drawText(ctx, "Member Details", { size: 12, font: bold, gap: 4 });
@@ -217,7 +217,7 @@ export async function generateTermsPdf(data: TermsPdfData): Promise<Buffer> {
   drawText(ctx, "Member Declaration", { size: 12, font: bold, gap: 4 });
   drawText(
     ctx,
-    "I confirm that I have read and understood the rules and regulations of iSHIELD Gym and Fitness Center and agree to abide by them.",
+    "I confirm that I have read and understood the rules and regulations of Deffizzy Gym and Fitness Center and agree to abide by them.",
     { size: 9.5, gap: 8 }
   );
   drawText(ctx, `Signed by: ${data.termsSignatureName}`, { size: 10, font: bold, gap: 3 });

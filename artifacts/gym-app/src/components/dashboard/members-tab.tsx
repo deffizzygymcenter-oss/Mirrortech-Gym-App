@@ -130,7 +130,7 @@ function exportCsv(members: Member[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ishield_members_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `deffizzy_members_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -296,7 +296,7 @@ function ImportDialog({ open, onClose, existingNos, onImported }: ImportDialogPr
                   const blob = new Blob([template], { type: "text/csv" });
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement("a");
-                  a.href = url; a.download = "ishield_import_template.csv"; a.click();
+                  a.href = url; a.download = "deffizzy_import_template.csv"; a.click();
                   URL.revokeObjectURL(url);
                 }}
                 data-testid="button-download-template"
@@ -526,7 +526,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
       setSaving(true);
       setSaveError(null);
       try {
-        const token = localStorage.getItem("ishield_token");
+        const token = localStorage.getItem("deffizzy_token");
         const res = await fetch(`/api/members/${editMember.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -702,7 +702,7 @@ export default function MembersTab() {
       if (statusFilter !== "all") params.set("status", statusFilter);
       if (packageFilter !== "all") params.set("package", packageFilter);
       if (search) params.set("search", search);
-      const token = typeof window !== "undefined" ? localStorage.getItem("ishield_token") : null;
+      const token = typeof window !== "undefined" ? localStorage.getItem("deffizzy_token") : null;
       const r = await fetch(`/api/members/bulk?${params.toString()}`, {
         method: "DELETE",
         headers: token ? { Authorization: `Bearer ${token}` } : {},

@@ -28,7 +28,7 @@ interface Member {
 }
 
 async function uploadFaceBase64(memberId: string, base64: string): Promise<void> {
-  const token = localStorage.getItem("ishield_token");
+  const token = localStorage.getItem("deffizzy_token");
   const res = await fetch(`/api/hik/members/${encodeURIComponent(memberId)}/sync-to-devices`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -51,7 +51,7 @@ async function uploadFace(memberId: string, file: File): Promise<void> {
 }
 
 async function removeFaceFromDevices(employeeNo: string): Promise<void> {
-  const token = localStorage.getItem("ishield_token");
+  const token = localStorage.getItem("deffizzy_token");
 
   // Fetch all devices first
   const devRes = await fetch("/api/hik/devices", {

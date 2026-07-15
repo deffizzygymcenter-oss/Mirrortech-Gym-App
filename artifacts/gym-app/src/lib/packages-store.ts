@@ -25,7 +25,7 @@ export async function loadPackages(force = false): Promise<void> {
   if (loadPromise) return loadPromise;
   loadPromise = (async () => {
     try {
-      const token = localStorage.getItem("ishield_token");
+      const token = localStorage.getItem("deffizzy_token");
       const res = await fetch("/api/packages", {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });

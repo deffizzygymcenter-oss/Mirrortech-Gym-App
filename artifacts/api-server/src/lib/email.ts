@@ -35,7 +35,7 @@ function fromAddress(): string {
   // SMTP_FROM is the verified sender address (e.g. deffizzygymcenter@gmail.com).
   // SMTP_USER is the Brevo login username — NOT a valid From address.
   const addr = process.env.SMTP_FROM || process.env.SMTP_USER || "notifications@deffizzygym.com";
-  const name = process.env.SMTP_FROM_NAME || "iSHIELD Gym";
+  const name = process.env.SMTP_FROM_NAME || "Deffizzy Gym";
   return `"${name}" <${addr}>`;
 }
 

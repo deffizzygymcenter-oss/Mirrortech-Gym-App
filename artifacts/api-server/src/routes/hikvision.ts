@@ -806,7 +806,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
           const cloudResult = await uploadToCloudinary(
             bodyPhoto,
             `member_${member.employeeNo}`,
-            "ishield-gym/members"
+            "deffizzy-gym/members"
           );
           if (cloudResult) patch.photoUrl = cloudResult.url;
         } catch { /* non-fatal — disk copy is the fallback */ }
@@ -1149,7 +1149,7 @@ router.post("/hik/devices/:id/sync-faces", async (req: Request, res: Response) =
       try {
         if (isCloudinaryConfigured()) {
           const b64 = buf.toString("base64");
-          const result = await uploadToCloudinary(b64, `face_${member.employeeNo}`, "ishield-gym/faces");
+          const result = await uploadToCloudinary(b64, `face_${member.employeeNo}`, "deffizzy-gym/faces");
           if (result) {
             await patchMember(member.employeeNo, { photoUrl: result.url, hasFaceEnrolled: true });
             synced++;
