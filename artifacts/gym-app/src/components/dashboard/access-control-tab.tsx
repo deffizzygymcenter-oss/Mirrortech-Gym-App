@@ -388,7 +388,12 @@ function DeviceCard({
   actionPending?: "unlock" | "lock" | "lockdown" | "normal" | null;
 }) {
   const { data: status, isLoading, refetch } = useGetDeviceStatus(device.id, {
-    query: { enabled: true, queryKey: ["deviceStatus", device.id], refetchInterval: 30000 },
+    query: {
+      enabled: true,
+      queryKey: ["deviceStatus", device.id],
+      refetchInterval: 60000,
+      refetchIntervalInBackground: false,
+    },
   });
   const [bulkSyncing, setBulkSyncing] = useState(false);
   const [bulkResults, setBulkResults] = useState<{ employeeNo: string; name: string; pushed: boolean; error?: string }[] | null>(null);
@@ -520,7 +525,8 @@ function DeviceCard({
   const { data: alertsData } = useGetDeviceAlerts(device.id, {
     query: {
       enabled: !!isOnline,
-      refetchInterval: 30000,
+      refetchInterval: 120000,
+      refetchIntervalInBackground: false,
       queryKey: ["deviceAlerts", device.id],
     },
   });

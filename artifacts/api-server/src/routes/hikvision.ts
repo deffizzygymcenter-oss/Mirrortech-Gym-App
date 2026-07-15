@@ -7,6 +7,29 @@ import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { db, membersTable, devicesTable, attendanceTable, eq } from "@workspace/db";
 
+/**
+ * Per-device mutex: prevents concurrent ISAPI calls to the same device.
+ * DS-K1T terminals have a very small connection pool; simultaneous requests
+ * (e.g. status poll + alerts poll arriving at the same time) can crash the
+ * device. Any call that wants the device lock must go through withDeviceLock().
+ */
+const deviceLocks = new Map<string, Promise<void>>();
+
+async function withDeviceLock<T>(deviceId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = deviceLocks.get(deviceId) ?? Promise.resolve();
+  let releaseLock!: () => void;
+  const next = new Promise<void>((resolve) => { releaseLock = resolve; });
+  deviceLocks.set(deviceId, prev.then(() => next));
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    releaseLock();
+    // Clean up the map entry once nothing is waiting
+    if (deviceLocks.get(deviceId) === next) deviceLocks.delete(deviceId);
+  }
+}
+
 import multer from "multer";
 
 const FACES_DIR = path.join(
@@ -186,18 +209,21 @@ router.delete("/hik/devices/:id", async (req: Request, res: Response) => {
 });
 
 router.get("/hik/devices/:id/status", async (req: Request, res: Response) => {
+  const id = paramStr(req.params.id);
   try {
-    const { client, device } = await getClient(paramStr(req.params.id));
-    const info = await client.getDeviceInfo();
-    const online = info.status === 200;
-    const di = info.data?.DeviceInfo as Record<string, unknown> | undefined;
-    res.json({
-      online,
-      deviceName: (di?.deviceName as string) || device.name,
-      model: (di?.model as string) || "Unknown",
-      firmware: (di?.firmwareVersion as string) || "Unknown",
-      serialNo: (di?.serialNumber as string) || "Unknown",
-      location: device.location,
+    await withDeviceLock(id, async () => {
+      const { client, device } = await getClient(id);
+      const info = await client.getDeviceInfo();
+      const online = info.status === 200;
+      const di = info.data?.DeviceInfo as Record<string, unknown> | undefined;
+      res.json({
+        online,
+        deviceName: (di?.deviceName as string) || device.name,
+        model: (di?.model as string) || "Unknown",
+        firmware: (di?.firmwareVersion as string) || "Unknown",
+        serialNo: (di?.serialNumber as string) || "Unknown",
+        location: device.location,
+      });
     });
   } catch (err) {
     res.json({ online: false, error: (err as Error).message });
@@ -515,34 +541,37 @@ router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
 });
 
 router.get("/hik/devices/:id/events/alerts", async (req: Request, res: Response) => {
+  const id = paramStr(req.params.id);
   try {
-    const { client } = await getClient(paramStr(req.params.id));
-    const now = new Date();
-    const hoursBack = parseInt((req.query.hours as string) || "4", 10);
-    const start = new Date(now.getTime() - hoursBack * 3600000).toISOString().replace("Z", "+00:00");
-    const end = now.toISOString().replace("Z", "+00:00");
-    const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 100 });
-    const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
-    const raw = (ae?.InfoList as Record<string, unknown>[]) || [];
-    const ALARM_MAJOR = 5;
-    const ALARM_KEYWORDS = /force|forced|held|overtime|alarm|tamper|intrusion|lockout/i;
-    const alerts = raw
-      .filter((e) => {
-        const major = Number(e.major ?? e.majorEventType) || 0;
-        const name = String(e.eventName ?? e.eventType ?? "");
-        return major === ALARM_MAJOR || ALARM_KEYWORDS.test(name);
-      })
-      .slice(0, 20)
-      .map((e) => ({
-        eventId: String(e.searchID ?? e.eventId ?? `${Date.now()}-${Math.random()}`),
-        major: Number(e.major ?? e.majorEventType) || 0,
-        minor: Number(e.minor ?? e.minorEventType) || 0,
-        time: String(e.time ?? e.Time ?? new Date().toISOString()),
-        name: String(e.eventName ?? e.eventType ?? "Alert"),
-        doorNo: Number(e.doorNo ?? 1),
-        employeeNo: String(e.employeeNoString ?? e.employeeNo ?? ""),
-      }));
-    res.json({ alerts, deviceOnline: true });
+    await withDeviceLock(id, async () => {
+      const { client } = await getClient(id);
+      const now = new Date();
+      const hoursBack = parseInt((req.query.hours as string) || "4", 10);
+      const start = new Date(now.getTime() - hoursBack * 3600000).toISOString().replace("Z", "+00:00");
+      const end = now.toISOString().replace("Z", "+00:00");
+      const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 100 });
+      const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
+      const raw = (ae?.InfoList as Record<string, unknown>[]) || [];
+      const ALARM_MAJOR = 5;
+      const ALARM_KEYWORDS = /force|forced|held|overtime|alarm|tamper|intrusion|lockout/i;
+      const alerts = raw
+        .filter((e) => {
+          const major = Number(e.major ?? e.majorEventType) || 0;
+          const name = String(e.eventName ?? e.eventType ?? "");
+          return major === ALARM_MAJOR || ALARM_KEYWORDS.test(name);
+        })
+        .slice(0, 20)
+        .map((e) => ({
+          eventId: String(e.searchID ?? e.eventId ?? `${Date.now()}-${Math.random()}`),
+          major: Number(e.major ?? e.majorEventType) || 0,
+          minor: Number(e.minor ?? e.minorEventType) || 0,
+          time: String(e.time ?? e.Time ?? new Date().toISOString()),
+          name: String(e.eventName ?? e.eventType ?? "Alert"),
+          doorNo: Number(e.doorNo ?? 1),
+          employeeNo: String(e.employeeNoString ?? e.employeeNo ?? ""),
+        }));
+      res.json({ alerts, deviceOnline: true });
+    });
   } catch (err) {
     const msg = (err as Error).message || "";
     res.json({ alerts: [], deviceOnline: false, error: msg });
