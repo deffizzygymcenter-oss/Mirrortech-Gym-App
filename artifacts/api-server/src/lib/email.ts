@@ -31,13 +31,12 @@ export function isEmailConfigured(): boolean {
   return !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
-const FROM_NAME = process.env.SMTP_FROM_NAME || "Deffizzy Gym";
-const FROM_ADDRESS = process.env.SMTP_USER || "notifications@deffizzygym.com";
-
 function fromAddress(): string {
-  // SMTP_USER is the Gmail / Brevo sender address; wrap it with display name
-  const addr = process.env.SMTP_USER || FROM_ADDRESS;
-  return `"${FROM_NAME}" <${addr}>`;
+  // SMTP_FROM is the verified sender address (e.g. deffizzygymcenter@gmail.com).
+  // SMTP_USER is the Brevo login username — NOT a valid From address.
+  const addr = process.env.SMTP_FROM || process.env.SMTP_USER || "notifications@deffizzygym.com";
+  const name = process.env.SMTP_FROM_NAME || "iSHIELD Gym";
+  return `"${name}" <${addr}>`;
 }
 
 function htmlWrap(text: string): string {
