@@ -297,6 +297,8 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
    SECTION 1: BIRTHDAY ALERTS
    ══════════════════════════════════════════════════════════════════════════ */
 
+const BD_SAMPLE = { name: "Kofi Mensah", packageName: "Premium", employeeNo: "EMP-001" };
+
 function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
   const [bdConfig, setBdConfig] = useState<BirthdayConfig | null>(null);
   const [nextRun, setNextRun] = useState<string | null>(null);
@@ -308,7 +310,8 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
   const [expanded, setExpanded] = useState(false);
   const [previewMember, setPreviewMember] = useState<BirthdayMember | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
-  const [sendResults, setSendResults] = useState<Record<string, { ok: boolean; error?: string }>>({});
+  const [sendResults, setSendResults] = useState<Record<string, { ok: boolean; error?: string }>>({}); 
+  const [showBdPreview, setShowBdPreview] = useState(false);;
 
   function fetchConfig() {
     fetch("/api/notifications/birthday/schedule")
@@ -523,8 +526,32 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
               <Textarea value={bdConfig.message} onChange={(e) => setBdConfig({ ...bdConfig, message: e.target.value })}
                 onBlur={() => void save({ message: bdConfig.message })}
                 className="bg-background border-border font-mono text-sm min-h-28 resize-none" />
-              <button onClick={() => setBdConfig({ ...bdConfig, message: DEFAULT_BIRTHDAY_MSG, subject: DEFAULT_BIRTHDAY_SUBJECT })}
-                className="text-[10px] font-mono text-muted-foreground hover:text-primary">Reset to default</button>
+              <div className="flex items-center gap-3">
+                <button onClick={() => setBdConfig({ ...bdConfig, message: DEFAULT_BIRTHDAY_MSG, subject: DEFAULT_BIRTHDAY_SUBJECT })}
+                  className="text-[10px] font-mono text-muted-foreground hover:text-primary">Reset to default</button>
+                <button
+                  onClick={() => setShowBdPreview((v) => !v)}
+                  className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-pink-400 transition-colors"
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  Preview message
+                  {showBdPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                </button>
+              </div>
+              {showBdPreview && (
+                <div className="rounded-sm border border-pink-400/20 bg-pink-400/5 p-3 space-y-1.5">
+                  <div className="font-mono text-[9px] uppercase tracking-wider text-pink-400 flex items-center gap-1.5">
+                    <MessageSquare className="h-3 w-3" /> Birthday message preview
+                    <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— sample: {BD_SAMPLE.name} · updates live</span>
+                  </div>
+                  <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
+                    {bdConfig.message
+                      .replace(/\{name\}/gi, BD_SAMPLE.name)
+                      .replace(/\{package\}/gi, BD_SAMPLE.packageName)
+                      .replace(/\{employee_no\}/gi, BD_SAMPLE.employeeNo)}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-3 pt-1 border-t border-border">
@@ -555,10 +582,17 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
    SECTION 2: PAYMENT CONFIRMATIONS
    ══════════════════════════════════════════════════════════════════════════ */
 
+const PAY_SAMPLE = {
+  name: "Kofi Mensah", package: "Premium", amount: "200.00",
+  method: "Mobile Money", ref: "REF-2024001",
+  expiry_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }),
+};
+
 function PaymentSection({ config: sysConfig }: { config: Config | null }) {
   const [payConfig, setPayConfig] = useState<PaymentConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [showPayPreview, setShowPayPreview] = useState(false);
 
   useEffect(() => {
     fetch("/api/notifications/payment/config")
@@ -627,8 +661,38 @@ function PaymentSection({ config: sysConfig }: { config: Config | null }) {
           <Textarea value={payConfig.message} onChange={(e) => setPayConfig({ ...payConfig, message: e.target.value })}
             onBlur={() => void save({ message: payConfig.message })}
             className="bg-background border-border font-mono text-sm min-h-36 resize-none" />
-          <button onClick={() => { setPayConfig({ ...payConfig, message: DEFAULT_PAYMENT_MSG, subject: DEFAULT_PAYMENT_SUBJECT }); void save({ message: DEFAULT_PAYMENT_MSG, subject: DEFAULT_PAYMENT_SUBJECT }); }}
-            className="text-[10px] font-mono text-muted-foreground hover:text-primary">Reset to default</button>
+          <div className="flex items-center gap-3">
+            <button onClick={() => { setPayConfig({ ...payConfig, message: DEFAULT_PAYMENT_MSG, subject: DEFAULT_PAYMENT_SUBJECT }); void save({ message: DEFAULT_PAYMENT_MSG, subject: DEFAULT_PAYMENT_SUBJECT }); }}
+              className="text-[10px] font-mono text-muted-foreground hover:text-primary">Reset to default</button>
+            <button
+              onClick={() => setShowPayPreview((v) => !v)}
+              className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors"
+            >
+              <MessageSquare className="h-3 w-3" />
+              Preview message
+              {showPayPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+          </div>
+          {showPayPreview && (
+            <div className="rounded-sm border border-primary/20 bg-primary/5 p-3 space-y-1.5">
+              <div className="font-mono text-[9px] uppercase tracking-wider text-primary flex items-center gap-1.5">
+                <MessageSquare className="h-3 w-3" /> Payment message preview
+                <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— sample values · updates live</span>
+              </div>
+              <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
+                {payConfig.message
+                  .replace(/\{name\}/gi, PAY_SAMPLE.name)
+                  .replace(/\{package\}/gi, PAY_SAMPLE.package)
+                  .replace(/\{amount\}/gi, PAY_SAMPLE.amount)
+                  .replace(/\{method\}/gi, PAY_SAMPLE.method)
+                  .replace(/\{ref\}/gi, PAY_SAMPLE.ref)
+                  .replace(/\{expiry_date\}/gi, PAY_SAMPLE.expiry_date)}
+              </div>
+              <div className="font-mono text-[9px] text-muted-foreground/60">
+                Sample: {PAY_SAMPLE.name} · GHS {PAY_SAMPLE.amount} · {PAY_SAMPLE.method} · expires {PAY_SAMPLE.expiry_date}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
