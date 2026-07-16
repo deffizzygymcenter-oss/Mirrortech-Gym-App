@@ -62,6 +62,9 @@ async function runSchemaPatches(): Promise<void> {
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS registration_fee_charged numeric(12,2)`,
     // 2026-07-13: notification_type added to notification_logs
     `ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS notification_type text NOT NULL DEFAULT 'unknown'`,
+    // 2026-07-16: tax_rate and discounts added to app_settings
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tax_rate numeric(5,2) NOT NULL DEFAULT '0'`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS discounts jsonb NOT NULL DEFAULT '[]'`,
   ];
   for (const sql of patches) {
     await pool.query(sql);
