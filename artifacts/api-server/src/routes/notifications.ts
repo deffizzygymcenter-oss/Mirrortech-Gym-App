@@ -3,8 +3,9 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
-import { sendEmail, isEmailConfigured } from "../lib/email.js";
-import { sendWhatsAppTemplate, isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
+import { isEmailConfigured } from "../lib/email.js";
+import { isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
+import { sendRenewalReminder, type RenewalMember } from "../lib/notifications.js";
 import {
   readScheduleConfig, writeScheduleConfig, computeNextRun,
   runNotificationJob, restartScheduler, renderTemplate, appendLog,
@@ -114,8 +115,6 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     waError?: string;
   }[] = [];
 
-  const templateName = getRenewalTemplateName();
-
   for (const id of memberIds) {
     const row = allRows.find((m) => m.id === id || m.employeeNo === id);
     if (!row) {
@@ -136,59 +135,19 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
 
     const renderedMsg = renderTemplate(message, member);
     const renderedSubject = renderTemplate(subject, member);
-    const days = Math.max(daysUntil(member.endDate), 0);
-    const expDate = member.endDate
-      ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
-      : "—";
 
-    let emailOk: boolean | undefined;
-    let emailError: string | undefined;
-    let waOk: boolean | undefined;
-    let waError: string | undefined;
-    let waMessageId: string | undefined;
+    const renewalResult = await sendRenewalReminder(
+      member as RenewalMember,
+      channels,
+      renderedSubject,
+      renderedMsg
+    );
 
-    if (channels.includes("email")) {
-      if (!member.email) {
-        emailError = "No email on file";
-      } else if (!isEmailConfigured()) {
-        emailError = "SMTP not configured";
-      } else {
-        try {
-          await sendEmail(member.email, renderedSubject, renderedMsg);
-          emailOk = true;
-        } catch (e) {
-          emailError = (e as Error).message;
-        }
-      }
-    }
-
-    if (channels.includes("whatsapp")) {
-      if (!member.phone) {
-        waError = "No phone on file";
-      } else if (isWhatsAppCloudConfigured()) {
-        /* ── Primary: Meta Cloud API template message ── */
-        const result = await sendWhatsAppTemplate(member.phone, templateName, [
-          member.name || "Member",
-          member.packageName || "membership",
-          expDate,
-          String(days),
-        ]);
-        waOk = result.ok;
-        waError = result.error;
-        waMessageId = result.messageId;
-      } else if (process.env.FONNTE_TOKEN) {
-        /* ── Fallback: Fonnte free-form message (works without Meta Business approval) ── */
-        try {
-          const { sendWhatsApp } = await import("../lib/whatsapp.js");
-          await sendWhatsApp(member.phone, renderedMsg);
-          waOk = true;
-        } catch (e) {
-          waError = (e as Error).message;
-        }
-      } else {
-        waError = "WhatsApp not configured (no Meta Cloud API or Fonnte credentials)";
-      }
-    }
+    const emailOk = renewalResult.emailOk;
+    const emailError = renewalResult.emailError;
+    const waOk = renewalResult.waOk;
+    const waError = renewalResult.waError;
+    const waMessageId = renewalResult.waMessageId;
 
     const oks = [
       channels.includes("email") ? emailOk : undefined,

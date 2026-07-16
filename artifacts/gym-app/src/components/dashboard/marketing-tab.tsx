@@ -892,7 +892,12 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
     if (!selectedIds.size) return;
     setSending(true); setResults(null);
     try {
-      const r = await fetch("/api/notifications/send", {
+      // WhatsApp renewal reminders use the dedicated Meta template route;
+      // email-only sends fall back to the general notifications endpoint.
+      const url = channels.includes("whatsapp")
+        ? "/api/marketing/send-renewals"
+        : "/api/notifications/send";
+      const r = await fetch(url, {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ memberIds: Array.from(selectedIds), channels, message, subject }),
       });
