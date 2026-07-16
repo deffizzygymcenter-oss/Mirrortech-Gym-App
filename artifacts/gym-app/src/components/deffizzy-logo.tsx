@@ -1,4 +1,4 @@
-import deffizzyLogo from "@/assets/deffizzy-logo.png";
+import deffizzyLogo from "@/assets/deffizzy-logo-amber.png";
 
 interface DeffizzyLogoProps {
   size?: "sm" | "md" | "lg" | "xl";

@@ -6,3 +6,9 @@ id = "E3AKoIc-4I0gQ-wH7MRmY"
 uri = "file://.local/gym-pc-ui-patch.txt"
 type = "text"
 title = "Gym PC UI patch script (PowerShell)"
+
+[[outputs]]
+id = "ITjnuRgex6DQBCL_3hcHz"
+uri = "file://artifacts/gym-app/src/assets/deffizzy-logo-amber.png"
+type = "image"
+title = "Amber-Gold Logo Preview"
