@@ -36,12 +36,14 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
     return void res.status(400).json({ error: "memberIds must be a non-empty array" });
   }
 
+  const gymName = await getGymName();
+
   // Surface config state so the caller can show meaningful errors
   const configStatus = {
     whatsapp: isWhatsAppCloudConfigured(),
     whatsappTemplate: !!getRenewalTemplateName(),
     email: isEmailConfigured(),
-    gymName: getGymName(),
+    gymName,
   };
 
   const allRows = await db.select().from(membersTable);
@@ -96,7 +98,7 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
         .replace(/\{days\}/gi, String(daysLeft))
         .replace(/\{expiry_date\}/gi, expDate)
         .replace(/\{employee_no\}/gi, member.employeeNo || "")
-        .replace(/\{gym_name\}/gi, getGymName());
+        .replace(/\{gym_name\}/gi, gymName);
 
     const renderedSubject = rendered(subject);
     const renderedBody = rendered(message);
