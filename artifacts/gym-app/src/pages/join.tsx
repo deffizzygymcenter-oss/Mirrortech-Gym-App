@@ -296,7 +296,7 @@ export default function JoinPage() {
                       {individualPkgs.map((pkg) => {
                         const selected = form.packagePreference === pkg.name;
                         return (
-                          <button key={pkg.name} onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
+                          <button key={pkg.name} onClick={() => { set("packagePreference", pkg.name); }}
                             className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
                             <div className="flex items-center justify-between gap-3">
                               <div>
