@@ -111,6 +111,16 @@ router.get("/members", async (req: Request, res: Response) => {
   let members = rows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
   if (req.query.status === "expired") members = members.filter((m) => m.computedStatus === "expired");
   if (req.query.status === "active") members = members.filter((m) => m.computedStatus === "active");
+  if (req.query.search) {
+    const q = (req.query.search as string).toLowerCase().trim();
+    members = members.filter((m) =>
+      m.name?.toLowerCase().includes(q) ||
+      m.phone?.toLowerCase().includes(q) ||
+      m.employeeNo?.toLowerCase().includes(q)
+    );
+  }
+  const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+  if (limit && limit > 0) members = members.slice(0, limit);
   res.json({ members, total: members.length });
 });
 
