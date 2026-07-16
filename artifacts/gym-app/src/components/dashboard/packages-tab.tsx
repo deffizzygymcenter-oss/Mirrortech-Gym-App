@@ -14,6 +14,7 @@ import {
 interface Pkg {
   id: string; name: string; price: number; duration: number;
   months: number; features: string[]; active: boolean; enrolled?: number;
+  packageType: "individual" | "group"; minMembers: number; maxMembers: number | null;
 }
 interface DiscountDef {
   id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
@@ -26,6 +27,7 @@ interface FeeSettings {
 
 const EMPTY_PKG: Omit<Pkg, "id" | "enrolled"> = {
   name: "", price: 0, duration: 30, months: 1, features: [], active: true,
+  packageType: "individual", minMembers: 1, maxMembers: null,
 };
 const EMPTY_DISCOUNT: Omit<DiscountDef, "id"> = {
   name: "", type: "percent", value: 0, active: true,
@@ -95,7 +97,16 @@ function PackageDialog({ open, onClose, initial, onSave }: {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) { setForm({ name: initial.name, price: initial.price, duration: initial.duration, months: initial.months, features: [...initial.features], active: initial.active }); setError(null); }
+    if (open) {
+      setForm({
+        name: initial.name, price: initial.price, duration: initial.duration,
+        months: initial.months, features: [...initial.features], active: initial.active,
+        packageType: initial.packageType ?? "individual",
+        minMembers: initial.minMembers ?? 1,
+        maxMembers: initial.maxMembers ?? null,
+      });
+      setError(null);
+    }
   }, [open, initial]);
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -104,26 +115,52 @@ function PackageDialog({ open, onClose, initial, onSave }: {
     if (!form.name.trim()) { setError("Package name is required"); return; }
     if (!form.price || form.price <= 0) { setError("Price must be greater than 0"); return; }
     if (!form.duration || form.duration <= 0) { setError("Duration must be at least 1 day"); return; }
+    if (form.packageType === "group" && (!form.minMembers || form.minMembers < 2)) {
+      setError("Group packages require at least 2 minimum members"); return;
+    }
     setSaving(true); setError(null);
     try { await onSave(form); onClose(); }
     catch (e) { setError((e as Error).message); }
     finally { setSaving(false); }
   };
 
+  const isEdit = "id" in initial;
+
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="max-w-lg bg-card border-primary/20">
         <DialogHeader>
           <DialogTitle className="font-display text-primary tracking-wide">
-            {"id" in initial ? "Edit Package" : "New Package"}
+            {isEdit ? "Edit Package" : form.packageType === "group" ? "New Group Package" : "New Individual Package"}
           </DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-1">
+
+          {/* Package type — only shown when creating (not editing) */}
+          {!isEdit && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
+              <div className="grid grid-cols-2 gap-1">
+                {(["individual", "group"] as const).map((t) => (
+                  <button key={t} onClick={() => {
+                    set("packageType", t);
+                    if (t === "individual") { set("minMembers", 1); set("maxMembers", 1); }
+                    else { set("minMembers", 2); set("maxMembers", null); }
+                  }}
+                    className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.packageType === t ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
+                    {t === "individual" ? "👤 Individual" : "👥 Group / Family"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Name *</label>
               <Input value={form.name} onChange={(e) => set("name", e.target.value)}
-                placeholder="e.g. Monthly Basic" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+                placeholder={form.packageType === "group" ? "e.g. Family of Two" : "e.g. Monthly Basic"}
+                className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
             <div className="space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Price (GH₵) *</label>
@@ -137,6 +174,26 @@ function PackageDialog({ open, onClose, initial, onSave }: {
                 placeholder="e.g. 30" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
           </div>
+
+          {/* Group-specific fields */}
+          {form.packageType === "group" && (
+            <div className="grid grid-cols-2 gap-4 border border-amber-400/20 bg-amber-400/5 rounded-sm p-3">
+              <div className="col-span-2">
+                <p className="text-[10px] font-mono text-amber-400/80 uppercase tracking-widest">Group Size</p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Min Members *</label>
+                <Input type="number" min={2} value={form.minMembers || ""} onChange={(e) => set("minMembers", Number(e.target.value))}
+                  placeholder="e.g. 2" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Max Members (blank = unlimited)</label>
+                <Input type="number" value={form.maxMembers ?? ""} onChange={(e) => set("maxMembers", e.target.value ? Number(e.target.value) : null)}
+                  placeholder="e.g. 4 or leave blank" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Features</label>
             <FeaturesEditor features={form.features} onChange={(f) => set("features", f)} />
@@ -499,12 +556,72 @@ function FeesPanel() {
   );
 }
 
+/* ── Package card ────────────────────────────────────────────────────────── */
+function PkgCard({ pkg, onEdit, onDelete, isGroup }: {
+  pkg: Pkg; onEdit: () => void; onDelete: () => void; isGroup?: boolean;
+}) {
+  const sizeLabel = isGroup
+    ? pkg.maxMembers
+      ? pkg.minMembers === pkg.maxMembers ? `${pkg.minMembers} members` : `${pkg.minMembers}–${pkg.maxMembers} members`
+      : `${pkg.minMembers}+ members`
+    : null;
+
+  return (
+    <div className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? (isGroup ? "border-amber-400/30 bg-amber-400/5" : "border-border bg-card") : "border-border/40 bg-card/50 opacity-60"}`}>
+      <div className="flex items-start justify-between">
+        <div className="flex items-center gap-2">
+          <Package className={`h-4 w-4 ${isGroup ? "text-amber-400" : "text-primary"}`} />
+          <span className="font-display font-bold text-foreground">{pkg.name}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {sizeLabel && (
+            <Badge className="rounded-none text-[10px] font-mono bg-amber-400/10 text-amber-400 border border-amber-400/30">{sizeLabel}</Badge>
+          )}
+          <Badge variant={pkg.active ? "default" : "secondary"}
+            className={`rounded-none text-xs font-mono ${pkg.active ? (isGroup ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : "bg-primary/20 text-primary border border-primary/40") : ""}`}>
+            {pkg.active ? "ACTIVE" : "INACTIVE"}
+          </Badge>
+        </div>
+      </div>
+      <div className="flex items-baseline gap-1">
+        <span className={`text-2xl font-display font-bold ${isGroup ? "text-amber-400" : "text-secondary"}`}>GH₵{pkg.price.toLocaleString()}</span>
+        <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
+      </div>
+      {pkg.features.length > 0 && (
+        <ul className="space-y-1">
+          {pkg.features.map((f) => (
+            <li key={f} className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
+              <div className={`w-1 h-1 rounded-full shrink-0 ${isGroup ? "bg-amber-400/60" : "bg-primary/60"}`} />
+              {f}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center justify-between pt-2 border-t border-border">
+        <span className="text-xs font-mono text-muted-foreground">
+          {pkg.enrolled ?? 0} member{pkg.enrolled !== 1 ? "s" : ""} enrolled
+        </span>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={onEdit}
+            className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
+            <Pencil className="h-3 w-3 mr-1" /> Edit
+          </Button>
+          <Button size="sm" variant="outline" onClick={onDelete}
+            className="h-7 px-2 rounded-none border-border hover:border-destructive hover:text-destructive">
+            <Trash2 className="h-3 w-3 mr-1" /> Delete
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Main component ──────────────────────────────────────────────────────── */
 export default function PackagesTab() {
   const [tab, setTab] = useState<"packages" | "fees">("packages");
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addPkgType, setAddPkgType] = useState<"individual" | "group" | null>(null);
   const [editPkg, setEditPkg] = useState<Pkg | null>(null);
   const [deletePkg, setDeletePkg] = useState<Pkg | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -540,6 +657,12 @@ export default function PackagesTab() {
     finally { setDeleting(false); }
   };
 
+  const individualPkgs = packages.filter((p) => p.packageType !== "group");
+  const groupPkgs = packages.filter((p) => p.packageType === "group");
+
+  const newIndividualBase: Omit<Pkg, "id" | "enrolled"> = { ...EMPTY_PKG, packageType: "individual", minMembers: 1, maxMembers: 1 };
+  const newGroupBase: Omit<Pkg, "id" | "enrolled"> = { ...EMPTY_PKG, packageType: "group", minMembers: 2, maxMembers: null };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -549,16 +672,10 @@ export default function PackagesTab() {
           <p className="text-muted-foreground mt-1 font-mono text-sm">Manage membership tiers, fees, taxes & discounts</p>
         </div>
         {tab === "packages" && (
-          <div className="flex gap-2">
-            <Button size="sm" variant="outline" onClick={load} disabled={loading}
-              className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
-              <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </Button>
-            <Button onClick={() => setAddOpen(true)}
-              className="bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase rounded-none text-xs">
-              <Plus className="h-4 w-4 mr-2" /> New Package
-            </Button>
-          </div>
+          <Button size="sm" variant="outline" onClick={load} disabled={loading}
+            className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+          </Button>
         )}
       </div>
 
@@ -582,64 +699,80 @@ export default function PackagesTab() {
             <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
               <RefreshCw className="h-4 w-4 animate-spin" /> Loading packages…
             </div>
-          ) : packages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
-              <Package className="h-10 w-10 text-muted-foreground/20" />
-              <div className="text-sm font-mono text-muted-foreground">No packages yet</div>
-              <Button size="sm" onClick={() => setAddOpen(true)}
-                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs">
-                <Plus className="h-3.5 w-3.5 mr-1.5" /> Create First Package
-              </Button>
-            </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {packages.map((pkg) => (
-                <div key={pkg.id}
-                  className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? "border-border bg-card" : "border-border/40 bg-card/50 opacity-60"}`}>
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-2">
-                      <Package className="h-4 w-4 text-primary" />
-                      <span className="font-display font-bold text-foreground">{pkg.name}</span>
+            <div className="space-y-8">
+
+              {/* ── Individual Packages ────────────────────────────────── */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+                      <Package className="h-3.5 w-3.5 text-primary" /> Individual Packages
                     </div>
-                    <Badge variant={pkg.active ? "default" : "secondary"}
-                      className={`rounded-none text-xs font-mono ${pkg.active ? "bg-primary/20 text-primary border border-primary/40" : ""}`}>
-                      {pkg.active ? "ACTIVE" : "INACTIVE"}
-                    </Badge>
+                    <p className="text-[11px] font-mono text-muted-foreground/60 mt-0.5">Standard plans for single members shown on the registration form</p>
                   </div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-2xl font-display font-bold text-secondary">GH₵{pkg.price.toLocaleString()}</span>
-                    <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
-                  </div>
-                  {pkg.features.length > 0 && (
-                    <ul className="space-y-1">
-                      {pkg.features.map((f) => (
-                        <li key={f} className="text-xs font-mono text-muted-foreground flex items-center gap-1.5">
-                          <div className="w-1 h-1 rounded-full bg-primary/60 shrink-0" />
-                          {f}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <div className="flex items-center justify-between pt-2 border-t border-border">
-                    <span className="text-xs font-mono text-muted-foreground">
-                      {pkg.enrolled ?? 0} member{pkg.enrolled !== 1 ? "s" : ""} enrolled
-                    </span>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => setEditPkg(pkg)}
-                        className="h-7 px-2 rounded-none border-border hover:border-primary hover:text-primary">
-                        <Pencil className="h-3 w-3 mr-1" /> Edit
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => { setDeletePkg(pkg); setDeleteError(null); }}
-                        className="h-7 px-2 rounded-none border-border hover:border-destructive hover:text-destructive">
-                        <Trash2 className="h-3 w-3 mr-1" /> Delete
-                      </Button>
-                    </div>
-                  </div>
+                  <Button size="sm" onClick={() => setAddPkgType("individual")}
+                    className="bg-primary text-black hover:bg-primary/90 font-display tracking-wider uppercase rounded-none text-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1.5" /> New Individual
+                  </Button>
                 </div>
-              ))}
+                {individualPkgs.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-32 gap-3 border border-dashed border-border rounded-sm bg-background/30">
+                    <Package className="h-8 w-8 text-muted-foreground/20" />
+                    <div className="text-xs font-mono text-muted-foreground">No individual packages yet</div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {individualPkgs.map((pkg) => (
+                      <PkgCard key={pkg.id} pkg={pkg}
+                        onEdit={() => setEditPkg(pkg)}
+                        onDelete={() => { setDeletePkg(pkg); setDeleteError(null); }} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* ── Group & Family Packages ────────────────────────────── */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+                      <Package className="h-3.5 w-3.5 text-amber-400" />
+                      <span className="text-amber-400">Group & Family Packages</span>
+                    </div>
+                    <p className="text-[11px] font-mono text-muted-foreground/60 mt-0.5">Plans covering multiple members — managed by staff via Group Linker</p>
+                  </div>
+                  <Button size="sm" onClick={() => setAddPkgType("group")}
+                    className="bg-amber-400 text-black hover:bg-amber-400/90 font-display tracking-wider uppercase rounded-none text-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1.5" /> New Group Plan
+                  </Button>
+                </div>
+                {groupPkgs.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-32 gap-3 border border-dashed border-amber-400/20 rounded-sm bg-amber-400/5">
+                    <Package className="h-8 w-8 text-amber-400/20" />
+                    <div className="text-xs font-mono text-muted-foreground">No group packages yet</div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {groupPkgs.map((pkg) => (
+                      <PkgCard key={pkg.id} pkg={pkg} isGroup
+                        onEdit={() => setEditPkg(pkg)}
+                        onDelete={() => { setDeletePkg(pkg); setDeleteError(null); }} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
             </div>
           )}
-          <PackageDialog open={addOpen} onClose={() => setAddOpen(false)} initial={EMPTY_PKG} onSave={handleCreate} />
+
+          {/* Dialogs */}
+          <PackageDialog
+            open={addPkgType !== null}
+            onClose={() => setAddPkgType(null)}
+            initial={addPkgType === "group" ? newGroupBase : newIndividualBase}
+            onSave={handleCreate}
+          />
           {editPkg && (
             <PackageDialog open={!!editPkg} onClose={() => setEditPkg(null)} initial={editPkg} onSave={handleEdit} />
           )}

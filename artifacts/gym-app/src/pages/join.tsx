@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   CheckCircle, ChevronRight, ChevronLeft, User, Phone, Mail, Heart, Package, Calendar,
   AlertTriangle, Camera, RotateCcw, FileText, Stethoscope, Pill, ShieldAlert, Target,
-  Users, UserCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,9 +98,6 @@ interface FormData {
   preferredWorkoutTime: string;
   termsAgreed: boolean;
   termsSignatureName: string;
-  // Group / family
-  primaryPayerRole: "primary" | "sub-member" | "";
-  primaryPayerRef: string;
 }
 
 const EMPTY: FormData = {
@@ -112,7 +108,6 @@ const EMPTY: FormData = {
   bloodPressureHistory: "", heartCondition: "", doctorName: "", doctorPhone: "",
   fitnessGoals: [], preferredWorkoutTime: "",
   termsAgreed: false, termsSignatureName: "",
-  primaryPayerRole: "", primaryPayerRef: "",
 };
 
 const STEPS = [
@@ -162,22 +157,12 @@ export default function JoinPage() {
     }));
   };
 
-  // Split packages into individual and group
+  // Only individual packages shown on the join form
   const individualPkgs = PACKAGES.filter((p) => p.packageType !== "group");
-  const groupPkgs = PACKAGES.filter((p) => p.packageType === "group");
-  const selectedPkg = PACKAGES.find((p) => p.name === form.packagePreference);
-  const isGroupPkg = selectedPkg?.packageType === "group";
 
   const canNext = () => {
     if (step === 1) return form.name.trim().length >= 2 && form.phone.trim().length >= 9;
-    if (step === 2) {
-      if (!form.packagePreference) return false;
-      if (isGroupPkg) {
-        if (!form.primaryPayerRole) return false;
-        if (form.primaryPayerRole === "sub-member" && form.primaryPayerRef.trim().length < 2) return false;
-      }
-      return true;
-    }
+    if (step === 2) return !!form.packagePreference;
     if (step === 5) return !!facePhoto;
     if (step === 6) return form.termsAgreed && form.termsSignatureName.trim().length >= 2;
     return true;
@@ -190,12 +175,7 @@ export default function JoinPage() {
       const res = await fetch("/api/applications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          facePhoto,
-          primaryPayerRole: isGroupPkg ? form.primaryPayerRole : "",
-          primaryPayerRef: isGroupPkg && form.primaryPayerRole === "sub-member" ? form.primaryPayerRef : "",
-        }),
+        body: JSON.stringify({ ...form, facePhoto }),
       });
       if (!res.ok) throw new Error("Submission failed");
       setSubmitted(true);
@@ -337,98 +317,6 @@ export default function JoinPage() {
                   </div>
                 )}
 
-                {/* Group / family plans */}
-                {groupPkgs.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-                      <Users className="h-3 w-3 text-amber-400" />
-                      <span className="text-amber-400">Group &amp; Family Plans</span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3">
-                      {groupPkgs.map((pkg) => {
-                        const selected = form.packagePreference === pkg.name;
-                        const sizeLabel = pkg.maxMembers
-                          ? pkg.minMembers === pkg.maxMembers ? `${pkg.minMembers} members` : `${pkg.minMembers}–${pkg.maxMembers} members`
-                          : `${pkg.minMembers}+ members`;
-                        return (
-                          <button key={pkg.name} onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
-                            className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-amber-400/5 border-amber-400/50" : "border-border hover:border-amber-400/20"}`}>
-                            <div className="flex items-center justify-between gap-3">
-                              <div>
-                                <div className={`font-display font-bold text-sm ${selected ? "text-amber-400" : "text-foreground"}`}>{pkg.name}</div>
-                                <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
-                                <div className={`text-[10px] font-mono mt-1 ${selected ? "text-amber-400/70" : "text-muted-foreground/60"}`}>{sizeLabel}</div>
-                              </div>
-                              <div className="text-right flex-shrink-0">
-                                <div className={`font-display font-bold text-lg ${selected ? "text-amber-400" : "text-foreground"}`}>GH₵{pkg.price.toLocaleString()}</div>
-                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ml-auto mt-1 ${selected ? "border-amber-400 bg-amber-400/20" : "border-border"}`}>
-                                  {selected && <div className="w-2 h-2 rounded-full bg-amber-400" />}
-                                </div>
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Group role selection — shown when a group package is selected */}
-                {isGroupPkg && (
-                  <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 space-y-3">
-                    <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
-                      <Users className="h-3 w-3" /> Group Registration
-                    </div>
-                    <p className="text-xs font-mono text-muted-foreground">Are you the first person registering for this group, or are you joining an existing group?</p>
-                    <div className="grid grid-cols-1 gap-2">
-                      <button
-                        onClick={() => { set("primaryPayerRole", "primary"); set("primaryPayerRef", ""); }}
-                        className={`flex items-center gap-3 p-3 rounded-sm border text-left transition-all ${form.primaryPayerRole === "primary" ? "bg-amber-400/10 border-amber-400/50" : "border-border hover:border-amber-400/20"}`}
-                      >
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${form.primaryPayerRole === "primary" ? "border-amber-400" : "border-border"}`}>
-                          {form.primaryPayerRole === "primary" && <div className="w-2 h-2 rounded-full bg-amber-400" />}
-                        </div>
-                        <div>
-                          <div className={`font-mono text-xs font-bold ${form.primaryPayerRole === "primary" ? "text-amber-400" : "text-foreground"}`}>I am the Primary Payer</div>
-                          <div className="font-mono text-[10px] text-muted-foreground mt-0.5">First to register — others will join under your name</div>
-                        </div>
-                        <UserCheck className={`h-4 w-4 ml-auto flex-shrink-0 ${form.primaryPayerRole === "primary" ? "text-amber-400" : "text-muted-foreground/30"}`} />
-                      </button>
-                      <button
-                        onClick={() => set("primaryPayerRole", "sub-member")}
-                        className={`flex items-center gap-3 p-3 rounded-sm border text-left transition-all ${form.primaryPayerRole === "sub-member" ? "bg-amber-400/10 border-amber-400/50" : "border-border hover:border-amber-400/20"}`}
-                      >
-                        <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${form.primaryPayerRole === "sub-member" ? "border-amber-400" : "border-border"}`}>
-                          {form.primaryPayerRole === "sub-member" && <div className="w-2 h-2 rounded-full bg-amber-400" />}
-                        </div>
-                        <div>
-                          <div className={`font-mono text-xs font-bold ${form.primaryPayerRole === "sub-member" ? "text-amber-400" : "text-foreground"}`}>I'm joining an existing group</div>
-                          <div className="font-mono text-[10px] text-muted-foreground mt-0.5">Someone else in my family or group is already registered</div>
-                        </div>
-                        <Users className={`h-4 w-4 ml-auto flex-shrink-0 ${form.primaryPayerRole === "sub-member" ? "text-amber-400" : "text-muted-foreground/30"}`} />
-                      </button>
-                    </div>
-
-                    {/* Sub-member: ask for primary payer's phone or name */}
-                    {form.primaryPayerRole === "sub-member" && (
-                      <div className="space-y-1.5 pt-1">
-                        <label className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-                          <Phone className="h-3 w-3" /> Primary Payer's Phone Number or Full Name <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          value={form.primaryPayerRef}
-                          onChange={(e) => set("primaryPayerRef", e.target.value)}
-                          placeholder="e.g. 024 123 4567 or Kwame Mensah"
-                          className="bg-background border-amber-400/30 font-mono text-sm focus-visible:border-amber-400"
-                        />
-                        <p className="text-[10px] font-mono text-muted-foreground/60">
-                          Our staff will use this to link you to the correct primary payer at the front desk.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
                     <Calendar className="h-3 w-3" /> Preferred Start Date (optional)
@@ -557,10 +445,6 @@ export default function JoinPage() {
                     { label: "Phone", value: form.phone },
                     { label: "Email", value: form.email || "—" },
                     { label: "Package", value: form.packagePreference || "—" },
-                    ...(isGroupPkg ? [
-                      { label: "Group Role", value: form.primaryPayerRole === "primary" ? "Primary Payer" : form.primaryPayerRole === "sub-member" ? "Sub-Member" : "—" },
-                      ...(form.primaryPayerRole === "sub-member" ? [{ label: "Primary Payer Ref", value: form.primaryPayerRef || "—" }] : []),
-                    ] : []),
                     { label: "Preferred Start", value: form.preferredStartDate ? new Date(form.preferredStartDate).toLocaleDateString("en-GH", { month: "long", day: "numeric", year: "numeric" }) : "Flexible" },
                     { label: "Emergency Contact", value: form.emergencyName ? `${form.emergencyName}${form.emergencyPhone ? " · " + form.emergencyPhone : ""}` : "—" },
                     { label: "Fitness Goals", value: form.fitnessGoals.length ? form.fitnessGoals.join(", ") : "—" },
