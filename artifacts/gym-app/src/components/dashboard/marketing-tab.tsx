@@ -222,9 +222,17 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
                   value={gymName}
                   onChange={(e) => setGymName(e.target.value)}
                   placeholder="e.g. Deffizzy Gym & Fitness Center"
-                  className="bg-background border-border font-mono text-xs h-8"
+                  className={`bg-background font-mono text-xs h-8 ${config.whatsappReady && !gymName.trim() ? "border-amber-500 focus-visible:ring-amber-500/40" : "border-border"}`}
+                  title={config.whatsappReady && !gymName.trim() ? "Gym name is required — WhatsApp renewal messages will show a blank {{3}} slot until this is set" : undefined}
                 />
-                <div className="font-mono text-[9px] text-muted-foreground/60">{"Shown in WhatsApp renewal messages as {{3}}"}</div>
+                {config.whatsappReady && !gymName.trim() ? (
+                  <div className="flex items-center gap-1 font-mono text-[9px] text-amber-500">
+                    <AlertTriangle className="h-2.5 w-2.5 flex-shrink-0" />
+                    Gym name is blank — WhatsApp renewal messages will have an empty {{3}} slot
+                  </div>
+                ) : (
+                  <div className="font-mono text-[9px] text-muted-foreground/60">{"Shown in WhatsApp renewal messages as {{3}}"}</div>
+                )}
               </div>
               <div className="space-y-1">
                 <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">WhatsApp Template Name</label>
