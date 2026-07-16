@@ -588,6 +588,11 @@ const PAY_SAMPLE = {
   expiry_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }),
 };
 
+const EXPIRY_SAMPLE = {
+  name: "Kofi Mensah", packageName: "Premium", daysLeft: 5, employeeNo: "EMP-001",
+  expiry_date: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }),
+};
+
 function PaymentSection({ config: sysConfig }: { config: Config | null }) {
   const [payConfig, setPayConfig] = useState<PaymentConfig | null>(null);
   const [saving, setSaving] = useState(false);
@@ -719,6 +724,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<{ sent: number; failed: number; skipped: number } | null>(null);
   const [schedExpanded, setSchedExpanded] = useState(false);
+  const [showSchedPreview, setShowSchedPreview] = useState(false);
   const [preview, setPreview] = useState<ExpiringMember | null>(null);
   const [sendingWaId, setSendingWaId] = useState<string | null>(null);
   const [waResults, setWaResults] = useState<Record<string, { ok: boolean; error?: string }>>({});
@@ -1002,6 +1008,51 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
                   </div>
                 </div>
               </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Message Template</label>
+                  <span className="font-mono text-[9px] text-muted-foreground">Variables: {"{name}"} {"{package}"} {"{days}"} {"{expiry_date}"} {"{employee_no}"}</span>
+                </div>
+                <Textarea
+                  value={schedule.message}
+                  onChange={(e) => setSchedule({ ...schedule, message: e.target.value })}
+                  onBlur={() => void saveSchedule({ message: schedule.message })}
+                  className="bg-background border-border font-mono text-sm min-h-28 resize-none"
+                />
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => void saveSchedule({ message: DEFAULT_EXPIRY_MSG })}
+                    className="text-[10px] font-mono text-muted-foreground hover:text-primary"
+                  >
+                    Reset to default
+                  </button>
+                  <button
+                    onClick={() => setShowSchedPreview((v) => !v)}
+                    className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-primary transition-colors"
+                  >
+                    <MessageSquare className="h-3 w-3" />
+                    Preview message
+                    {showSchedPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                  </button>
+                </div>
+                {showSchedPreview && (
+                  <div className="rounded-sm border border-primary/20 bg-primary/5 p-3 space-y-1.5">
+                    <div className="font-mono text-[9px] uppercase tracking-wider text-primary flex items-center gap-1.5">
+                      <MessageSquare className="h-3 w-3" /> Expiry reminder preview
+                      <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— sample: {EXPIRY_SAMPLE.name} · {EXPIRY_SAMPLE.daysLeft} days left · updates live</span>
+                    </div>
+                    <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
+                      {schedule.message
+                        .replace(/\{name\}/gi, EXPIRY_SAMPLE.name)
+                        .replace(/\{package\}/gi, EXPIRY_SAMPLE.packageName)
+                        .replace(/\{days\}/gi, String(EXPIRY_SAMPLE.daysLeft))
+                        .replace(/\{expiry_date\}/gi, EXPIRY_SAMPLE.expiry_date)
+                        .replace(/\{employee_no\}/gi, EXPIRY_SAMPLE.employeeNo)}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center gap-3 pt-1 border-t border-border">
                 <Button onClick={() => void runNow()} disabled={running} variant="outline"
                   className="font-mono text-xs h-9 px-4 border-primary/40 text-primary hover:bg-primary/10">
