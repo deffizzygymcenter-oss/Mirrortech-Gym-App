@@ -32,9 +32,12 @@ function daysUntil(dateStr: string): number {
 router.get("/notifications/config", (_req: Request, res: Response) => {
   const emailOk = isEmailConfigured();
   const whatsappOk = isWhatsAppCloudConfigured();
+  const fonnteOk = !!process.env.FONNTE_TOKEN;
   res.json({
     email: emailOk,
     whatsapp: whatsappOk,
+    fonnte: fonnteOk,
+    whatsappReady: whatsappOk || fonnteOk,   /* true when ANY WhatsApp path is configured */
     whatsappTemplateConfigured: !!getRenewalTemplateName(),
   });
 });
@@ -160,9 +163,10 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     }
 
     if (channels.includes("whatsapp")) {
-      if (!isWhatsAppCloudConfigured()) {
-        waError = "WhatsApp Cloud API not configured";
-      } else {
+      if (!member.phone) {
+        waError = "No phone on file";
+      } else if (isWhatsAppCloudConfigured()) {
+        /* ── Primary: Meta Cloud API template message ── */
         const result = await sendWhatsAppTemplate(member.phone, templateName, [
           member.name || "Member",
           member.packageName || "membership",
@@ -172,6 +176,17 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
         waOk = result.ok;
         waError = result.error;
         waMessageId = result.messageId;
+      } else if (process.env.FONNTE_TOKEN) {
+        /* ── Fallback: Fonnte free-form message (works without Meta Business approval) ── */
+        try {
+          const { sendWhatsApp } = await import("../lib/whatsapp.js");
+          await sendWhatsApp(member.phone, renderedMsg);
+          waOk = true;
+        } catch (e) {
+          waError = (e as Error).message;
+        }
+      } else {
+        waError = "WhatsApp not configured (no Meta Cloud API or Fonnte credentials)";
       }
     }
 

@@ -25,7 +25,11 @@ interface BirthdayMember {
 }
 
 interface Config {
-  email: boolean; whatsapp: boolean; whatsappTemplateConfigured: boolean;
+  email: boolean;
+  whatsapp: boolean;       /* Meta Cloud API configured */
+  fonnte: boolean;          /* Fonnte token configured */
+  whatsappReady: boolean;  /* true if either path is ready */
+  whatsappTemplateConfigured: boolean;
 }
 
 interface SendResult {
@@ -121,7 +125,7 @@ function ChannelPills({
       <button
         onClick={() => toggle("whatsapp")}
         disabled={whatsappEnabled === false}
-        title={whatsappEnabled === false ? "Configure FONNTE_TOKEN in environment secrets to enable WhatsApp" : undefined}
+        title={whatsappEnabled === false ? "Configure FONNTE_TOKEN (or Meta Cloud API credentials) in environment secrets to enable WhatsApp" : undefined}
         aria-label="WhatsApp channel"
         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all disabled:opacity-30 ${channels.includes("whatsapp") ? "bg-green-500/10 text-green-400 border-green-500/30" : "border-border text-muted-foreground hover:text-foreground"}`}
       >
@@ -136,6 +140,11 @@ function ChannelPills({
 function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: () => void }) {
   const [showSetup, setShowSetup] = useState(false);
   if (!config) return null;
+
+  const waMode = config.whatsapp ? "Meta Cloud API ✓" : config.fonnte ? "Fonnte ✓ (free-form)" : "not configured";
+  const waColor = config.whatsapp ? "text-green-400" : config.fonnte ? "text-amber-400" : "text-muted-foreground";
+  const waDot   = config.whatsapp ? "bg-green-400" : config.fonnte ? "bg-amber-400" : "bg-muted-foreground";
+
   return (
     <div className="border border-border bg-card rounded-sm p-3">
       <div className="flex items-center justify-between">
@@ -150,14 +159,10 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${config.whatsapp ? "bg-green-400" : "bg-muted-foreground"}`} />
-            <span className={`font-mono text-[10px] ${config.whatsapp ? "text-green-400" : "text-muted-foreground"}`}>
-              WhatsApp (Cloud API) {config.whatsapp ? "✓" : "not configured"}
+            <span className={`w-2 h-2 rounded-full ${waDot}`} />
+            <span className={`font-mono text-[10px] ${waColor}`}>
+              WhatsApp — {waMode}
             </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-400" />
-            <span className="font-mono text-[10px] text-muted-foreground">WhatsApp (Fonnte) — set FONNTE_TOKEN for free-form messages</span>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -174,10 +179,12 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
             {["SMTP_HOST → smtp-relay.brevo.com", "SMTP_PORT → 587", "SMTP_USER → your Brevo email", "SMTP_PASS → Brevo SMTP key"].map((s) => <div key={s}>{s}</div>)}
           </div>
           <div className="space-y-1">
-            <div className="text-foreground font-bold mb-1">WhatsApp</div>
-            <div>FONNTE_TOKEN → free-form messages (birthday, payment)</div>
-            <div>WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN → Meta Cloud API (renewal templates)</div>
-            <div>WHATSAPP_TEMPLATE_NAME_RENEWAL → Meta-approved template name</div>
+            <div className="text-foreground font-bold mb-1">WhatsApp — two options (use one or both)</div>
+            <div className="text-amber-400">Option A — Fonnte (free, works now with FONNTE_TOKEN)</div>
+            <div>Sends free-form messages: renewal, birthday, payment confirmations</div>
+            <div className="text-green-400 mt-1">Option B — Meta Cloud API (official templates, higher deliverability)</div>
+            <div>WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN + WHATSAPP_TEMPLATE_NAME_RENEWAL</div>
+            <div className="text-muted-foreground/60 mt-1">When both are set, Meta Cloud API is preferred for renewal reminders.</div>
           </div>
         </div>
       )}
@@ -805,7 +812,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
                   <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
-                  <ChannelPills channels={schedule.channels} onChange={(c) => void saveSchedule({ channels: c })} emailEnabled={sysConfig?.email} whatsappEnabled={sysConfig?.whatsapp} />
+                  <ChannelPills channels={schedule.channels} onChange={(c) => void saveSchedule({ channels: c })} emailEnabled={sysConfig?.email} whatsappEnabled={sysConfig?.whatsappReady} />
                 </div>
                 <div className="space-y-1.5">
                   <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Send time</label>
