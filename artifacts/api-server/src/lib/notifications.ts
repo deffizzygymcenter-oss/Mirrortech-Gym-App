@@ -17,11 +17,38 @@ import {
   isWhatsAppCloudConfigured,
   getRenewalTemplateName,
 } from "./whatsapp.js";
+import { db, appSettingsTable, eq } from "@workspace/db";
 
-/* ── Gym identity ─────────────────────────────────────────────────────────── */
+/* ── DB-backed notification settings ─────────────────────────────────────── */
 
-export function getGymName(): string {
-  return process.env.GYM_NAME || "Deffizzy Gym & Fitness Center";
+const SETTINGS_ID = "global";
+
+async function loadNotificationSettings(): Promise<{ gymName: string; whatsappTemplateName: string }> {
+  try {
+    const rows = await db.select().from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
+    if (rows.length) {
+      const row = rows[0] as { gymName?: string; whatsappTemplateName?: string };
+      return {
+        gymName: row.gymName?.trim() || "",
+        whatsappTemplateName: row.whatsappTemplateName?.trim() || "",
+      };
+    }
+  } catch {
+    // DB unavailable — fall through to env vars
+  }
+  return { gymName: "", whatsappTemplateName: "" };
+}
+
+/** Returns the gym name: DB setting takes priority, falls back to env var, then hardcoded default. */
+export async function getGymName(): Promise<string> {
+  const { gymName } = await loadNotificationSettings();
+  return gymName || process.env.GYM_NAME || "Deffizzy Gym & Fitness Center";
+}
+
+/** Returns the WhatsApp renewal template name: DB setting takes priority, falls back to env var. */
+export async function getWhatsAppTemplateName(): Promise<string> {
+  const { whatsappTemplateName } = await loadNotificationSettings();
+  return whatsappTemplateName || getRenewalTemplateName();
 }
 
 /* ── Types ────────────────────────────────────────────────────────────────── */
@@ -105,17 +132,19 @@ export async function sendRenewalReminder(
   // Primary: Meta Cloud API approved template (reliable, no session expiry).
   // Fallback: Fonnte free-form message (works without Meta Business approval).
   if (channels.includes("whatsapp")) {
+    const [gymName, templateName] = await Promise.all([getGymName(), getWhatsAppTemplateName()]);
+
     if (!member.phone) {
       waError = "No phone number on file";
-    } else if (isWhatsAppCloudConfigured() && getRenewalTemplateName()) {
+    } else if (isWhatsAppCloudConfigured() && templateName) {
       // Primary: Meta Cloud API template — {{1}} name, {{2}} expiry date, {{3}} gym name
       const result = await sendWhatsAppTemplate(
         member.phone,
-        getRenewalTemplateName(),
+        templateName,
         [
           member.name || "Member",          // {{1}} name
           formatExpiryDate(member.endDate), // {{2}} expiry date
-          getGymName(),                     // {{3}} gym name
+          gymName,                          // {{3}} gym name
         ]
       );
       waOk = result.ok;
@@ -125,7 +154,7 @@ export async function sendRenewalReminder(
       // Fallback: Fonnte free-form message (no Meta Business account needed)
       try {
         const { sendWhatsApp } = await import("./whatsapp.js");
-        await sendWhatsApp(member.phone, emailBody || `Hi ${member.name || "Member"}, your membership expires on ${formatExpiryDate(member.endDate)}. Please renew at ${getGymName()}.`);
+        await sendWhatsApp(member.phone, emailBody || `Hi ${member.name || "Member"}, your membership expires on ${formatExpiryDate(member.endDate)}. Please renew at ${gymName}.`);
         waOk = true;
       } catch (e) {
         waError = (e as Error).message;

@@ -30,16 +30,21 @@ function daysUntil(dateStr: string): number {
 }
 
 /* ── GET /api/notifications/config ─────────────────────────────────────── */
-router.get("/notifications/config", (_req: Request, res: Response) => {
+router.get("/notifications/config", async (_req: Request, res: Response) => {
   const emailOk = isEmailConfigured();
   const whatsappOk = isWhatsAppCloudConfigured();
   const fonnteOk = !!process.env.FONNTE_TOKEN;
+  const [gymName, templateName] = await Promise.all([
+    import("../lib/notifications.js").then((m) => m.getGymName()),
+    import("../lib/notifications.js").then((m) => m.getWhatsAppTemplateName()),
+  ]);
   res.json({
     email: emailOk,
     whatsapp: whatsappOk,
     fonnte: fonnteOk,
     whatsappReady: whatsappOk || fonnteOk,   /* true when ANY WhatsApp path is configured */
-    whatsappTemplateConfigured: !!getRenewalTemplateName(),
+    whatsappTemplateConfigured: !!templateName,
+    gymName,
   });
 });
 

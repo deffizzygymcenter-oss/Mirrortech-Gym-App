@@ -7,6 +7,8 @@ export interface AppSettings {
   registrationFee: number;
   taxRate: number;
   discounts: DiscountDef[];
+  gymName: string;
+  whatsappTemplateName: string;
 }
 
 const SETTINGS_ID = "global";
@@ -23,12 +25,14 @@ async function loadSettings(): Promise<AppSettings> {
   const rows = await db.select().from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (!rows.length) {
     await db.insert(appSettingsTable).values({ id: SETTINGS_ID }).onConflictDoNothing();
-    return { registrationFee: 200, taxRate: 0, discounts: [] };
+    return { registrationFee: 200, taxRate: 0, discounts: [], gymName: "", whatsappTemplateName: "" };
   }
   return {
     registrationFee: Number(rows[0].registrationFee ?? 0),
     taxRate: Number(rows[0].taxRate ?? 0),
     discounts: (rows[0].discounts as DiscountDef[]) ?? [],
+    gymName: (rows[0] as { gymName?: string }).gymName ?? "",
+    whatsappTemplateName: (rows[0] as { whatsappTemplateName?: string }).whatsappTemplateName ?? "",
   };
 }
 
@@ -57,6 +61,8 @@ router.put("/settings", requireStaff, async (req: Request, res: Response) => {
   if (body.registrationFee !== undefined) patch.registrationFee = String(Number(body.registrationFee));
   if (body.taxRate !== undefined) patch.taxRate = String(Number(body.taxRate));
   if (body.discounts !== undefined) patch.discounts = JSON.stringify(body.discounts);
+  if (body.gymName !== undefined) patch.gymName = String(body.gymName).trim();
+  if (body.whatsappTemplateName !== undefined) patch.whatsappTemplateName = String(body.whatsappTemplateName).trim();
 
   const rows = await db.select({ id: appSettingsTable.id }).from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (rows.length) {
@@ -67,6 +73,8 @@ router.put("/settings", requireStaff, async (req: Request, res: Response) => {
       registrationFee: String(body.registrationFee ?? current.registrationFee),
       taxRate: String(body.taxRate ?? current.taxRate),
       discounts: body.discounts ?? current.discounts,
+      gymName: body.gymName ?? current.gymName,
+      whatsappTemplateName: body.whatsappTemplateName ?? current.whatsappTemplateName,
       updatedAt: new Date(),
     });
   }
@@ -74,4 +82,5 @@ router.put("/settings", requireStaff, async (req: Request, res: Response) => {
   res.json(await loadSettings());
 });
 
+export { loadSettings };
 export default router;

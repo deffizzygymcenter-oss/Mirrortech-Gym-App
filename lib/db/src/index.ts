@@ -65,6 +65,9 @@ async function runSchemaPatches(): Promise<void> {
     // 2026-07-16: tax_rate and discounts added to app_settings
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS tax_rate numeric(5,2) NOT NULL DEFAULT '0'`,
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS discounts jsonb NOT NULL DEFAULT '[]'`,
+    // 2026-07-16: gym_name + whatsapp_template_name added to app_settings
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gym_name text NOT NULL DEFAULT ''`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS whatsapp_template_name text NOT NULL DEFAULT ''`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

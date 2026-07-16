@@ -30,6 +30,7 @@ interface Config {
   fonnte: boolean;          /* Fonnte token configured */
   whatsappReady: boolean;  /* true if either path is ready */
   whatsappTemplateConfigured: boolean;
+  gymName: string;
 }
 
 interface SendResult {
@@ -139,11 +140,40 @@ function ChannelPills({
 
 function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: () => void }) {
   const [showSetup, setShowSetup] = useState(false);
+  const [gymName, setGymName] = useState("");
+  const [templateName, setTemplateName] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  // Seed local state whenever config loads/refreshes
+  useEffect(() => {
+    if (!config) return;
+    setGymName(config.gymName ?? "");
+    fetch("/api/settings", { headers: authHeader() })
+      .then((r) => r.json())
+      .then((d: { whatsappTemplateName?: string }) => setTemplateName(d.whatsappTemplateName ?? ""))
+      .catch(() => {});
+  }, [config]);
+
   if (!config) return null;
 
   const waMode = config.whatsapp ? "Meta Cloud API ✓" : config.fonnte ? "Fonnte ✓ (free-form)" : "not configured";
   const waColor = config.whatsapp ? "text-green-400" : config.fonnte ? "text-amber-400" : "text-muted-foreground";
   const waDot   = config.whatsapp ? "bg-green-400" : config.fonnte ? "bg-amber-400" : "bg-muted-foreground";
+
+  async function saveNotifSettings() {
+    setSaving(true);
+    try {
+      await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({ gymName, whatsappTemplateName: templateName }),
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+      onRefresh();
+    } catch { /**/ } finally { setSaving(false); }
+  }
 
   return (
     <div className="border border-border bg-card rounded-sm p-3">
@@ -164,6 +194,11 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               WhatsApp — {waMode}
             </span>
           </div>
+          {config.gymName && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              Gym: <span className="text-foreground">{config.gymName}</span>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => setShowSetup((v) => !v)} className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-primary flex items-center gap-1">
@@ -173,18 +208,61 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
         </div>
       </div>
       {showSetup && (
-        <div className="mt-3 pt-3 border-t border-border grid grid-cols-1 sm:grid-cols-2 gap-4 text-[10px] font-mono text-muted-foreground">
-          <div className="space-y-1">
-            <div className="text-foreground font-bold mb-1">Email (Brevo SMTP)</div>
-            {["SMTP_HOST → smtp-relay.brevo.com", "SMTP_PORT → 587", "SMTP_USER → your Brevo email", "SMTP_PASS → Brevo SMTP key"].map((s) => <div key={s}>{s}</div>)}
+        <div className="mt-3 pt-3 border-t border-border space-y-4">
+          {/* ── Notifications section ── */}
+          <div className="space-y-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-foreground font-bold flex items-center gap-1.5">
+              <Bell className="h-3 w-3 text-primary" /> Notifications
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">Gym Name</label>
+                <Input
+                  value={gymName}
+                  onChange={(e) => setGymName(e.target.value)}
+                  placeholder="e.g. Deffizzy Gym & Fitness Center"
+                  className="bg-background border-border font-mono text-xs h-8"
+                />
+                <div className="font-mono text-[9px] text-muted-foreground/60">{"Shown in WhatsApp renewal messages as {{3}}"}</div>
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">WhatsApp Template Name</label>
+                <Input
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  placeholder="e.g. renewal_reminder"
+                  className="bg-background border-border font-mono text-xs h-8"
+                />
+                <div className="font-mono text-[9px] text-muted-foreground/60">Meta-approved template name (overrides WHATSAPP_TEMPLATE_NAME_RENEWAL env var)</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button
+                onClick={() => void saveNotifSettings()}
+                disabled={saving}
+                variant="outline"
+                className="font-mono text-[10px] uppercase tracking-wider h-7 px-3 border-primary/40 text-primary hover:bg-primary/10"
+              >
+                {saving ? <><Loader2 className="h-3 w-3 mr-1.5 animate-spin" />Saving…</> : "Save"}
+              </Button>
+              {saved && <span className="font-mono text-[10px] text-primary">Saved ✓</span>}
+            </div>
           </div>
-          <div className="space-y-1">
-            <div className="text-foreground font-bold mb-1">WhatsApp — two options (use one or both)</div>
-            <div className="text-amber-400">Option A — Fonnte (free, works now with FONNTE_TOKEN)</div>
-            <div>Sends free-form messages: renewal, birthday, payment confirmations</div>
-            <div className="text-green-400 mt-1">Option B — Meta Cloud API (official templates, higher deliverability)</div>
-            <div>WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN + WHATSAPP_TEMPLATE_NAME_RENEWAL</div>
-            <div className="text-muted-foreground/60 mt-1">When both are set, Meta Cloud API is preferred for renewal reminders.</div>
+
+          {/* ── Channel setup docs ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[10px] font-mono text-muted-foreground pt-3 border-t border-border">
+            <div className="space-y-1">
+              <div className="text-foreground font-bold mb-1">Email (Brevo SMTP)</div>
+              {["SMTP_HOST → smtp-relay.brevo.com", "SMTP_PORT → 587", "SMTP_USER → your Brevo email", "SMTP_PASS → Brevo SMTP key"].map((s) => <div key={s}>{s}</div>)}
+            </div>
+            <div className="space-y-1">
+              <div className="text-foreground font-bold mb-1">WhatsApp — two options (use one or both)</div>
+              <div className="text-amber-400">Option A — Fonnte (free, works now with FONNTE_TOKEN)</div>
+              <div>Sends free-form messages: renewal, birthday, payment confirmations</div>
+              <div className="text-green-400 mt-1">Option B — Meta Cloud API (official templates, higher deliverability)</div>
+              <div>WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN + WHATSAPP_TEMPLATE_NAME_RENEWAL</div>
+              <div className="text-muted-foreground/60 mt-1">When both are set, Meta Cloud API is preferred for renewal reminders.</div>
+            </div>
           </div>
         </div>
       )}
