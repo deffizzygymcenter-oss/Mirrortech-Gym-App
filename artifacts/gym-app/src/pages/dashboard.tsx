@@ -155,7 +155,6 @@ export default function Dashboard() {
   const activeReadOnly = activeTab !== "users" && !canEdit(activeTab as Parameters<typeof canEdit>[0]);
 
   const roleLabel = ROLE_LABELS[user.role as RoleName] ?? user.role;
-  const roleColor = ROLE_COLORS[user.role as RoleName] ?? "text-primary";
   const roleBadge = ROLE_BADGE_COLORS[user.role as RoleName] ?? "bg-primary/10 text-primary border-primary/20";
 
   return (
@@ -164,7 +163,7 @@ export default function Dashboard() {
       {/* Mobile overlay backdrop */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm md:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -174,23 +173,29 @@ export default function Dashboard() {
         className={[
           "fixed md:relative inset-y-0 left-0 z-50 md:z-10",
           "flex flex-col h-full flex-shrink-0",
-          "bg-card border-r border-border",
+          "bg-black border-r border-border",
           "transition-[width,transform] duration-300 ease-in-out",
-          /* mobile: slide in/out */
           sidebarOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0",
-          /* desktop: collapsed (icon rail) vs expanded */
           sidebarCollapsed ? "md:w-14" : "w-60",
         ].join(" ")}
       >
         {/* Logo + collapse toggle */}
-        <div className={`border-b border-border flex items-center flex-shrink-0 ${sidebarCollapsed ? "justify-center p-3" : "px-4 py-3 gap-2"}`}>
+        <div
+          className={`border-b border-border flex items-center flex-shrink-0 ${sidebarCollapsed ? "justify-center p-3" : "px-4 py-3 gap-2"}`}
+          style={{ borderBottomColor: "rgba(245,158,11,0.15)" }}
+        >
           <DeffizzyLogo size="sm" className="flex-shrink-0" />
           {!sidebarCollapsed && (
-            <span className="text-xs font-mono font-bold text-primary tracking-widest truncate">DEFFIZZY</span>
+            <span
+              className="text-xs font-mono font-black text-primary tracking-widest truncate"
+              style={{ textShadow: "0 0 12px rgba(245,158,11,0.5)" }}
+            >
+              DEFFIZZY
+            </span>
           )}
           {/* Collapse toggle — desktop only */}
           <button
-            className="hidden md:flex ml-auto items-center justify-center h-6 w-6 rounded-sm text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors flex-shrink-0"
+            className="hidden md:flex ml-auto items-center justify-center h-6 w-6 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors flex-shrink-0"
             onClick={() => setSidebarCollapsed((c) => !c)}
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
@@ -212,7 +217,7 @@ export default function Dashboard() {
           {visibleSections.map((section) => (
             <div key={section.group}>
               {!sidebarCollapsed && (
-                <div className="text-[10px] font-mono text-muted-foreground/40 tracking-[0.15em] uppercase px-2 mb-1">
+                <div className="text-[9px] font-mono font-bold text-muted-foreground/35 tracking-[0.20em] uppercase px-2 mb-1.5">
                   {section.group}
                 </div>
               )}
@@ -227,17 +232,18 @@ export default function Dashboard() {
                       data-testid={`nav-${value}`}
                       title={sidebarCollapsed ? label : undefined}
                       className={[
-                        "w-full flex items-center rounded-sm text-sm transition-all group",
-                        sidebarCollapsed ? "justify-center px-0 py-2.5" : "gap-2.5 px-2.5 py-2",
+                        "w-full flex items-center text-sm transition-all group",
+                        sidebarCollapsed ? "justify-center px-0 py-2.5 rounded-sm" : "gap-2.5 px-2.5 py-2 rounded-sm",
                         isActive
-                          ? "bg-primary/10 text-primary border-l-2 border-primary"
-                          : "text-muted-foreground hover:text-foreground hover:bg-white/5 border-l-2 border-transparent",
+                          ? "bg-primary text-black font-bold"
+                          : "text-muted-foreground hover:text-foreground hover:bg-white/5",
                       ].join(" ")}
+                      style={isActive ? { boxShadow: "0 0 12px rgba(245,158,11,0.35)" } : undefined}
                     >
-                      <Icon className={`h-4 w-4 flex-shrink-0 ${isActive ? "text-primary" : "text-muted-foreground group-hover:text-foreground"}`} />
+                      <Icon className={`h-4 w-4 flex-shrink-0 ${isActive ? "text-black" : "text-muted-foreground group-hover:text-foreground"}`} />
                       {!sidebarCollapsed && (
                         <>
-                          <span className={`flex-1 text-left font-mono text-xs tracking-wide truncate ${isActive ? "font-bold" : ""}`}>
+                          <span className={`flex-1 text-left font-mono text-xs tracking-wide truncate ${isActive ? "font-black text-black" : ""}`}>
                             {label}
                           </span>
                           {readOnly && !isActive && (
@@ -254,11 +260,11 @@ export default function Dashboard() {
                             </span>
                           )}
                           {isActive && !readOnly && expiringCount === 0 && liveCount === 0 && (
-                            <ChevronRight className="h-3 w-3 text-primary/60 flex-shrink-0" />
+                            <ChevronRight className="h-3 w-3 text-black/50 flex-shrink-0" />
                           )}
                         </>
                       )}
-                      {/* Collapsed: show badges as dots */}
+                      {/* Collapsed: badge dots */}
                       {sidebarCollapsed && value === "members" && expiringCount > 0 && (
                         <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />
                       )}
@@ -270,10 +276,9 @@ export default function Dashboard() {
           ))}
         </nav>
 
-        {/* ── User footer — always frozen at bottom ── */}
-        <div className="flex-shrink-0 p-3 border-t border-border space-y-2">
+        {/* ── User footer ── */}
+        <div className="flex-shrink-0 p-3 border-t border-border space-y-2" style={{ borderTopColor: "rgba(245,158,11,0.12)" }}>
           {sidebarCollapsed ? (
-            /* Icon-only footer */
             <div className="flex flex-col items-center gap-2">
               <div className="w-7 h-7 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center">
                 <span className="text-primary font-mono font-bold text-[10px] uppercase">
@@ -289,7 +294,6 @@ export default function Dashboard() {
               </button>
             </div>
           ) : (
-            /* Full footer */
             <>
               <div className="flex items-center gap-2 px-2">
                 <div className="w-7 h-7 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center flex-shrink-0">
@@ -321,11 +325,14 @@ export default function Dashboard() {
 
       {/* ── MAIN CONTENT ── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Sticky top bar */}
-        <header className="sticky top-0 z-20 flex-shrink-0 border-b border-border bg-card/80 backdrop-blur-sm px-4 md:px-6 py-3 flex items-center gap-3">
+        {/* Sticky top bar — thick yellow bottom border */}
+        <header
+          className="sticky top-0 z-20 flex-shrink-0 bg-black/90 backdrop-blur-sm px-4 md:px-6 py-3 flex items-center gap-3"
+          style={{ borderBottom: "2px solid rgba(245,158,11,0.40)" }}
+        >
           {/* Hamburger — mobile only */}
           <button
-            className="md:hidden flex items-center justify-center h-8 w-8 rounded-sm text-muted-foreground hover:text-foreground hover:bg-white/10 transition-colors flex-shrink-0"
+            className="md:hidden flex items-center justify-center h-8 w-8 rounded-sm text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors flex-shrink-0"
             onClick={() => setSidebarOpen(true)}
             aria-label="Open menu"
           >
@@ -342,14 +349,22 @@ export default function Dashboard() {
             </span>
           )}
           <div className="ml-auto flex items-center gap-2 flex-shrink-0">
-            <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-            <span className="text-[10px] font-mono text-primary/60 tracking-widest hidden sm:inline">LIVE</span>
+            {/* Pulsing LIVE dot — yellow */}
+            <div
+              className="w-2 h-2 rounded-full bg-primary animate-pulse"
+              style={{ boxShadow: "0 0 6px rgba(245,158,11,0.8)" }}
+            />
+            <span className="text-[10px] font-mono text-primary/70 tracking-widest hidden sm:inline">LIVE</span>
           </div>
         </header>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto bg-background/50 relative">
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-primary/5 via-background to-background pointer-events-none" />
+        <div className="flex-1 overflow-y-auto bg-black relative">
+          {/* Subtle amber radial glow at top-right */}
+          <div
+            className="absolute top-0 right-0 w-[600px] h-[400px] pointer-events-none"
+            style={{ background: "radial-gradient(ellipse at top right, rgba(245,158,11,0.04) 0%, transparent 70%)" }}
+          />
 
           <ExpiryAlertBanner onNavigateToMembers={() => setActiveTab("members")} />
 

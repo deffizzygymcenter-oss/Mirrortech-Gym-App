@@ -35,7 +35,14 @@ function urgencyColor(days: number) {
   return { text: "text-yellow-400", bg: "bg-yellow-400/5", border: "border-yellow-400/30", badge: "bg-yellow-400/20 text-yellow-400 border-yellow-400/30" };
 }
 
-/* ── Clickable stat card ── */
+/* ── Glow styles for Forge × Neon stat numbers ── */
+const GLOW_YELLOW  = { color: "#FACC15", textShadow: "0 0 30px rgba(250,204,21,0.7), 0 0 60px rgba(250,204,21,0.3)" };
+const GLOW_AMBER   = { color: "#F59E0B", textShadow: "0 0 24px rgba(245,158,11,0.6), 0 0 48px rgba(245,158,11,0.25)" };
+const GLOW_RED     = { color: "#EF4444", textShadow: "0 0 24px rgba(239,68,68,0.6), 0 0 48px rgba(239,68,68,0.25)" };
+const GLOW_GREEN   = { color: "#4ade80", textShadow: "0 0 24px rgba(74,222,128,0.5), 0 0 48px rgba(74,222,128,0.2)" };
+const GLOW_BLUE    = { color: "#60a5fa", textShadow: "0 0 24px rgba(96,165,250,0.5), 0 0 48px rgba(96,165,250,0.2)" };
+
+/* ── Forge×Neon stat card ── */
 interface StatCardProps {
   label: string;
   value: string | number;
@@ -46,62 +53,77 @@ interface StatCardProps {
   trend?: "up" | "down" | "neutral";
 }
 function StatCard({ label, value, sub, icon, accent = "primary", onClick, trend }: StatCardProps) {
-  const borderMap = {
-    primary: "border-primary/20 hover:border-primary/50 hover:shadow-[0_0_16px_rgba(220,38,38,0.08)]",
-    destructive: "border-destructive/30 hover:border-destructive/60",
-    amber: "border-amber-400/20 hover:border-amber-400/50",
-    secondary: "border-secondary/20 hover:border-secondary/50",
-    blue: "border-blue-400/20 hover:border-blue-400/50",
-    green: "border-green-400/20 hover:border-green-400/50",
+  const glowMap: Record<string, React.CSSProperties> = {
+    primary:     GLOW_YELLOW,
+    secondary:   GLOW_AMBER,
+    amber:       GLOW_AMBER,
+    destructive: GLOW_RED,
+    blue:        GLOW_BLUE,
+    green:       GLOW_GREEN,
   };
-  const iconMap = {
-    primary: "text-primary",
+
+  const iconColorMap: Record<string, string> = {
+    primary:     "text-primary",
     destructive: "text-destructive",
-    amber: "text-amber-400",
-    secondary: "text-secondary",
-    blue: "text-blue-400",
-    green: "text-green-400",
+    amber:       "text-amber-400",
+    secondary:   "text-secondary",
+    blue:        "text-blue-400",
+    green:       "text-green-400",
   };
-  const valueMap = {
-    primary: "text-white",
-    destructive: "text-destructive",
-    amber: "text-amber-300",
-    secondary: "text-white",
-    blue: "text-blue-300",
-    green: "text-green-300",
+
+  const cardStyle: React.CSSProperties = {
+    borderLeft: "4px solid #F59E0B",
+    boxShadow: "0 0 20px rgba(245,158,11,0.06)",
+  };
+
+  const subColorMap: Record<string, string> = {
+    primary:     "text-primary/70",
+    destructive: "text-destructive/70",
+    amber:       "text-amber-400/70",
+    secondary:   "text-secondary/70",
+    blue:        "text-blue-400/70",
+    green:       "text-green-400/70",
   };
 
   return (
     <div
       onClick={onClick}
-      className={`group relative bg-card/50 backdrop-blur border rounded-sm p-5 transition-all duration-200 ${borderMap[accent]} ${onClick ? "cursor-pointer select-none" : ""}`}
+      className={`group relative bg-[#0a0a0a] border border-border/60 p-5 transition-all duration-200 hover:border-primary/40 ${onClick ? "cursor-pointer select-none" : ""}`}
+      style={cardStyle}
     >
       <div className="flex items-start justify-between mb-3">
-        <div className={`${iconMap[accent]} opacity-80 group-hover:opacity-100 transition-opacity`}>{icon}</div>
+        <div className={`${iconColorMap[accent]} opacity-80 group-hover:opacity-100 transition-opacity`}>{icon}</div>
         <div className="flex items-center gap-1.5">
           {trend === "up" && <TrendingUp className="h-3 w-3 text-green-400" />}
           {trend === "down" && <TrendingDown className="h-3 w-3 text-destructive" />}
           {onClick && (
-            <ArrowRight className="h-3 w-3 text-muted-foreground/30 group-hover:text-muted-foreground group-hover:translate-x-0.5 transition-all" />
+            <ArrowRight className="h-3 w-3 text-muted-foreground/30 group-hover:text-primary/60 group-hover:translate-x-0.5 transition-all" />
           )}
         </div>
       </div>
-      <div className={`text-3xl font-display font-bold ${valueMap[accent]} tracking-tight`}>{value}</div>
-      <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider mt-1">{label}</div>
-      {sub && <div className={`font-mono text-[10px] mt-1.5 ${iconMap[accent]} opacity-70`}>{sub}</div>}
+      {/* Glowing number — the Neon part */}
+      <div
+        className="text-4xl font-display font-black tracking-tight"
+        style={glowMap[accent]}
+      >
+        {value}
+      </div>
+      <div className="font-mono text-[10px] text-muted-foreground uppercase tracking-widest mt-1.5">{label}</div>
+      {sub && <div className={`font-mono text-[10px] mt-1 ${subColorMap[accent]} opacity-80`}>{sub}</div>}
     </div>
   );
 }
 
 /* ── Section header ── */
-function SectionHeader({ icon, title, sub, accent = "primary" }: { icon: React.ReactNode; title: string; sub?: string; accent?: string }) {
+function SectionHeader({ icon, title, sub }: { icon: React.ReactNode; title: string; sub?: string; accent?: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className={`text-${accent} opacity-80`}>{icon}</div>
+      <div className="text-primary opacity-80">{icon}</div>
       <div>
-        <h3 className="font-display font-bold text-sm tracking-wider text-foreground uppercase">{title}</h3>
+        <h3 className="font-display font-bold text-sm tracking-widest text-foreground uppercase">{title}</h3>
         {sub && <p className="font-mono text-[10px] text-muted-foreground mt-0.5">{sub}</p>}
       </div>
+      <div className="flex-1 h-px bg-border/50 ml-2" />
     </div>
   );
 }
@@ -152,10 +174,17 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
 
   return (
     <div className="space-y-10">
-      {/* Page header */}
-      <div>
-        <h2 className="text-3xl font-display font-bold tracking-tight text-white">COMMAND CENTER</h2>
-        <p className="text-muted-foreground font-mono text-sm mt-1">System status: <span className="text-primary">ONLINE</span></p>
+      {/* Page header — Forge style */}
+      <div className="pb-4" style={{ borderBottom: "2px solid rgba(245,158,11,0.30)" }}>
+        <h2
+          className="text-3xl font-display font-black tracking-tight text-white uppercase"
+          style={{ textShadow: "0 0 40px rgba(245,158,11,0.15)" }}
+        >
+          COMMAND CENTER
+        </h2>
+        <p className="text-muted-foreground font-mono text-sm mt-1">
+          System status: <span className="text-primary" style={{ textShadow: "0 0 10px rgba(245,158,11,0.5)" }}>ONLINE</span>
+        </p>
       </div>
 
       {/* ── GYM HEALTH ── */}
@@ -210,7 +239,6 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
           icon={<Banknote className="h-4 w-4 text-green-400" />}
           title="Financial Status"
           sub="Revenue estimates based on member packages — click to open Financials"
-          accent="green-400"
         />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
@@ -256,7 +284,6 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
           icon={<Megaphone className="h-4 w-4 text-amber-400" />}
           title="Marketing Pulse"
           sub="Renewal pipeline — click to manage reminders"
-          accent="amber-400"
         />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
@@ -336,10 +363,10 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
               return (
                 <div
                   key={m.id}
-                  className={`rounded-sm border p-4 flex items-start gap-3 transition-all ${c.bg} ${c.border}`}
+                  className={`border p-4 flex items-start gap-3 transition-all ${c.bg} ${c.border}`}
                 >
                   <div
-                    className={`w-9 h-9 rounded-sm flex items-center justify-center flex-shrink-0 font-display font-bold text-sm border cursor-pointer hover:brightness-110 ${c.bg} ${c.border} ${c.text}`}
+                    className={`w-9 h-9 flex items-center justify-center flex-shrink-0 font-display font-bold text-sm border cursor-pointer hover:brightness-110 ${c.bg} ${c.border} ${c.text}`}
                     onClick={() => nav("members")}
                   >
                     {(m.name || "?").slice(0, 2).toUpperCase()}
@@ -353,7 +380,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
                         <div className="font-display font-bold text-foreground text-sm truncate">{m.name}</div>
                         <div className={`font-mono text-[10px] ${c.text} mt-0.5`}>{m.employeeNo}</div>
                       </div>
-                      <span className={`flex-shrink-0 px-2 py-0.5 rounded-sm border text-[10px] font-mono font-bold ${c.badge}`}>
+                      <span className={`flex-shrink-0 px-2 py-0.5 border text-[10px] font-mono font-bold ${c.badge}`}>
                         {m.daysLeft === 0 ? "EXPIRES TODAY" : m.daysLeft === 1 ? "1 DAY LEFT" : `${m.daysLeft} DAYS`}
                       </span>
                     </div>
@@ -366,7 +393,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
                     <div className="mt-3 pt-3 border-t border-border/30">
                       <button
                         onClick={() => nav("onboarding")}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors font-mono text-[10px] font-bold"
+                        className="flex items-center gap-1.5 px-3 py-1.5 bg-primary/10 border border-primary/30 text-primary hover:bg-primary/20 transition-colors font-mono text-[10px] font-bold"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
                         Renew Membership
@@ -382,8 +409,11 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
 
       {/* Empty expiry state */}
       {expiring7.length === 0 && (
-        <div className="border border-border/50 bg-card/30 rounded-sm p-6 flex items-center gap-4">
-          <div className="w-10 h-10 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
+        <div
+          className="border bg-[#0a0a0a] p-6 flex items-center gap-4"
+          style={{ borderColor: "rgba(245,158,11,0.20)" }}
+        >
+          <div className="w-10 h-10 bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
             <ShieldAlert className="h-5 w-5 text-primary" />
           </div>
           <div>
@@ -391,8 +421,11 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
             <div className="font-mono text-xs text-muted-foreground mt-0.5">All active members are clear for the next 7 days</div>
           </div>
           <div className="ml-auto flex items-center gap-1.5">
-            <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-            <span className="text-[10px] font-mono text-primary/60 tracking-widest">ALL CLEAR</span>
+            <div
+              className="w-2 h-2 rounded-full bg-primary animate-pulse"
+              style={{ boxShadow: "0 0 6px rgba(245,158,11,0.8)" }}
+            />
+            <span className="text-[10px] font-mono text-primary/70 tracking-widest">ALL CLEAR</span>
           </div>
         </div>
       )}

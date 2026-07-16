@@ -31,7 +31,7 @@ export const ROLE_LABELS: Record<RoleName, string> = {
 };
 
 export const ROLE_COLORS: Record<RoleName, string> = {
-  admin: "text-red-400",
+  admin: "text-primary",        /* amber — admin is the top tier, not an error */
   manager: "text-purple-400",
   frontDesk: "text-blue-400",
   cashier: "text-green-400",
@@ -39,7 +39,7 @@ export const ROLE_COLORS: Record<RoleName, string> = {
 };
 
 export const ROLE_BADGE_COLORS: Record<RoleName, string> = {
-  admin: "bg-red-500/10 text-red-400 border-red-500/20",
+  admin: "bg-primary/10 text-primary border-primary/20",
   manager: "bg-purple-500/10 text-purple-400 border-purple-500/20",
   frontDesk: "bg-blue-500/10 text-blue-400 border-blue-500/20",
   cashier: "bg-green-500/10 text-green-400 border-green-500/20",

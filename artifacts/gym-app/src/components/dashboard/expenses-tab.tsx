@@ -29,10 +29,10 @@ const CATEGORIES = [
 const CATEGORY_COLORS: Record<string, string> = {
   Utilities:      "bg-blue-500/10 text-blue-400 border-blue-500/20",
   Equipment:      "bg-purple-500/10 text-purple-400 border-purple-500/20",
-  Supplies:       "bg-red-500/10 text-red-400 border-red-500/20",
+  Supplies:       "bg-amber-500/10 text-amber-400 border-amber-500/20",
   Maintenance:    "bg-orange-500/10 text-orange-400 border-orange-500/20",
   "Staff & Wages":"bg-green-500/10 text-green-400 border-green-500/20",
-  Rent:           "bg-red-500/10 text-red-400 border-red-500/20",
+  Rent:           "bg-amber-500/10 text-amber-400 border-amber-500/20",
   Marketing:      "bg-pink-500/10 text-pink-400 border-pink-500/20",
   Insurance:      "bg-yellow-500/10 text-yellow-400 border-yellow-500/20",
   Other:          "bg-muted text-muted-foreground border-border",
