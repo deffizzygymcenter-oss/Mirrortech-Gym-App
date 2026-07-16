@@ -136,24 +136,22 @@ function PackageDialog({ open, onClose, initial, onSave }: {
         </DialogHeader>
         <div className="space-y-4 py-1">
 
-          {/* Package type — only shown when creating (not editing) */}
-          {!isEdit && (
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
-              <div className="grid grid-cols-2 gap-1">
-                {(["individual", "group"] as const).map((t) => (
-                  <button key={t} onClick={() => {
-                    set("packageType", t);
-                    if (t === "individual") { set("minMembers", 1); set("maxMembers", 1); }
-                    else { set("minMembers", 2); set("maxMembers", null); }
-                  }}
-                    className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.packageType === t ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
-                    {t === "individual" ? "👤 Individual" : "👥 Group / Family"}
-                  </button>
-                ))}
-              </div>
+          {/* Package type selector — always shown so existing packages can be reclassified */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
+            <div className="grid grid-cols-2 gap-1">
+              {(["individual", "group"] as const).map((t) => (
+                <button key={t} onClick={() => {
+                  set("packageType", t);
+                  if (t === "individual") { set("minMembers", 1); set("maxMembers", null); }
+                  else { set("minMembers", 2); set("maxMembers", null); }
+                }}
+                  className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.packageType === t ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
+                  {t === "individual" ? "👤 Individual" : "👥 Group / Family"}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 space-y-1.5">
