@@ -26,7 +26,7 @@ const EDIT = { view: true, edit: true, manage: false };
 const VIEW = { view: true, edit: false, manage: false };
 
 const ALL_TABS = [
-  "dashboard","onboarding","qr-studio","packages","financials",
+  "dashboard","onboarding","qr-studio","packages","group-linker","financials",
   "cash-audit","forecasting","expenses",
   "access","attendance","members",
   "cards","marketing","change-requests","team","logs","users",
@@ -39,7 +39,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
   manager: {
     label: "Manager",
     defaultPermissions: {
-      onboarding: FULL, "qr-studio": FULL, packages: FULL,
+      onboarding: FULL, "qr-studio": FULL, packages: FULL, "group-linker": FULL,
       financials: FULL, "cash-audit": FULL, forecasting: FULL,
       access: FULL, attendance: FULL, members: FULL, cards: FULL,
       marketing: FULL, "change-requests": FULL, team: FULL, logs: VIEW,
@@ -50,7 +50,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
     label: "Front Desk",
     defaultPermissions: {
       onboarding: FULL, "qr-studio": EDIT, cards: EDIT,
-      access: EDIT, expenses: EDIT, marketing: EDIT,
+      access: EDIT, expenses: EDIT, marketing: EDIT, "group-linker": EDIT,
     },
   },
   cashier: {

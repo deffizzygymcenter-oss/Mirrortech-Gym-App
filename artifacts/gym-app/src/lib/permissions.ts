@@ -1,5 +1,5 @@
 export type TabKey =
-  | "dashboard" | "onboarding" | "qr-studio" | "packages"
+  | "dashboard" | "onboarding" | "qr-studio" | "packages" | "group-linker"
   | "financials" | "cash-audit" | "forecasting" | "expenses"
   | "access" | "attendance" | "members" | "cards"
   | "marketing" | "change-requests" | "team" | "logs" | "users";
@@ -47,7 +47,7 @@ export const ROLE_BADGE_COLORS: Record<RoleName, string> = {
 };
 
 export const ALL_TABS: TabKey[] = [
-  "dashboard","onboarding","qr-studio","packages","financials",
+  "dashboard","onboarding","qr-studio","packages","group-linker","financials",
   "cash-audit","forecasting","expenses",
   "access","attendance","members",
   "cards","marketing","change-requests","team","logs","users",
@@ -58,6 +58,7 @@ export const TAB_LABELS: Record<TabKey, string> = {
   onboarding: "Onboarding",
   "qr-studio": "QR Studio",
   packages: "Package Studio",
+  "group-linker": "Group Linker",
   financials: "Financials & Ledger",
   "cash-audit": "Cash Audit",
   forecasting: "Revenue Forecasting",
