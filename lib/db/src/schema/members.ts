@@ -47,6 +47,11 @@ export const membersTable = pgTable("members", {
   termsPdfUrl:           text("terms_pdf_url"),
   dateOfBirth:     text("date_of_birth").notNull().default(""),
   renewalHistory:  jsonb("renewal_history").$type<RenewalEntry[]>().notNull().default([]),
+  // ── Group / family membership ──────────────────────────────────────────────
+  // groupId: the shared ID for all members in a group (set to the primary payer's own `id`).
+  // primaryPayerId: points to the primary payer's `id`; NULL means this member IS the primary payer.
+  groupId:         text("group_id"),
+  primaryPayerId:  text("primary_payer_id"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }),
 });

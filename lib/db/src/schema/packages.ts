@@ -1,15 +1,21 @@
 import { pgTable, text, numeric, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 
 export const packagesTable = pgTable("packages", {
-  id:        text("id").primaryKey(),
-  name:      text("name").notNull(),
-  price:     numeric("price", { precision: 12, scale: 2 }).notNull(),
-  duration:  integer("duration").notNull().default(30),
-  months:    integer("months").notNull().default(1),
-  features:  text("features").array().notNull().default([]),
-  active:    boolean("active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }),
+  id:          text("id").primaryKey(),
+  name:        text("name").notNull(),
+  price:       numeric("price", { precision: 12, scale: 2 }).notNull(),
+  duration:    integer("duration").notNull().default(30),
+  months:      integer("months").notNull().default(1),
+  features:    text("features").array().notNull().default([]),
+  active:      boolean("active").notNull().default(true),
+  // ── Group / family package fields ──────────────────────────────────────────
+  // packageType: 'individual' (default) or 'group'
+  // minMembers / maxMembers: required group size bounds (maxMembers null = unlimited)
+  packageType: text("package_type").notNull().default("individual"),
+  minMembers:  integer("min_members").notNull().default(1),
+  maxMembers:  integer("max_members"),
+  createdAt:   timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:   timestamp("updated_at", { withTimezone: true }),
 });
 
 export type Package = typeof packagesTable.$inferSelect;

@@ -25,6 +25,7 @@ interface Member {
   createdAt: string; updatedAt?: string; cardNo?: string;
   hasFaceEnrolled?: boolean; lastSyncedAt?: string; photoUrl?: string;
   renewalHistory?: RenewalEntry[];
+  groupId?: string | null; primaryPayerId?: string | null;
 }
 
 function serialize(row: DBMember): Member {
@@ -50,6 +51,8 @@ function serialize(row: DBMember): Member {
     lastSyncedAt: row.lastSyncedAt ?? undefined,
     photoUrl: row.photoUrl ?? undefined,
     renewalHistory: (row.renewalHistory as RenewalEntry[]) ?? [],
+    groupId: row.groupId ?? null,
+    primaryPayerId: row.primaryPayerId ?? null,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : (row.updatedAt ?? undefined),
   };
@@ -359,6 +362,62 @@ router.delete("/members/:id", async (req: Request, res: Response) => {
   if (!row) return void res.json({ success: false });
   await db.delete(membersTable).where(eq(membersTable.id, row.id));
   res.json({ success: true });
+});
+
+/* ── PATCH /members/group-link — link/unlink group members (staff) ─────── */
+router.patch("/members/group-link", async (req: Request, res: Response) => {
+  try {
+    const { primaryMemberId, subMemberIds, action } = req.body as {
+      primaryMemberId?: string;
+      subMemberIds?: string[];
+      action?: "link" | "unlink";
+    };
+
+    if (!subMemberIds?.length) return void res.status(400).json({ error: "subMemberIds is required" });
+
+    if (action === "unlink") {
+      // Remove group linkage from each sub-member
+      for (const sid of subMemberIds) {
+        const row = await findMember(sid);
+        if (!row) continue;
+        await db.update(membersTable).set({ groupId: null, primaryPayerId: null, updatedAt: new Date() }).where(eq(membersTable.id, row.id));
+      }
+      // Check if primary payer still has any sub-members; if not, clear their own groupId
+      if (primaryMemberId) {
+        const remaining = await db.select({ id: membersTable.id }).from(membersTable).where(eq(membersTable.primaryPayerId, primaryMemberId));
+        if (!remaining.length) {
+          await db.update(membersTable).set({ groupId: null, updatedAt: new Date() }).where(eq(membersTable.id, primaryMemberId));
+        }
+      }
+      return void res.json({ success: true, action: "unlink", unlinked: subMemberIds.length });
+    }
+
+    // Link
+    if (!primaryMemberId) return void res.status(400).json({ error: "primaryMemberId is required for link action" });
+    const primary = await findMember(primaryMemberId);
+    if (!primary) return void res.status(404).json({ error: "Primary payer not found" });
+
+    // Set the primary payer's own groupId to their id (so they self-identify as group owner)
+    await db.update(membersTable).set({ groupId: primary.id, updatedAt: new Date() }).where(eq(membersTable.id, primary.id));
+
+    for (const sid of subMemberIds) {
+      const row = await findMember(sid);
+      if (!row) continue;
+      await db.update(membersTable).set({ groupId: primary.id, primaryPayerId: primary.id, updatedAt: new Date() }).where(eq(membersTable.id, row.id));
+    }
+
+    res.json({ success: true, action: "link", primaryMemberId: primary.id, linked: subMemberIds.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── GET /members/group/:groupId — all members in a group ────────────────── */
+router.get("/members/group/:groupId", async (req: Request, res: Response) => {
+  const gid = String(req.params.groupId);
+  const rows = await db.select().from(membersTable).where(eq(membersTable.groupId, gid));
+  const members = rows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
+  res.json({ members, total: members.length });
 });
 
 /* ── POST /members/register — multipart face photo → Cloudinary ─────────── */

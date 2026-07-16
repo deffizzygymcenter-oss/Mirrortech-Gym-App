@@ -13,12 +13,10 @@ import { logger } from "../lib/logger.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // URL members receive to download the T&C image via WhatsApp.
-// Render sets RENDER_EXTERNAL_URL automatically; fall back to the known prod URL.
 const TERMS_IMAGE_PUBLIC_URL =
   (process.env.RENDER_EXTERNAL_URL || "https://deffizzy-api.onrender.com") +
   "/api/terms-and-conditions.png";
 
-// Resolve relative to the compiled bundle location so it works in both dev and Render.
 const TERMS_IMAGE_PATH = path.resolve(__dirname, "../public", "terms-and-conditions.png");
 
 function readTermsImage(): Buffer | null {
@@ -45,6 +43,9 @@ export interface Application {
   startDate?: string; endDate?: string;
   paymentMethod?: string; paymentAmount?: number; paymentRef?: string;
   registrationFeeCharged?: number;
+  // Group / family membership
+  primaryPayerRole?: string;   // 'primary' | 'sub-member'
+  primaryPayerRef?: string;    // phone or name of the primary payer (entered by sub-member)
 }
 
 type DBApp = typeof applicationsTable.$inferSelect;
@@ -71,6 +72,8 @@ function serialize(row: DBApp): Application {
     paymentAmount: row.paymentAmount != null ? Number(row.paymentAmount) : undefined,
     paymentRef: row.paymentRef ?? undefined,
     registrationFeeCharged: row.registrationFeeCharged != null ? Number(row.registrationFeeCharged) : undefined,
+    primaryPayerRole: row.primaryPayerRole ?? undefined,
+    primaryPayerRef: row.primaryPayerRef ?? undefined,
   };
 }
 
@@ -104,7 +107,7 @@ router.post("/applications", async (req: Request, res: Response) => {
     name, phone, email, packagePreference, preferredStartDate, emergencyName, emergencyPhone,
     emergencyRelationship, medicalConditions, currentMedication, allergies, bloodPressureHistory,
     heartCondition, doctorName, doctorPhone, fitnessGoals, preferredWorkoutTime,
-    termsSignatureName,
+    termsSignatureName, primaryPayerRole, primaryPayerRef,
   } = req.body as Partial<Application>;
   const facePhoto = (req.body as { facePhoto?: string }).facePhoto;
 
@@ -150,11 +153,10 @@ router.post("/applications", async (req: Request, res: Response) => {
     heartCondition: trimmed.heartCondition, doctorName: trimmed.doctorName, doctorPhone: trimmed.doctorPhone,
     fitnessGoals: trimmed.fitnessGoals, preferredWorkoutTime: trimmed.preferredWorkoutTime,
     facePhotoUrl, termsAcceptedAt, termsSignatureName: trimmed.termsSignatureName,
+    primaryPayerRole: (primaryPayerRole ?? "").trim() || null,
+    primaryPayerRef: (primaryPayerRef ?? "").trim() || null,
   });
   const row = (await db.select().from(applicationsTable).where(eq(applicationsTable.id, id)).limit(1))[0];
-
-  // Email and WhatsApp are sent after the member is APPROVED, not at submission.
-  // The T&C image is available for immediate download on the success screen via /api/terms-and-conditions.png
 
   res.json({ success: true, application: serialize(row) });
 });
@@ -190,12 +192,26 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     const {
       employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
       paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
-    } = req.body as Partial<Application>;
+      primaryMemberId,  // optional: the existing member ID to link as primary payer
+    } = req.body as Partial<Application> & { primaryMemberId?: string };
 
     const employeeNo = reqEmployeeNo || generateMemberNo(max);
     const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
     const months = PACKAGE_MONTHS[app.packagePreference] ?? 1;
     const endDate = reqEndDate || addMonths(start, months);
+
+    // Resolve group linkage
+    let groupId: string | null = null;
+    let primaryPayerId: string | null = null;
+    if (primaryMemberId) {
+      // This member is a sub-member; link them to the primary payer
+      groupId = primaryMemberId;
+      primaryPayerId = primaryMemberId;
+      // Ensure the primary payer has their own groupId set
+      await db.update(membersTable)
+        .set({ groupId: primaryMemberId, updatedAt: new Date() })
+        .where(eq(membersTable.id, primaryMemberId));
+    }
 
     const memberId = crypto.randomUUID();
     await db.insert(membersTable).values({
@@ -208,8 +224,8 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
       dateOfBirth: "",
       renewalHistory: [],
-      // Carry over the face photo captured during QR self-registration so it's
-      // available for Hikvision face enrollment on the next device sync.
+      groupId,
+      primaryPayerId,
       ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
     });
 
@@ -240,7 +256,6 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "Deffizzy-Gym-Rules-and-Regulations.png")
         : sendWhatsApp(app.phone, welcomeText);
       notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
-
     }
 
     const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);

@@ -8,6 +8,9 @@ export interface PackageDef {
   duration?: number;
   features?: string[];
   active?: boolean;
+  packageType?: "individual" | "group";
+  minMembers?: number;
+  maxMembers?: number | null;
 }
 
 export const PACKAGES: PackageDef[] = [];
@@ -35,15 +38,21 @@ export async function loadPackages(force = false): Promise<void> {
       const active = rows.filter((p: { active?: boolean }) => p.active !== false);
       PACKAGES.length = 0;
       PACKAGES.push(
-        ...active.map((p: { id: string; name: string; price: number; months: number; duration?: number; features?: string[]; active?: boolean }) => ({
+        ...active.map((p: {
+          id: string; name: string; price: number; months: number; duration?: number;
+          features?: string[]; active?: boolean;
+          packageType?: string; minMembers?: number; maxMembers?: number | null;
+        }) => ({
           id: p.id,
           name: p.name,
           price: Number(p.price) || 0,
-          // Allow months = 0 for day-based packages (e.g. 1-day pass)
           months: Number(p.months) ?? 0,
           duration: Number(p.duration) || 1,
           features: p.features ?? [],
           active: p.active,
+          packageType: (p.packageType === "group" ? "group" : "individual") as "individual" | "group",
+          minMembers: Number(p.minMembers) || 1,
+          maxMembers: p.maxMembers != null ? Number(p.maxMembers) : null,
         })),
       );
       loaded = true;
@@ -55,20 +64,12 @@ export async function loadPackages(force = false): Promise<void> {
   return loadPromise;
 }
 
-/** Calculate end date from a start date + package definition.
- *
- *  Priority:
- *  1. duration < 30 → always use exact days (catches old records where months
- *     was incorrectly forced to 1 for sub-monthly packages like "1 Day Pass").
- *  2. months > 0   → calendar months (so "Monthly" stays same day next month).
- *  3. fallback     → exact days from duration.
- */
+/** Calculate end date from a start date + package definition. */
 export function addDuration(date: string, pkg: PackageDef): string {
   if (!date) return "";
   const d = new Date(date);
   const days = pkg.duration ?? 1;
   if (days < 30) {
-    // Sub-monthly package — use exact days regardless of the months field
     d.setDate(d.getDate() + days);
   } else if (pkg.months > 0) {
     d.setMonth(d.getMonth() + pkg.months);

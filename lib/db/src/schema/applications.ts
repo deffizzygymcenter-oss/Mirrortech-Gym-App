@@ -34,6 +34,12 @@ export const applicationsTable = pgTable("applications", {
   paymentAmount:          numeric("payment_amount", { precision: 12, scale: 2 }),
   paymentRef:             text("payment_ref"),
   registrationFeeCharged: numeric("registration_fee_charged", { precision: 12, scale: 2 }),
+  // ── Group / family membership ──────────────────────────────────────────────
+  // primaryPayerRole: 'primary' = this person pays for the group,
+  //                   'sub-member' = joining an existing group.
+  // primaryPayerRef: the phone number OR full name the applicant typed for their primary payer.
+  primaryPayerRole:       text("primary_payer_role"),
+  primaryPayerRef:        text("primary_payer_ref"),
 });
 
 export type Application = typeof applicationsTable.$inferSelect;

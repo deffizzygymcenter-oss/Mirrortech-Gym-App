@@ -6,6 +6,7 @@ import {
   Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint, Search,
   Pencil, Check, X as XIcon, DoorOpen, Zap, Wifi, WifiOff, ImageOff,
+  Link2, UserCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +41,8 @@ interface Application {
   emergencyPhone: string;
   employeeNo?: string;
   facePhotoUrl?: string;
+  primaryPayerRole?: string;   // 'primary' | 'sub-member'
+  primaryPayerRef?: string;    // phone or name typed by sub-member
 }
 
 const PAYMENT_METHODS = [
@@ -244,6 +247,31 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const receiptNoRef = useRef(receiptNo());
 
+  // Group / family linking — used when applicant is a sub-member
+  const isSubMember = app.primaryPayerRole === "sub-member";
+  const [primaryMemberId, setPrimaryMemberId] = useState<string | null>(null);
+  const [primaryMemberName, setPrimaryMemberName] = useState<string>("");
+  const [memberSearchQ, setMemberSearchQ] = useState(app.primaryPayerRef ?? "");
+  const [memberResults, setMemberResults] = useState<MemberRecord[]>([]);
+  const [memberSearching, setMemberSearching] = useState(false);
+
+  const searchForPrimaryPayer = async (q: string) => {
+    setMemberSearchQ(q);
+    if (q.trim().length < 2) { setMemberResults([]); return; }
+    setMemberSearching(true);
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const res = await fetch(`/api/members?search=${encodeURIComponent(q)}&limit=10`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setMemberResults(data.members ?? []);
+    } finally {
+      setMemberSearching(false);
+    }
+  };
+
   // Push-to-door state
   type PushResult = { deviceId: string; deviceName: string; userPush: boolean; facePush?: boolean; cardPush?: boolean; error?: string };
   const [pushState, setPushState] = useState<"idle" | "pushing" | "done" | "error">("idle");
@@ -299,6 +327,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           paymentAmount: Number(paymentAmount),
           registrationFeeCharged: registrationFee,
           paymentRef,
+          ...(primaryMemberId ? { primaryMemberId } : {}),
         }),
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Approval failed"); }
@@ -496,6 +525,67 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
             <span>Submitted {timeAgo(app.submittedAt)}</span>
           </div>
         </div>
+
+        {/* ── Group / family linking (shown only for sub-member applicants) ── */}
+        {isSubMember && (
+          <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 space-y-3">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
+              <Link2 className="h-3 w-3" /> Group Membership — Sub-Member
+            </div>
+            <p className="text-xs font-mono text-muted-foreground">
+              This applicant indicated they are joining an existing group. Search for their Primary Payer to link them upon approval.
+            </p>
+            {app.primaryPayerRef && (
+              <div className="text-xs font-mono text-muted-foreground">
+                <span className="text-muted-foreground/60">Applicant provided: </span>
+                <span className="text-foreground font-bold">{app.primaryPayerRef}</span>
+              </div>
+            )}
+            {primaryMemberId ? (
+              <div className="flex items-center gap-3 border border-amber-400/30 bg-amber-400/10 rounded-sm p-2.5">
+                <UserCheck className="h-4 w-4 text-amber-400 flex-shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <div className="font-mono text-xs font-bold text-amber-400 truncate">{primaryMemberName}</div>
+                  <div className="font-mono text-[10px] text-muted-foreground">Primary Payer confirmed</div>
+                </div>
+                <button onClick={() => { setPrimaryMemberId(null); setPrimaryMemberName(""); setMemberSearchQ(app.primaryPayerRef ?? ""); setMemberResults([]); }}
+                  className="text-muted-foreground hover:text-foreground flex-shrink-0">
+                  <XIcon className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50 pointer-events-none" />
+                  <Input value={memberSearchQ} onChange={(e) => searchForPrimaryPayer(e.target.value)}
+                    placeholder="Search by name, phone, or member number…"
+                    className="pl-9 bg-background border-amber-400/20 font-mono text-sm focus-visible:border-amber-400" />
+                  {memberSearching && <RefreshCw className="absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground/50" />}
+                </div>
+                {memberResults.length > 0 && (
+                  <div className="border border-border bg-card rounded-sm divide-y divide-border/50 max-h-40 overflow-y-auto">
+                    {memberResults.map((m) => (
+                      <button key={m.id} onClick={() => { setPrimaryMemberId(m.id); setPrimaryMemberName(m.name); setMemberResults([]); }}
+                        className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/30 transition-colors">
+                        <div className="w-6 h-6 rounded-full bg-muted border border-border flex items-center justify-center font-mono font-bold text-[9px] flex-shrink-0">
+                          {m.name.slice(0, 2).toUpperCase()}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-mono text-xs font-bold text-foreground truncate">{m.name}</div>
+                          <div className="text-[10px] font-mono text-muted-foreground">{m.employeeNo} {m.phone ? "· " + m.phone : ""}</div>
+                        </div>
+                        <ChevronDown className="h-3 w-3 text-muted-foreground/40 rotate-[-90deg] flex-shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[10px] font-mono text-muted-foreground/60">
+                  Not linked yet? You can also link them later from the Group Linker tab.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Member No. */}
         <div className="space-y-1.5">

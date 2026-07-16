@@ -68,6 +68,16 @@ async function runSchemaPatches(): Promise<void> {
     // 2026-07-16: gym_name + whatsapp_template_name added to app_settings
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gym_name text NOT NULL DEFAULT ''`,
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS whatsapp_template_name text NOT NULL DEFAULT ''`,
+    // 2026-07-16: group/family membership — members
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS group_id text`,
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS primary_payer_id text`,
+    // 2026-07-16: group/family membership — applications
+    `ALTER TABLE applications ADD COLUMN IF NOT EXISTS primary_payer_role text`,
+    `ALTER TABLE applications ADD COLUMN IF NOT EXISTS primary_payer_ref text`,
+    // 2026-07-16: group package metadata — packages
+    `ALTER TABLE packages ADD COLUMN IF NOT EXISTS package_type text NOT NULL DEFAULT 'individual'`,
+    `ALTER TABLE packages ADD COLUMN IF NOT EXISTS min_members integer NOT NULL DEFAULT 1`,
+    `ALTER TABLE packages ADD COLUMN IF NOT EXISTS max_members integer`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

@@ -228,7 +228,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
                 {config.whatsappReady && !gymName.trim() ? (
                   <div className="flex items-center gap-1 font-mono text-[9px] text-amber-500">
                     <AlertTriangle className="h-2.5 w-2.5 flex-shrink-0" />
-                    Gym name is blank — WhatsApp renewal messages will have an empty {{3}} slot
+                    {"Gym name is blank — WhatsApp renewal messages will have an empty {{3}} slot"}
                   </div>
                 ) : (
                   <div className="font-mono text-[9px] text-muted-foreground/60">{"Shown in WhatsApp renewal messages as {{3}}"}</div>
