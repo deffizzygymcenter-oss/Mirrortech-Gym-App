@@ -144,6 +144,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
   const [templateName, setTemplateName] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
 
   // Seed local state whenever config loads/refreshes
   useEffect(() => {
@@ -246,7 +247,29 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
                 {saving ? <><Loader2 className="h-3 w-3 mr-1.5 animate-spin" />Saving…</> : "Save"}
               </Button>
               {saved && <span className="font-mono text-[10px] text-primary">Saved ✓</span>}
+              <button
+                onClick={() => setShowPreview((v) => !v)}
+                className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-green-400 transition-colors"
+              >
+                <MessageSquare className="h-3 w-3" />
+                Preview message
+                {showPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              </button>
             </div>
+            {showPreview && (
+              <div className="rounded-sm border border-green-500/20 bg-green-500/5 p-3 space-y-1.5">
+                <div className="font-mono text-[9px] uppercase tracking-wider text-green-400 flex items-center gap-1.5">
+                  <MessageSquare className="h-3 w-3" /> WhatsApp renewal message preview
+                  <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— live, updates as you type</span>
+                </div>
+                <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
+                  {`Hi *[Member Name]* 👋\n\nYour membership expires in *[X] day(s)*.\n\nRenew now to keep your access at *${gymName || "— enter gym name above —"}*.\n\nReply or visit us to renew. Thank you! 💪`}
+                </div>
+                <div className="font-mono text-[9px] text-muted-foreground/60">
+                  {`{{3}} = "${gymName || ""}"`} · Actual template body is set in Meta Business Manager
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ── Channel setup docs ── */}
