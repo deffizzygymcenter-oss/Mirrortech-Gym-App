@@ -193,11 +193,13 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
       paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
       primaryMemberId,  // optional: the existing member ID to link as primary payer
-    } = req.body as Partial<Application> & { primaryMemberId?: string };
+      packageName: overridePackageName, // optional: staff can override the applicant's chosen package
+    } = req.body as Partial<Application> & { primaryMemberId?: string; packageName?: string };
 
+    const resolvedPackageName = overridePackageName?.trim() || app.packagePreference;
     const employeeNo = reqEmployeeNo || generateMemberNo(max);
     const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
-    const months = PACKAGE_MONTHS[app.packagePreference] ?? 1;
+    const months = PACKAGE_MONTHS[resolvedPackageName] ?? 1;
     const endDate = reqEndDate || addMonths(start, months);
 
     // Resolve group linkage
@@ -217,7 +219,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     await db.insert(membersTable).values({
       id: memberId, employeeNo, name: app.name, phone: app.phone, email: app.email,
       emergencyName: app.emergencyName, emergencyPhone: app.emergencyPhone,
-      packageName: app.packagePreference, startDate: start, endDate,
+      packageName: resolvedPackageName, startDate: start, endDate,
       credentialType: credentialType || "qr",
       paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
       registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
@@ -239,14 +241,14 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     }).where(eq(applicationsTable.id, String(req.params.id)));
 
     const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
-    const welcomeText = `🎉 Welcome to Deffizzy Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${app.packagePreference}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the Deffizzy Gym Rules & Regulations — please read them carefully.\n\n💪 Deffizzy Gym & Fitness Center`;
+    const welcomeText = `🎉 Welcome to Deffizzy Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${resolvedPackageName}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the Deffizzy Gym Rules & Regulations — please read them carefully.\n\n💪 Deffizzy Gym & Fitness Center`;
 
     const termsBuffer = readTermsImage();
 
     if (app.email) {
       sendApprovalEmail({
         name: app.name, email: app.email, employeeNo,
-        packageName: app.packagePreference, startDate: start, endDate,
+        packageName: resolvedPackageName, startDate: start, endDate,
         termsImageBuffer: termsBuffer,
       }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
     }

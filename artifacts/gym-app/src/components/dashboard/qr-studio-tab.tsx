@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
-import { PACKAGES, usePackages, addDuration } from "@/lib/packages-store";
+import { PACKAGES, usePackages, addDuration, type PackageDef } from "@/lib/packages-store";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -200,8 +200,15 @@ interface ApproveDialogProps {
 
 function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const today = new Date().toISOString().slice(0, 10);
-  const pkg = PACKAGES.find((p) => p.name === app.packagePreference);
+  const [selectedPackageName, setSelectedPackageName] = useState(app.packagePreference || "");
+  const pkg = PACKAGES.find((p) => p.name === selectedPackageName);
   const pkgPrice = pkg?.price ?? 0;
+
+  const handleSelectPackage = (p: PackageDef) => {
+    setSelectedPackageName(p.name);
+    setEndDate(addDuration(startDate || today, p));
+    if (!amountEditedRef.current) setPaymentAmount(String(p.price + registrationFee));
+  };
 
   const queryClient = useQueryClient();
   const { data: settings } = useGetSettings();
@@ -327,6 +334,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           paymentAmount: Number(paymentAmount),
           registrationFeeCharged: registrationFee,
           paymentRef,
+          packageName: selectedPackageName,
           ...(primaryMemberId ? { primaryMemberId } : {}),
         }),
       });
@@ -586,6 +594,44 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
             )}
           </div>
         )}
+
+        {/* Package picker — staff can override what the applicant chose */}
+        <div className="space-y-3">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+            <Package className="h-3 w-3" /> Package
+            {selectedPackageName !== app.packagePreference && (
+              <span className="text-amber-400 text-[9px] ml-1">(overridden)</span>
+            )}
+          </label>
+          {PACKAGES.filter((p) => p.packageType !== "group").length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PACKAGES.filter((p) => p.packageType !== "group").map((p) => (
+                  <button key={p.name} onClick={() => handleSelectPackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${selectedPackageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/60"}`}>
+                    <div className={`font-mono text-xs font-bold ${selectedPackageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
+                    <div className={`font-display font-bold text-lg mt-1 ${selectedPackageName === p.name ? "text-primary" : "text-foreground"}`}>GH&#8373;{p.price.toLocaleString()}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {PACKAGES.filter((p) => p.packageType === "group").length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70">Group &amp; Family</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
+                  <button key={p.name} onClick={() => handleSelectPackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${selectedPackageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                    <div className={`font-mono text-xs font-bold ${selectedPackageName === p.name ? "text-amber-400" : "text-foreground"}`}>{p.name}</div>
+                    <div className={`font-display font-bold text-lg mt-1 ${selectedPackageName === p.name ? "text-amber-400" : "text-foreground"}`}>GH&#8373;{p.price.toLocaleString()}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Member No. */}
         <div className="space-y-1.5">
