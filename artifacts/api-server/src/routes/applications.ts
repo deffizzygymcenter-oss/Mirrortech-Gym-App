@@ -205,14 +205,32 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     // Resolve group linkage
     let groupId: string | null = null;
     let primaryPayerId: string | null = null;
+    let autoLinkedPayerName: string | null = null;
+
     if (primaryMemberId) {
-      // This member is a sub-member; link them to the primary payer
+      // Staff explicitly picked the primary payer in the dialog
       groupId = primaryMemberId;
       primaryPayerId = primaryMemberId;
-      // Ensure the primary payer has their own groupId set
       await db.update(membersTable)
         .set({ groupId: primaryMemberId, updatedAt: new Date() })
         .where(eq(membersTable.id, primaryMemberId));
+      const payerRow = await db.select({ name: membersTable.name }).from(membersTable)
+        .where(eq(membersTable.id, primaryMemberId)).limit(1);
+      autoLinkedPayerName = payerRow[0]?.name ?? null;
+    } else if ((app.primaryPayerRole === "sub" || app.primaryPayerRole === "sub-member") && app.primaryPayerRef) {
+      // Auto-resolve: look up primary payer by the phone the applicant entered at registration
+      const payerRows = await db.select().from(membersTable)
+        .where(eq(membersTable.phone, app.primaryPayerRef.trim()))
+        .limit(1);
+      if (payerRows.length) {
+        groupId = payerRows[0].id;
+        primaryPayerId = payerRows[0].id;
+        // Ensure the primary payer also has their groupId set (makes them visible as a group leader)
+        await db.update(membersTable)
+          .set({ groupId: payerRows[0].id, updatedAt: new Date() })
+          .where(eq(membersTable.id, payerRows[0].id));
+        autoLinkedPayerName = payerRows[0].name;
+      }
     }
 
     const memberId = crypto.randomUUID();
@@ -260,9 +278,16 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
     }
 
+    // If applicant registered as Primary Payer, tag them as a group leader using their own member ID
+    if (app.primaryPayerRole === "primary" && !groupId) {
+      await db.update(membersTable)
+        .set({ groupId: memberId, updatedAt: new Date() })
+        .where(eq(membersTable.id, memberId));
+    }
+
     const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);
     const member = (await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1))[0];
-    res.json({ success: true, application: updatedApp, member });
+    res.json({ success: true, application: updatedApp, member, autoLinkedPayerName });
   } catch (err) {
     const e = err as Error & { cause?: Error };
     const detail = e.cause?.message ?? e.message ?? "Internal server error";
