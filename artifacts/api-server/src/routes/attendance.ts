@@ -351,33 +351,44 @@ router.post("/attendance/sync-devices", async (req: Request, res: Response) => {
   const endTime   = now.toISOString().replace("Z", "+00:00");
 
   let totalInserted = 0, totalSkipped = 0;
+  const deviceResults: Array<{ id: string; name: string; inserted: number; skipped: number; pages: number; error?: string }> = [];
 
   for (const device of devices) {
+    let devInserted = 0, devSkipped = 0, devPages = 0;
     try {
       const client = new HikvisionClient(device);
       let page = 1;
       while (page <= 200) {
         const hikRes = await client.searchEvents({ startTime, endTime, page, pageSize: 100 });
         const ae = hikRes.data?.AcsEvent as Record<string, unknown> | undefined;
+
+        // Surface HTTP-level errors from the device
+        if (hikRes.status && hikRes.status >= 400) {
+          throw new Error(`Device returned HTTP ${hikRes.status}: ${JSON.stringify(hikRes.data ?? {}).slice(0, 200)}`);
+        }
+
         const infoList = (ae?.InfoList ?? ae?.AcsEventInfo ?? []) as Record<string, unknown>[];
+        devPages++;
         if (!infoList.length) break;
 
         for (const ev of infoList) {
           const result = await logEvent(ev, device).catch(() => null);
-          if (result) totalInserted++;
-          else totalSkipped++;
+          if (result) { devInserted++; totalInserted++; }
+          else { devSkipped++; totalSkipped++; }
         }
 
         const totalMatches = Number(ae?.totalMatches ?? 0);
-        if (infoList.length < 100 || (totalMatches > 0 && totalInserted + totalSkipped >= totalMatches)) break;
+        if (infoList.length < 100 || (totalMatches > 0 && devInserted + devSkipped >= totalMatches)) break;
         page++;
       }
-    } catch {
-      /* device offline — skip */
+      deviceResults.push({ id: device.id, name: device.name, inserted: devInserted, skipped: devSkipped, pages: devPages });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      deviceResults.push({ id: device.id, name: device.name, inserted: devInserted, skipped: devSkipped, pages: devPages, error: msg });
     }
   }
 
-  res.json({ inserted: totalInserted, skipped: totalSkipped, devices: devices.length });
+  res.json({ inserted: totalInserted, skipped: totalSkipped, devices: devices.length, detail: deviceResults });
 });
 
 router.get("/attendance", async (req: Request, res: Response) => {

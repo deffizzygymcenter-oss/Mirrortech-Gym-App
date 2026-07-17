@@ -4,6 +4,7 @@ import { initScheduler, initBirthdayScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
 import { runMigrations } from "@workspace/db";
 import { startEventPoller } from "./routes/attendance.js";
+import { migrateDevicesFromJson } from "./routes/hikvision.js";
 
 const rawPort = process.env["PORT"];
 
@@ -31,6 +32,7 @@ async function start() {
     }
     logger.info({ port }, "Server listening");
     seedDefaultAdmin().catch((err) => logger.error({ err }, "seedDefaultAdmin failed"));
+    migrateDevicesFromJson().catch((err) => logger.error({ err }, "migrateDevicesFromJson failed"));
     initScheduler();
     initBirthdayScheduler();
     startEventPoller(30_000); // poll every 30 s

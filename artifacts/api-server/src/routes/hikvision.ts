@@ -151,6 +151,55 @@ const SCRIPT_PATH = path.join(
   "../../../scripts/discover-hikvision.mjs",
 );
 
+/**
+ * One-time startup migration: if data/devices.json has entries that are NOT
+ * yet in the Neon devicesTable, import them now.  This handles the transition
+ * from the old JSON-file storage to the current Neon-backed storage without
+ * requiring manual re-registration.
+ */
+export async function migrateDevicesFromJson(): Promise<void> {
+  const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../data");
+  const jsonPath = path.join(DATA_DIR, "devices.json");
+  if (!fs.existsSync(jsonPath)) return;
+  let legacy: Device[] = [];
+  try {
+    const raw = fs.readFileSync(jsonPath, "utf8").trim();
+    if (!raw || raw === "[]") return;
+    legacy = JSON.parse(raw) as Device[];
+    if (!Array.isArray(legacy) || !legacy.length) return;
+  } catch { return; }
+
+  const existing = await loadDevices().catch(() => [] as Device[]);
+  const existingIds = new Set(existing.map((d) => d.id));
+
+  let imported = 0;
+  for (const d of legacy) {
+    if (!d.id || !d.host || !d.username || !d.password) continue;
+    if (existingIds.has(d.id)) continue;
+    try {
+      await saveDevice({
+        id: d.id,
+        name: d.name || "Hikvision Device",
+        host: d.host,
+        port: d.port ?? 80,
+        username: d.username,
+        password: d.password,
+        protocol: d.protocol ?? "http",
+        location: d.location ?? "Main Entrance",
+        localIp: d.localIp,
+        addedAt: d.addedAt ?? new Date().toISOString(),
+      });
+      imported++;
+    } catch { /* skip invalid entries */ }
+  }
+
+  if (imported > 0) {
+    console.log(`[hikvision] Migrated ${imported} device(s) from data/devices.json → Neon DB`);
+    // Blank the JSON so future boots skip it cleanly
+    fs.writeFileSync(jsonPath, "[]");
+  }
+}
+
 const router: IRouter = Router();
 
 /* ── Discovery script download ─────────────────────────────────────────────── */
