@@ -78,6 +78,8 @@ async function runSchemaPatches(): Promise<void> {
     `ALTER TABLE packages ADD COLUMN IF NOT EXISTS package_type text NOT NULL DEFAULT 'individual'`,
     `ALTER TABLE packages ADD COLUMN IF NOT EXISTS min_members integer NOT NULL DEFAULT 1`,
     `ALTER TABLE packages ADD COLUMN IF NOT EXISTS max_members integer`,
+    // 2026-07-17: walk-in renewal price — packages
+    `ALTER TABLE packages ADD COLUMN IF NOT EXISTS renewal_price numeric(12,2)`,
   ];
   for (const sql of patches) {
     await pool.query(sql);
