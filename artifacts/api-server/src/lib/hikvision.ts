@@ -319,7 +319,7 @@ export class HikvisionClient {
     endTime,
     page = 1,
     pageSize = 50,
-    major = 0,
+    major = 5,
     minor = 0,
   }: {
     startTime?: string;
@@ -333,19 +333,20 @@ export class HikvisionClient {
     const dayAgo = new Date(now.getTime() - 86400000);
     const start = startTime || dayAgo.toISOString().replace("Z", "+00:00");
     const end = endTime || now.toISOString().replace("Z", "+00:00");
-    // Omit major/minor when 0 — some DS-K1T firmware interprets major=0 as
-    // "filter for event category 0" (which doesn't exist) rather than "all".
-    // Access control swipes are major=5; leaving them out means no filter.
-    const cond: Record<string, unknown> = {
-      searchID: Date.now().toString(),
-      searchResultPosition: (page - 1) * pageSize,
-      maxResults: pageSize,
-      startTime: start,
-      endTime: end,
+    // major is REQUIRED by DS-K1T firmware (omitting it returns HTTP 400).
+    // major=5 = Access Control events (card swipe, face, fingerprint, PIN).
+    // major=0 returns 0 results on this firmware (no such event category).
+    const body = {
+      AcsEventCond: {
+        searchID: Date.now().toString(),
+        searchResultPosition: (page - 1) * pageSize,
+        maxResults: pageSize,
+        major,
+        minor,
+        startTime: start,
+        endTime: end,
+      },
     };
-    if (major !== 0) cond.major = major;
-    if (minor !== 0) cond.minor = minor;
-    const body = { AcsEventCond: cond };
     return this._request(
       "POST",
       "/ISAPI/AccessControl/AcsEvent?format=json",
