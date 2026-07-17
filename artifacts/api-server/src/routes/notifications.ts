@@ -174,6 +174,66 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
   res.json({ results });
 });
 
+/* ── POST /api/notifications/test ──────────────────────────────────────── */
+// Fires a real test SMS + email and returns the full result synchronously.
+// Body: { phone: "0241234567", email: "you@example.com" }
+router.post("/notifications/test", async (req: Request, res: Response) => {
+  const { phone, email } = req.body as { phone?: string; email?: string };
+  const { sendSms, toGhanaE164 } = await import("../lib/sms.js");
+  const { sendEmail } = await import("../lib/email.js");
+
+  const result: Record<string, unknown> = {
+    smsConfigured: isSmsConfigured(),
+    emailConfigured: isEmailConfigured(),
+    smsSender: process.env.ARKESEL_SENDER_ID || "Deffizzy",
+    smtpHost: process.env.SMTP_HOST || "(not set)",
+    smtpUser: process.env.SMTP_USER || "(not set)",
+    smtpFrom: process.env.SMTP_FROM || "(not set)",
+  };
+
+  // SMS test
+  if (phone) {
+    result.phoneRaw = phone;
+    result.phoneE164 = toGhanaE164(phone);
+    if (isSmsConfigured()) {
+      try {
+        const r = await sendSms(phone, "Test SMS from Deffizzy Gym system. If you received this, SMS is working! 🎉");
+        result.smsOk = r.ok;
+        result.smsMessageId = r.messageId;
+        result.smsError = r.error;
+      } catch (e) {
+        result.smsOk = false;
+        result.smsError = (e as Error).message;
+      }
+    } else {
+      result.smsOk = false;
+      result.smsError = "ARKESEL_API_KEY not set";
+    }
+  } else {
+    result.smsSkipped = "No phone provided";
+  }
+
+  // Email test
+  if (email) {
+    if (isEmailConfigured()) {
+      try {
+        await sendEmail(email, "Test Email from Deffizzy Gym", "Test email from Deffizzy Gym system. If you received this, email is working! 🎉");
+        result.emailOk = true;
+      } catch (e) {
+        result.emailOk = false;
+        result.emailError = (e as Error).message;
+      }
+    } else {
+      result.emailOk = false;
+      result.emailError = "SMTP not configured (check SMTP_HOST, SMTP_USER, SMTP_PASS)";
+    }
+  } else {
+    result.emailSkipped = "No email provided";
+  }
+
+  res.json(result);
+});
+
 /* ── GET /api/notifications/schedule ───────────────────────────────────── */
 router.get("/notifications/schedule", (_req: Request, res: Response) => {
   const config = readScheduleConfig();
