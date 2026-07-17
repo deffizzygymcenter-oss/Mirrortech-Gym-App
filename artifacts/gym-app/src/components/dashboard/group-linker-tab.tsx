@@ -1,7 +1,7 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import {
   Users, Search, Link2, Unlink, UserCheck, AlertTriangle,
-  ChevronRight, X as XIcon, RefreshCw,
+  ChevronRight, X as XIcon, RefreshCw, Crown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -241,6 +241,175 @@ function GroupRoster({ groupId, onRefresh }: { groupId: string; onRefresh: () =>
   );
 }
 
+// ── All Groups List — shows every linked family ───────────────────────────────
+
+interface GroupEntry {
+  groupId: string;
+  primary: Member | null;
+  subMembers: Member[];
+}
+
+function AllGroupsList({ refreshKey }: { refreshKey: number }) {
+  const [groups, setGroups] = useState<GroupEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [unlinking, setUnlinking] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/members/groups", { headers: authHeaders() });
+      if (!res.ok) throw new Error("Failed to load groups");
+      const data = await res.json();
+      setGroups(data.groups ?? []);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load, refreshKey]);
+
+  const handleUnlink = async (primaryId: string, subMemberId: string) => {
+    setUnlinking(subMemberId);
+    try {
+      const res = await fetch("/api/members/group-link", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ primaryMemberId: primaryId, subMemberIds: [subMemberId], action: "unlink" }),
+      });
+      if (!res.ok) throw new Error("Unlink failed");
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUnlinking(null);
+    }
+  };
+
+  const toggle = (gid: string) =>
+    setExpanded((prev) => { const n = new Set(prev); n.has(gid) ? n.delete(gid) : n.add(gid); return n; });
+
+  const filtered = groups.filter((g) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      g.primary?.name.toLowerCase().includes(q) ||
+      g.primary?.employeeNo.toLowerCase().includes(q) ||
+      g.subMembers.some((m) => m.name.toLowerCase().includes(q) || m.employeeNo.toLowerCase().includes(q))
+    );
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+          <Crown className="h-3 w-3 text-amber-400" /> All Linked Families ({groups.length})
+        </div>
+        <button onClick={load} className="text-muted-foreground hover:text-primary transition-colors">
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      {/* Search */}
+      {groups.length > 3 && (
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/50 pointer-events-none" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by name or member number…"
+            className="pl-9 bg-background border-border font-mono text-sm focus-visible:border-primary"
+          />
+        </div>
+      )}
+
+      {error && (
+        <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
+          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" /> {error}
+        </div>
+      )}
+
+      {loading && groups.length === 0 && (
+        <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground p-4">
+          <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Loading groups…
+        </div>
+      )}
+
+      {!loading && filtered.length === 0 && !error && (
+        <div className="border border-dashed border-border rounded-sm p-6 text-center text-xs font-mono text-muted-foreground">
+          {search ? "No groups match your search." : "No linked families yet. Use the linker above to create one."}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        {filtered.map((g) => {
+          const isOpen = expanded.has(g.groupId);
+          const primary = g.primary;
+          return (
+            <div key={g.groupId} className="border border-border rounded-sm overflow-hidden">
+              {/* Group header — always visible */}
+              <button
+                onClick={() => toggle(g.groupId)}
+                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-muted/20 transition-colors text-left"
+              >
+                {primary ? <MemberAvatar member={primary} size="sm" /> : <div className="w-7 h-7 rounded-full bg-muted border border-border flex-shrink-0" />}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-sm font-bold text-foreground truncate">{primary?.name ?? "Unknown"}</span>
+                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80">Primary Payer</span>
+                  </div>
+                  <div className="text-[10px] font-mono text-muted-foreground">
+                    {primary?.employeeNo} · {primary?.packageName || "—"} · {g.subMembers.length} joiner{g.subMembers.length !== 1 ? "s" : ""}
+                  </div>
+                </div>
+                <div className={`text-[10px] font-mono ${statusColor(primary?.computedStatus)}`}>{primary?.computedStatus || "—"}</div>
+                <ChevronRight className={`h-3.5 w-3.5 text-muted-foreground/50 flex-shrink-0 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+              </button>
+
+              {/* Sub-members — shown when expanded */}
+              {isOpen && (
+                <div className="border-t border-border/50 divide-y divide-border/30">
+                  {g.subMembers.length === 0 ? (
+                    <div className="px-4 py-3 text-xs font-mono text-muted-foreground">No joiners linked yet.</div>
+                  ) : (
+                    g.subMembers.map((m) => (
+                      <div key={m.id} className="flex items-center gap-3 px-4 py-2.5 bg-amber-400/3 hover:bg-amber-400/6 transition-colors">
+                        <MemberAvatar member={m} size="sm" ring="amber" />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono text-xs font-bold text-foreground truncate">{m.name}</span>
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80">Joiner</span>
+                          </div>
+                          <div className="text-[10px] font-mono text-muted-foreground">{m.employeeNo} · {m.packageName || "—"}</div>
+                        </div>
+                        <span className={`text-[10px] font-mono ${statusColor(m.computedStatus)}`}>{m.computedStatus || "—"}</span>
+                        <button
+                          onClick={() => handleUnlink(g.groupId, m.id)}
+                          disabled={unlinking === m.id}
+                          title="Remove from group"
+                          className="flex items-center gap-1 text-[10px] font-mono text-muted-foreground hover:text-destructive transition-colors disabled:opacity-40 flex-shrink-0"
+                        >
+                          {unlinking === m.id ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Unlink className="h-3 w-3" />}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 // ── Main Group Linker Tab ─────────────────────────────────────────────────────
 
 export default function GroupLinkerTab() {
@@ -402,7 +571,7 @@ export default function GroupLinkerTab() {
         </Button>
       )}
 
-      {/* Roster */}
+      {/* Roster for selected primary payer */}
       {primaryPayer && (
         <div className="space-y-3">
           <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
@@ -411,6 +580,11 @@ export default function GroupLinkerTab() {
           <GroupRoster key={rosterKey} groupId={primaryPayer.id} onRefresh={() => setRosterKey((k) => k + 1)} />
         </div>
       )}
+
+      {/* All linked families — always visible */}
+      <div className="border-t border-border/50 pt-8">
+        <AllGroupsList refreshKey={rosterKey} />
+      </div>
     </div>
   );
 }

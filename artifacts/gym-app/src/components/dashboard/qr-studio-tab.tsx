@@ -26,6 +26,8 @@ interface MemberRecord {
   packageName?: string;
   endDate?: string;
   computedStatus?: string;
+  groupId?: string | null;
+  primaryPayerId?: string | null;
 }
 
 interface Application {
@@ -1250,7 +1252,15 @@ function RenewPanel({ onRenewed }: { onRenewed: () => void }) {
                 {m.name.slice(0, 2).toUpperCase()}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="font-display font-bold text-foreground text-sm truncate">{m.name}</div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-display font-bold text-foreground text-sm truncate">{m.name}</span>
+                  {m.primaryPayerId
+                    ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80 flex-shrink-0">Joiner</span>
+                    : m.groupId
+                      ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">Primary Payer</span>
+                      : null
+                  }
+                </div>
                 <div className="text-[10px] font-mono text-muted-foreground">
                   {m.employeeNo} · expires {m.endDate ? new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" }) : "—"}
                 </div>

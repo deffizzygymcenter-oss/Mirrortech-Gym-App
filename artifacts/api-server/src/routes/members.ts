@@ -422,6 +422,25 @@ router.patch("/members/group-link", async (req: Request, res: Response) => {
   }
 });
 
+/* ── GET /members/groups — all linked groups with their members ──────────── */
+router.get("/members/groups", async (_req: Request, res: Response) => {
+  try {
+    const allRows = await db.select().from(membersTable);
+    const allMembers = allRows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
+    // Collect every distinct groupId that exists
+    const groupIds = [...new Set(allMembers.filter((m) => m.groupId).map((m) => m.groupId as string))];
+    const groups = groupIds.map((gid) => {
+      const members = allMembers.filter((m) => m.groupId === gid);
+      const primary = members.find((m) => m.id === gid) ?? null;
+      const subMembers = members.filter((m) => m.id !== gid);
+      return { groupId: gid, primary, subMembers };
+    });
+    res.json({ groups, total: groups.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 /* ── GET /members/group/:groupId — all members in a group ────────────────── */
 router.get("/members/group/:groupId", async (req: Request, res: Response) => {
   const gid = String(req.params.groupId);

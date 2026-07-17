@@ -65,6 +65,8 @@ interface Member {
   hasFaceEnrolled?: boolean;
   lastSyncedAt?: string;
   photoUrl?: string;
+  groupId?: string | null;
+  primaryPayerId?: string | null;
 }
 
 interface CsvRow {
@@ -958,7 +960,15 @@ export default function MembersTab() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="font-display font-bold text-foreground truncate">{m.name}</div>
-                  <div className="font-mono text-xs text-primary/70 mt-0.5">{m.employeeNo}</div>
+                  <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                    <span className="font-mono text-xs text-primary/70">{m.employeeNo}</span>
+                    {m.primaryPayerId
+                      ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80">Joiner</span>
+                      : m.groupId
+                        ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80">Primary Payer</span>
+                        : null
+                    }
+                  </div>
                 </div>
               </div>
 
