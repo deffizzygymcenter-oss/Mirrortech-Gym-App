@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, Package, CheckCircle,
@@ -6,7 +6,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { PACKAGES, usePackages, addDuration } from "@/lib/packages-store";
+import { PACKAGES, usePackages, addDuration, isWalkIn, renewalPrice as getRenewalPrice } from "@/lib/packages-store";
+
+interface DiscountDef {
+  id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
+  startDate?: string | null; endDate?: string | null; appliesTo?: string[];
+}
 
 export { PACKAGES };
 
@@ -137,11 +142,24 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
 
   const pkg = PACKAGES.find((p) => p.name === packageName);
 
+  const [discounts, setDiscounts] = useState<DiscountDef[]>([]);
+  const [selectedDiscountId, setSelectedDiscountId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("deffizzy_token");
+    fetch("/api/settings", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then((r) => r.ok ? r.json() : {})
+      .then((d: { discounts?: DiscountDef[] }) => { if (Array.isArray(d.discounts)) setDiscounts(d.discounts); })
+      .catch(() => {});
+  }, []);
+
   const handlePackage = (p: (typeof PACKAGES)[number]) => {
     setPackageName(p.name);
     setStartDate(today);
     setEndDate(addDuration(today, p));
-    setPaymentAmount(String(p.price));
+    setSelectedDiscountId(null);
+    // Walk-in members pay the renewal price if set, otherwise new member price
+    setPaymentAmount(String(getRenewalPrice(p)));
   };
 
   const handleRenew = async () => {
@@ -163,7 +181,23 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
     }
   };
 
-  const pkgPrice = pkg?.price ?? 0;
+  // Effective renewal price (walk-in members get renewalPrice, not new member price)
+  const pkgPrice = pkg ? getRenewalPrice(pkg) : 0;
+
+  // Discount logic
+  const isRenewingWalkIn = pkg ? isWalkIn(pkg) : false;
+  const availableDiscounts = discounts.filter((d) => {
+    if (!d.active || isRenewingWalkIn) return false;
+    if (d.startDate && d.startDate > today) return false;
+    if (d.endDate && d.endDate < today) return false;
+    if (d.appliesTo && d.appliesTo.length > 0 && pkg?.id) return d.appliesTo.includes(pkg.id);
+    return true;
+  });
+  const selectedDiscount = availableDiscounts.find((d) => d.id === selectedDiscountId) ?? null;
+  const discountAmount = selectedDiscount
+    ? selectedDiscount.type === "percent" ? Math.round(pkgPrice * selectedDiscount.value / 100) : selectedDiscount.value
+    : 0;
+
   const feeCharged = Number(paymentAmount) || 0;
   const cashIn = Number(cashReceived) || 0;
   const change = cashIn - feeCharged;
@@ -235,15 +269,34 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
             <Package className="h-3 w-3" /> Package *
           </label>
-          {PACKAGES.filter((p) => p.packageType !== "group").length > 0 && (
+          {PACKAGES.filter((p) => p.packageType === "individual").length > 0 && (
             <div className="space-y-1.5">
               <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
               <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType !== "group").map((p) => (
+                {PACKAGES.filter((p) => p.packageType === "individual").map((p) => (
                   <button key={p.name} onClick={() => handlePackage(p)}
                     className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
                     <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
                     <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-primary" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {PACKAGES.filter((p) => p.packageType === "walkin").length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-sky-400/70">Walk-in</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PACKAGES.filter((p) => p.packageType === "walkin").map((p) => (
+                  <button key={p.name} onClick={() => handlePackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-sky-400/5 border-sky-400/50" : "border-sky-400/20 hover:border-sky-400/40"}`}>
+                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-sky-400" : "text-foreground"}`}>{p.name}</div>
+                    <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-sky-400" : "text-foreground"}`}>
+                      GH₵{getRenewalPrice(p).toLocaleString()}
+                      {p.renewalPrice != null && p.renewalPrice !== p.price && (
+                        <span className="text-xs font-mono text-muted-foreground line-through ml-2">GH₵{p.price}</span>
+                      )}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -292,13 +345,37 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           </div>
         </div>
 
+        {/* Discount selector */}
+        {!isRenewingWalkIn && availableDiscounts.length > 0 && (
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Discount (optional)</label>
+            <select value={selectedDiscountId ?? ""} onChange={(e) => {
+              setSelectedDiscountId(e.target.value || null);
+              const d = availableDiscounts.find((x) => x.id === e.target.value) ?? null;
+              const disc = d ? (d.type === "percent" ? Math.round(pkgPrice * d.value / 100) : d.value) : 0;
+              setPaymentAmount(String(Math.max(0, pkgPrice - disc)));
+            }}
+              className="w-full h-9 rounded-none border border-border bg-background font-mono text-xs px-2 focus:border-primary focus:outline-none text-foreground">
+              <option value="">No discount</option>
+              {availableDiscounts.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} — {d.type === "percent" ? `${d.value}% off` : `GH₵${d.value} off`}
+                </option>
+              ))}
+            </select>
+            {discountAmount > 0 && (
+              <p className="text-xs font-mono text-emerald-400">Discount: − GH₵{discountAmount.toLocaleString()} → Suggested GH₵{Math.max(0, pkgPrice - discountAmount).toLocaleString()}</p>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
               <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
             </label>
             <Input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)}
-              placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+              placeholder={String(Math.max(0, pkgPrice - discountAmount))} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">

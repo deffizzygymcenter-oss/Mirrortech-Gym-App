@@ -6,6 +6,9 @@ export interface DiscountDef {
   type: "percent" | "fixed";
   value: number;
   active: boolean;
+  startDate?: string | null;   // YYYY-MM-DD — discount valid from this date (inclusive)
+  endDate?: string | null;     // YYYY-MM-DD — discount valid until this date (inclusive)
+  appliesTo?: string[];        // package IDs this discount applies to; undefined/empty = all non-walk-in packages
 }
 
 export const appSettingsTable = pgTable("app_settings", {

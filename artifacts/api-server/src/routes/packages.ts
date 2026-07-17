@@ -3,8 +3,8 @@ import crypto from "crypto";
 import { db, packagesTable, membersTable, eq } from "@workspace/db";
 
 export interface Package {
-  id: string; name: string; price: number; duration: number;
-  months: number; features: string[]; active: boolean;
+  id: string; name: string; price: number; renewalPrice?: number | null;
+  duration: number; months: number; features: string[]; active: boolean;
   packageType: string; minMembers: number; maxMembers: number | null;
   createdAt: string; updatedAt?: string;
 }
@@ -15,7 +15,7 @@ interface SeedPackage {
   packageType: string; minMembers: number; maxMembers: number | null;
 }
 
-// Only individual packages are seeded. Group & Family packages are created
+// Only individual packages are seeded. Group & Family and Walk-in packages are created
 // manually by staff through Package Studio so they never auto-reappear.
 const SEED: SeedPackage[] = [
   { id: "pkg_monthly_basic",   name: "Monthly Basic",   price: "2500",  duration: 30,  months: 1,  features: ["Gym access","Locker"],                              active: true,  packageType: "individual", minMembers: 1, maxMembers: 1  },
@@ -26,9 +26,15 @@ const SEED: SeedPackage[] = [
 
 type DBPackage = typeof packagesTable.$inferSelect;
 
+function validType(t: string | undefined): string {
+  if (t === "group" || t === "walkin") return t;
+  return "individual";
+}
+
 function serialize(row: DBPackage): Package {
   return {
     id: row.id, name: row.name, price: Number(row.price ?? 0),
+    renewalPrice: row.renewalPrice != null ? Number(row.renewalPrice) : null,
     duration: row.duration, months: row.months, features: row.features ?? [],
     active: row.active,
     packageType: row.packageType ?? "individual",
@@ -63,17 +69,18 @@ router.get("/packages", async (_req: Request, res: Response) => {
 });
 
 router.post("/packages", async (req: Request, res: Response) => {
-  const { name, price, duration, months, features, active = true, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
+  const { name, price, renewalPrice, duration, months, features, active = true, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
   if (!name || !price) return void res.status(400).json({ error: "name and price are required" });
   const dup = await db.select({ id: packagesTable.id }).from(packagesTable).where(eq(packagesTable.name, String(name))).limit(1);
   if (dup.length) return void res.status(409).json({ error: "Package with that name already exists" });
   const id = `pkg_${crypto.randomUUID()}`;
   await db.insert(packagesTable).values({
     id, name: String(name).trim(), price: String(Number(price)),
+    renewalPrice: renewalPrice != null ? String(Number(renewalPrice)) : null,
     duration: Number(duration) || 30, months: Number(months) || 1,
     features: Array.isArray(features) ? features.filter(Boolean) : [],
     active: Boolean(active),
-    packageType: packageType === "group" ? "group" : "individual",
+    packageType: validType(packageType as string | undefined),
     minMembers: Number(minMembers) || 1,
     maxMembers: maxMembers != null ? Number(maxMembers) : null,
   });
@@ -84,15 +91,16 @@ router.post("/packages", async (req: Request, res: Response) => {
 router.put("/packages/:id", async (req: Request, res: Response) => {
   const rows = await db.select().from(packagesTable).where(eq(packagesTable.id, String(req.params.id))).limit(1);
   if (!rows.length) return void res.status(404).json({ error: "Package not found" });
-  const { name, price, duration, months, features, active, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
+  const { name, price, renewalPrice, duration, months, features, active, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (name !== undefined) patch.name = String(name).trim();
   if (price !== undefined) patch.price = String(Number(price));
+  if ("renewalPrice" in req.body) patch.renewalPrice = renewalPrice != null ? String(Number(renewalPrice)) : null;
   if (duration !== undefined) patch.duration = Number(duration);
   if (months !== undefined) patch.months = Number(months);
   if (features !== undefined) patch.features = Array.isArray(features) ? features.filter(Boolean) : [];
   if (active !== undefined) patch.active = Boolean(active);
-  if (packageType !== undefined) patch.packageType = packageType === "group" ? "group" : "individual";
+  if (packageType !== undefined) patch.packageType = validType(packageType as string | undefined);
   if (minMembers !== undefined) patch.minMembers = Number(minMembers) || 1;
   if (maxMembers !== undefined) patch.maxMembers = maxMembers != null ? Number(maxMembers) : null;
   await db.update(packagesTable).set(patch).where(eq(packagesTable.id, String(req.params.id)));

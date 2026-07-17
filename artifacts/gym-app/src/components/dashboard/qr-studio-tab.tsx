@@ -6,7 +6,7 @@ import {
   Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint, Search,
   Pencil, Check, X as XIcon, DoorOpen, Zap, Wifi, WifiOff, ImageOff,
-  Link2, UserCheck,
+  Link2, UserCheck, Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
-import { PACKAGES, usePackages, addDuration, type PackageDef } from "@/lib/packages-store";
+import { PACKAGES, usePackages, addDuration, isWalkIn, type PackageDef } from "@/lib/packages-store";
+
+interface DiscountDef {
+  id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
+  startDate?: string | null; endDate?: string | null; appliesTo?: string[];
+}
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -209,12 +214,18 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const handleSelectPackage = (p: PackageDef) => {
     setSelectedPackageName(p.name);
     setEndDate(addDuration(startDate || today, p));
-    if (!amountEditedRef.current) setPaymentAmount(String(p.price + registrationFee));
+    setSelectedDiscountId(null);
+    amountEditedRef.current = false;
+    const regFee = isWalkIn(p) ? 0 : registrationFee;
+    setPaymentAmount(String(p.price + regFee));
   };
 
   const queryClient = useQueryClient();
   const { data: settings } = useGetSettings();
   const registrationFee = settings?.registrationFee ?? 200;
+  const isSelectedWalkIn = pkg ? isWalkIn(pkg) : false;
+  const effectiveRegFee = isSelectedWalkIn ? 0 : registrationFee;
+  const allDiscounts: DiscountDef[] = ((settings as unknown as { discounts?: DiscountDef[] })?.discounts ?? []);
   const updateSettingsMutation = useUpdateSettings({
     mutation: {
       onSuccess: (data) => {
@@ -242,11 +253,26 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentAmount, setPaymentAmount] = useState("");
   const amountEditedRef = useRef(false);
+
+  // Discount — declared before the useEffect that uses discountAmount
+  const [selectedDiscountId, setSelectedDiscountId] = useState<string | null>(null);
+  const availableDiscounts = allDiscounts.filter((d) => {
+    if (!d.active || isSelectedWalkIn) return false;
+    if (d.startDate && d.startDate > today) return false;
+    if (d.endDate && d.endDate < today) return false;
+    if (d.appliesTo && d.appliesTo.length > 0 && pkg?.id) return d.appliesTo.includes(pkg.id);
+    return true;
+  });
+  const selectedDiscount = availableDiscounts.find((d) => d.id === selectedDiscountId) ?? null;
+  const discountAmount = selectedDiscount
+    ? selectedDiscount.type === "percent" ? Math.round(pkgPrice * selectedDiscount.value / 100) : selectedDiscount.value
+    : 0;
+
   useEffect(() => {
     if (!amountEditedRef.current) {
-      setPaymentAmount(String(pkgPrice + registrationFee));
+      setPaymentAmount(String(pkgPrice + effectiveRegFee - discountAmount));
     }
-  }, [pkgPrice, registrationFee]);
+  }, [pkgPrice, effectiveRegFee, discountAmount]);
   const [paymentRef, setPaymentRef] = useState("");
   const [cashReceived, setCashReceived] = useState("");
   const [approving, setApproving] = useState(false);
@@ -337,7 +363,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           endDate,
           paymentMethod,
           paymentAmount: Number(paymentAmount),
-          registrationFeeCharged: registrationFee,
+          registrationFeeCharged: effectiveRegFee,
           paymentRef,
           packageName: selectedPackageName,
           ...(primaryMemberId ? { primaryMemberId } : {}),
@@ -347,7 +373,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
       const result = await res.json();
       setNewMember(result.member ?? null);
       setAutoLinkedPayer(result.autoLinkedPayerName ?? null);
-      setChargedRegFee(registrationFee);
+      setChargedRegFee(effectiveRegFee);
       setApproved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -766,17 +792,46 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               </div>
             ) : (
               <div className="flex items-center gap-1.5">
-                <span className="text-foreground font-bold">GH₵{registrationFee.toLocaleString()}</span>
-                <button onClick={() => { setFeeInput(String(registrationFee)); setEditingFee(true); }}
-                  title="Edit default registration fee" className="text-muted-foreground/50 hover:text-primary">
-                  <Pencil className="h-3 w-3" />
-                </button>
+                {isSelectedWalkIn ? (
+                  <span className="text-sky-400 font-bold font-mono text-xs">GH₵0 — walk-in waiver</span>
+                ) : (
+                  <>
+                    <span className="text-foreground font-bold">GH₵{registrationFee.toLocaleString()}</span>
+                    <button onClick={() => { setFeeInput(String(registrationFee)); setEditingFee(true); }}
+                      title="Edit default registration fee" className="text-muted-foreground/50 hover:text-primary">
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
+
+          {/* Discount row */}
+          {!isSelectedWalkIn && availableDiscounts.length > 0 && (
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="text-muted-foreground flex items-center gap-1"><Tag className="h-3 w-3" /> Discount</span>
+              <select value={selectedDiscountId ?? ""} onChange={(e) => setSelectedDiscountId(e.target.value || null)}
+                className="h-7 rounded-none border border-border bg-background font-mono text-xs px-2 focus:border-primary focus:outline-none text-foreground">
+                <option value="">None</option>
+                {availableDiscounts.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.type === "percent" ? `${d.value}%` : `GH₵${d.value}`} off)
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {discountAmount > 0 && (
+            <div className="flex items-center justify-between text-xs font-mono text-emerald-400">
+              <span>Discount applied</span>
+              <span>− GH₵{discountAmount.toLocaleString()}</span>
+            </div>
+          )}
+
           <div className="flex items-center justify-between text-xs font-mono pt-1.5 border-t border-border/50">
             <span className="text-muted-foreground">Suggested Total</span>
-            <span className="text-primary font-bold">GH₵{(pkgPrice + registrationFee).toLocaleString()}</span>
+            <span className="text-primary font-bold">GH₵{Math.max(0, pkgPrice + effectiveRegFee - discountAmount).toLocaleString()}</span>
           </div>
         </div>
 
@@ -787,7 +842,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
             </label>
             <Input type="number" value={paymentAmount} onChange={(e) => { amountEditedRef.current = true; setPaymentAmount(e.target.value); }}
-              placeholder={String(pkgPrice + registrationFee)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+              placeholder={String(Math.max(0, pkgPrice + effectiveRegFee - discountAmount))} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
           </div>
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">

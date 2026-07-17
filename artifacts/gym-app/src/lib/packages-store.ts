@@ -4,11 +4,12 @@ export interface PackageDef {
   id?: string;
   name: string;
   price: number;
+  renewalPrice?: number | null;  // walk-in: different price for renewals
   months: number;
   duration?: number;
   features?: string[];
   active?: boolean;
-  packageType?: "individual" | "group";
+  packageType?: "individual" | "group" | "walkin";
   minMembers?: number;
   maxMembers?: number | null;
 }
@@ -39,18 +40,20 @@ export async function loadPackages(force = false): Promise<void> {
       PACKAGES.length = 0;
       PACKAGES.push(
         ...active.map((p: {
-          id: string; name: string; price: number; months: number; duration?: number;
+          id: string; name: string; price: number; renewalPrice?: number | null;
+          months: number; duration?: number;
           features?: string[]; active?: boolean;
           packageType?: string; minMembers?: number; maxMembers?: number | null;
         }) => ({
           id: p.id,
           name: p.name,
           price: Number(p.price) || 0,
+          renewalPrice: p.renewalPrice != null ? Number(p.renewalPrice) : null,
           months: Number(p.months) ?? 0,
           duration: Number(p.duration) || 1,
           features: p.features ?? [],
           active: p.active,
-          packageType: (p.packageType === "group" ? "group" : "individual") as "individual" | "group",
+          packageType: (p.packageType === "group" ? "group" : p.packageType === "walkin" ? "walkin" : "individual") as PackageDef["packageType"],
           minMembers: Number(p.minMembers) || 1,
           maxMembers: p.maxMembers != null ? Number(p.maxMembers) : null,
         })),
@@ -62,6 +65,16 @@ export async function loadPackages(force = false): Promise<void> {
     }
   })();
   return loadPromise;
+}
+
+/** Returns true if the package is a walk-in (daily) pass. */
+export function isWalkIn(pkg: PackageDef): boolean {
+  return pkg.packageType === "walkin";
+}
+
+/** Effective price for renewals: uses renewalPrice if set, otherwise price. */
+export function renewalPrice(pkg: PackageDef): number {
+  return pkg.renewalPrice != null ? pkg.renewalPrice : pkg.price;
 }
 
 /** Calculate end date from a start date + package definition. */

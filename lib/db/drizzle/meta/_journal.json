@@ -22,6 +22,13 @@
       "when": 1752364800000,
       "tag": "0002_add_date_of_birth",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1752796800000,
+      "tag": "0003_walk_in_renewal",
+      "breakpoints": true
     }
   ]
 }

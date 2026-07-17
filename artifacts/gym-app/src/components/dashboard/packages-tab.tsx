@@ -12,12 +12,13 @@ import {
 
 /* ── Types ───────────────────────────────────────────────────────────────── */
 interface Pkg {
-  id: string; name: string; price: number; duration: number;
+  id: string; name: string; price: number; renewalPrice?: number | null; duration: number;
   months: number; features: string[]; active: boolean; enrolled?: number;
-  packageType: "individual" | "group"; minMembers: number; maxMembers: number | null;
+  packageType: "individual" | "group" | "walkin"; minMembers: number; maxMembers: number | null;
 }
 interface DiscountDef {
   id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
+  startDate?: string | null; endDate?: string | null; appliesTo?: string[];
 }
 interface FeeSettings {
   registrationFee: number;
@@ -26,11 +27,11 @@ interface FeeSettings {
 }
 
 const EMPTY_PKG: Omit<Pkg, "id" | "enrolled"> = {
-  name: "", price: 0, duration: 30, months: 1, features: [], active: true,
+  name: "", price: 0, renewalPrice: null, duration: 30, months: 1, features: [], active: true,
   packageType: "individual", minMembers: 1, maxMembers: null,
 };
 const EMPTY_DISCOUNT: Omit<DiscountDef, "id"> = {
-  name: "", type: "percent", value: 0, active: true,
+  name: "", type: "percent", value: 0, active: true, startDate: null, endDate: null, appliesTo: [],
 };
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
@@ -99,7 +100,9 @@ function PackageDialog({ open, onClose, initial, onSave }: {
   useEffect(() => {
     if (open) {
       setForm({
-        name: initial.name, price: initial.price, duration: initial.duration,
+        name: initial.name, price: initial.price,
+        renewalPrice: initial.renewalPrice ?? null,
+        duration: initial.duration,
         months: initial.months, features: [...initial.features], active: initial.active,
         packageType: initial.packageType ?? "individual",
         minMembers: initial.minMembers ?? 1,
@@ -139,15 +142,20 @@ function PackageDialog({ open, onClose, initial, onSave }: {
           {/* Package type selector — always shown so existing packages can be reclassified */}
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
-            <div className="grid grid-cols-2 gap-1">
-              {(["individual", "group"] as const).map((t) => (
-                <button key={t} onClick={() => {
-                  set("packageType", t);
-                  if (t === "individual") { set("minMembers", 1); set("maxMembers", null); }
-                  else { set("minMembers", 2); set("maxMembers", null); }
+            <div className="grid grid-cols-3 gap-1">
+              {([
+                { key: "individual", label: "👤 Individual" },
+                { key: "group",      label: "👥 Group / Family" },
+                { key: "walkin",     label: "🚶 Walk-in" },
+              ] as const).map(({ key, label }) => (
+                <button key={key} onClick={() => {
+                  set("packageType", key);
+                  if (key === "group") { set("minMembers", 2); set("maxMembers", null); }
+                  else { set("minMembers", 1); set("maxMembers", key === "individual" ? 1 : null); }
+                  if (key !== "walkin") set("renewalPrice", null);
                 }}
-                  className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.packageType === t ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
-                  {t === "individual" ? "👤 Individual" : "👥 Group / Family"}
+                  className={`h-9 rounded-none border text-xs font-mono transition-colors ${form.packageType === key ? "bg-primary/10 border-primary text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}>
+                  {label}
                 </button>
               ))}
             </div>
@@ -157,13 +165,15 @@ function PackageDialog({ open, onClose, initial, onSave }: {
             <div className="col-span-2 space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Name *</label>
               <Input value={form.name} onChange={(e) => set("name", e.target.value)}
-                placeholder={form.packageType === "group" ? "e.g. Family of Two" : "e.g. Monthly Basic"}
+                placeholder={form.packageType === "group" ? "e.g. Family of Two" : form.packageType === "walkin" ? "e.g. Walk-In" : "e.g. Monthly Basic"}
                 className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Price (GH₵) *</label>
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                {form.packageType === "walkin" ? "New Member Price (GH₵) *" : "Price (GH₵) *"}
+              </label>
               <Input type="number" value={form.price || ""} onChange={(e) => set("price", Number(e.target.value))}
-                placeholder="e.g. 2500" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+                placeholder={form.packageType === "walkin" ? "e.g. 80" : "e.g. 2500"} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
             <div className="space-y-1.5">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Duration (days) *</label>
@@ -172,6 +182,18 @@ function PackageDialog({ open, onClose, initial, onSave }: {
                 placeholder="e.g. 30" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
           </div>
+
+          {/* Walk-in renewal price */}
+          {form.packageType === "walkin" && (
+            <div className="space-y-1.5 border border-sky-400/20 bg-sky-400/5 rounded-sm p-3">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-sky-400/80">Renewal Price (GH₵)</label>
+              <Input type="number" value={form.renewalPrice ?? ""} onChange={(e) => set("renewalPrice", e.target.value ? Number(e.target.value) : null)}
+                placeholder="e.g. 70 (leave blank to use new member price)"
+                className="bg-background border-sky-400/20 font-mono text-sm focus-visible:border-sky-400" />
+              <p className="text-[10px] font-mono text-muted-foreground">Walk-in renewals use this price instead of the new member price.</p>
+              <p className="text-[10px] font-mono text-amber-400/80">⚠ Walk-in members are never charged a registration fee and are excluded from discounts.</p>
+            </div>
+          )}
 
           {/* Group-specific fields */}
           {form.packageType === "group" && (
@@ -223,20 +245,33 @@ function PackageDialog({ open, onClose, initial, onSave }: {
 }
 
 /* ── Discount dialog ─────────────────────────────────────────────────────── */
-function DiscountDialog({ open, onClose, initial, onSave }: {
+function DiscountDialog({ open, onClose, initial, onSave, packages = [] }: {
   open: boolean; onClose: () => void;
   initial: Omit<DiscountDef, "id"> | DiscountDef;
   onSave: (data: Omit<DiscountDef, "id">) => Promise<void>;
+  packages?: Pkg[];
 }) {
   const [form, setForm] = useState({ ...EMPTY_DISCOUNT });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) { setForm({ name: initial.name, type: initial.type, value: initial.value, active: initial.active }); setError(null); }
+    if (open) {
+      setForm({
+        name: initial.name, type: initial.type, value: initial.value, active: initial.active,
+        startDate: initial.startDate ?? null, endDate: initial.endDate ?? null,
+        appliesTo: initial.appliesTo ?? [],
+      });
+      setError(null);
+    }
   }, [open, initial]);
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
+
+  const togglePkg = (id: string) => {
+    const cur = form.appliesTo ?? [];
+    set("appliesTo", cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  };
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError("Discount name is required"); return; }
@@ -249,10 +284,12 @@ function DiscountDialog({ open, onClose, initial, onSave }: {
   };
 
   const isEdit = "id" in initial;
+  const pkgOptions = packages.filter((p) => p.packageType !== "walkin" && p.active !== false);
+  const appliesToAll = !form.appliesTo || form.appliesTo.length === 0;
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-md bg-card border-primary/20">
+      <DialogContent className="max-w-md bg-card border-primary/20 max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-display text-primary tracking-wide flex items-center gap-2">
             <Tag className="h-4 w-4" /> {isEdit ? "Edit Discount" : "New Discount"}
@@ -262,7 +299,7 @@ function DiscountDialog({ open, onClose, initial, onSave }: {
           <div className="space-y-1.5">
             <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Discount Name *</label>
             <Input value={form.name} onChange={(e) => set("name", e.target.value)}
-              placeholder="e.g. Student Discount, Promo Code" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+              placeholder="e.g. Student Discount, Early Bird" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -286,6 +323,47 @@ function DiscountDialog({ open, onClose, initial, onSave }: {
                 className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
             </div>
           </div>
+
+          {/* Validity window */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Validity Window (optional)</label>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <p className="text-[10px] font-mono text-muted-foreground/70">From</p>
+                <Input type="date" value={form.startDate ?? ""} onChange={(e) => set("startDate", e.target.value || null)}
+                  className="bg-background border-border font-mono text-xs [color-scheme:dark] focus-visible:border-primary" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-[10px] font-mono text-muted-foreground/70">Until</p>
+                <Input type="date" value={form.endDate ?? ""} onChange={(e) => set("endDate", e.target.value || null)}
+                  className="bg-background border-border font-mono text-xs [color-scheme:dark] focus-visible:border-primary" />
+              </div>
+            </div>
+            <p className="text-[10px] font-mono text-muted-foreground/60">Leave blank for no expiry.</p>
+          </div>
+
+          {/* Package applicability */}
+          {pkgOptions.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Applies To</label>
+              <div className="border border-border rounded-sm divide-y divide-border/50">
+                <button onClick={() => set("appliesTo", [])}
+                  className={`w-full h-8 text-left px-3 text-xs font-mono transition-colors ${appliesToAll ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-primary/5"}`}>
+                  {appliesToAll ? "✓ " : ""}All non-walk-in packages
+                </button>
+                {pkgOptions.map((p) => {
+                  const sel = (form.appliesTo ?? []).includes(p.id ?? "");
+                  return (
+                    <button key={p.id} onClick={() => togglePkg(p.id ?? "")}
+                      className={`w-full h-8 text-left px-3 text-xs font-mono transition-colors ${sel ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-primary/5"}`}>
+                      {sel ? "✓ " : ""}{p.name}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] font-mono text-muted-foreground/60">Walk-in packages are always excluded.</p>
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <button onClick={() => set("active", !form.active)}
@@ -317,6 +395,7 @@ function DiscountDialog({ open, onClose, initial, onSave }: {
 /* ── Fees & Discounts panel ──────────────────────────────────────────────── */
 function FeesPanel() {
   const [fees, setFees] = useState<FeeSettings>({ registrationFee: 200, taxRate: 0, discounts: [] });
+  const [pkgList, setPkgList] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [editRegFee, setEditRegFee] = useState(false);
@@ -330,8 +409,9 @@ function FeesPanel() {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await apiFetch("/api/settings");
+      const [data, pkgData] = await Promise.all([apiFetch("/api/settings"), apiFetch("/api/packages")]);
       setFees({ registrationFee: data.registrationFee ?? 200, taxRate: data.taxRate ?? 0, discounts: data.discounts ?? [] });
+      setPkgList(pkgData.packages ?? []);
     } catch { /* silent */ }
     finally { setLoading(false); }
   };
@@ -498,12 +578,26 @@ function FeesPanel() {
                       {d.active ? "ACTIVE" : "OFF"}
                     </Badge>
                   </div>
-                  <div className="flex items-center gap-2 mt-0.5">
+                  <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                     <span className="text-xs font-mono text-muted-foreground">
                       {d.type === "percent" ? `${d.value}% off` : `GH₵${d.value.toLocaleString()} off`}
                     </span>
-                    <span className="text-muted-foreground/30 text-xs">·</span>
-                    <span className="text-[10px] font-mono text-muted-foreground uppercase">{d.type}</span>
+                    {(d.startDate || d.endDate) && (
+                      <>
+                        <span className="text-muted-foreground/30 text-xs">·</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          {d.startDate && d.endDate ? `${d.startDate} → ${d.endDate}` : d.startDate ? `from ${d.startDate}` : `until ${d.endDate}`}
+                        </span>
+                      </>
+                    )}
+                    {d.appliesTo && d.appliesTo.length > 0 && (
+                      <>
+                        <span className="text-muted-foreground/30 text-xs">·</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">
+                          {d.appliesTo.length} pkg{d.appliesTo.length !== 1 ? "s" : ""}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -528,9 +622,9 @@ function FeesPanel() {
       </div>
 
       {/* Discount dialogs */}
-      <DiscountDialog open={discountOpen} onClose={() => setDiscountOpen(false)} initial={EMPTY_DISCOUNT} onSave={handleAddDiscount} />
+      <DiscountDialog open={discountOpen} onClose={() => setDiscountOpen(false)} initial={EMPTY_DISCOUNT} onSave={handleAddDiscount} packages={pkgList} />
       {editDiscount && (
-        <DiscountDialog open={!!editDiscount} onClose={() => setEditDiscount(null)} initial={editDiscount} onSave={handleEditDiscount} />
+        <DiscountDialog open={!!editDiscount} onClose={() => setEditDiscount(null)} initial={editDiscount} onSave={handleEditDiscount} packages={pkgList} />
       )}
 
       {/* Delete discount confirmation */}
@@ -558,32 +652,46 @@ function FeesPanel() {
 function PkgCard({ pkg, onEdit, onDelete, isGroup }: {
   pkg: Pkg; onEdit: () => void; onDelete: () => void; isGroup?: boolean;
 }) {
+  const isWalkInPkg = pkg.packageType === "walkin";
   const sizeLabel = isGroup
     ? pkg.maxMembers
       ? pkg.minMembers === pkg.maxMembers ? `${pkg.minMembers} members` : `${pkg.minMembers}–${pkg.maxMembers} members`
       : `${pkg.minMembers}+ members`
     : null;
 
+  const accentCls = isWalkInPkg ? "border-sky-400/30 bg-sky-400/5"
+    : isGroup ? "border-amber-400/30 bg-amber-400/5"
+    : "border-border bg-card";
+  const textCls = isWalkInPkg ? "text-sky-400" : isGroup ? "text-amber-400" : "text-primary";
+
   return (
-    <div className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? (isGroup ? "border-amber-400/30 bg-amber-400/5" : "border-border bg-card") : "border-border/40 bg-card/50 opacity-60"}`}>
+    <div className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? accentCls : "border-border/40 bg-card/50 opacity-60"}`}>
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-2">
-          <Package className={`h-4 w-4 ${isGroup ? "text-amber-400" : "text-primary"}`} />
+          <Package className={`h-4 w-4 ${textCls}`} />
           <span className="font-display font-bold text-foreground">{pkg.name}</span>
         </div>
         <div className="flex items-center gap-1.5">
+          {isWalkInPkg && (
+            <Badge className="rounded-none text-[10px] font-mono bg-sky-400/10 text-sky-400 border border-sky-400/30">WALK-IN</Badge>
+          )}
           {sizeLabel && (
             <Badge className="rounded-none text-[10px] font-mono bg-amber-400/10 text-amber-400 border border-amber-400/30">{sizeLabel}</Badge>
           )}
           <Badge variant={pkg.active ? "default" : "secondary"}
-            className={`rounded-none text-xs font-mono ${pkg.active ? (isGroup ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : "bg-primary/20 text-primary border border-primary/40") : ""}`}>
+            className={`rounded-none text-xs font-mono ${pkg.active ? (isWalkInPkg ? "bg-sky-400/20 text-sky-400 border border-sky-400/40" : isGroup ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : "bg-primary/20 text-primary border border-primary/40") : ""}`}>
             {pkg.active ? "ACTIVE" : "INACTIVE"}
           </Badge>
         </div>
       </div>
       <div className="flex items-baseline gap-1">
-        <span className={`text-2xl font-display font-bold ${isGroup ? "text-amber-400" : "text-secondary"}`}>GH₵{pkg.price.toLocaleString()}</span>
+        <span className={`text-2xl font-display font-bold ${isWalkInPkg ? "text-sky-400" : isGroup ? "text-amber-400" : "text-secondary"}`}>
+          GH₵{pkg.price.toLocaleString()}
+        </span>
         <span className="text-xs text-muted-foreground font-mono">/ {pkg.duration}d</span>
+        {isWalkInPkg && pkg.renewalPrice != null && (
+          <span className="text-xs font-mono text-sky-400/60 ml-2">renewal: GH₵{pkg.renewalPrice}</span>
+        )}
       </div>
       {pkg.features.length > 0 && (
         <ul className="space-y-1">
@@ -619,7 +727,7 @@ export default function PackagesTab() {
   const [tab, setTab] = useState<"packages" | "fees">("packages");
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
-  const [addPkgType, setAddPkgType] = useState<"individual" | "group" | null>(null);
+  const [addPkgType, setAddPkgType] = useState<"individual" | "group" | "walkin" | null>(null);
   const [editPkg, setEditPkg] = useState<Pkg | null>(null);
   const [deletePkg, setDeletePkg] = useState<Pkg | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -655,11 +763,13 @@ export default function PackagesTab() {
     finally { setDeleting(false); }
   };
 
-  const individualPkgs = packages.filter((p) => p.packageType !== "group");
+  const individualPkgs = packages.filter((p) => p.packageType === "individual");
+  const walkInPkgs = packages.filter((p) => p.packageType === "walkin");
   const groupPkgs = packages.filter((p) => p.packageType === "group");
 
   const newIndividualBase: Omit<Pkg, "id" | "enrolled"> = { ...EMPTY_PKG, packageType: "individual", minMembers: 1, maxMembers: 1 };
   const newGroupBase: Omit<Pkg, "id" | "enrolled"> = { ...EMPTY_PKG, packageType: "group", minMembers: 2, maxMembers: null };
+  const newWalkInBase: Omit<Pkg, "id" | "enrolled"> = { ...EMPTY_PKG, packageType: "walkin", duration: 1, months: 0, minMembers: 1, maxMembers: 1 };
 
   return (
     <div className="space-y-6">
@@ -730,6 +840,39 @@ export default function PackagesTab() {
                 )}
               </div>
 
+              {/* ── Walk-in Packages ───────────────────────────────────── */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+                      <Package className="h-3.5 w-3.5 text-sky-400" />
+                      <span className="text-sky-400">Walk-in Packages</span>
+                    </div>
+                    <p className="text-[11px] font-mono text-muted-foreground/60 mt-0.5">
+                      Daily or short-term passes — zero registration fee, excluded from discounts
+                    </p>
+                  </div>
+                  <Button size="sm" onClick={() => setAddPkgType("walkin")}
+                    className="bg-sky-400 text-black hover:bg-sky-400/90 font-display tracking-wider uppercase rounded-none text-xs">
+                    <Plus className="h-3.5 w-3.5 mr-1.5" /> New Walk-in
+                  </Button>
+                </div>
+                {walkInPkgs.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center h-32 gap-3 border border-dashed border-sky-400/20 rounded-sm bg-sky-400/5">
+                    <Package className="h-8 w-8 text-sky-400/20" />
+                    <div className="text-xs font-mono text-muted-foreground">No walk-in packages yet</div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {walkInPkgs.map((pkg) => (
+                      <PkgCard key={pkg.id} pkg={pkg}
+                        onEdit={() => setEditPkg(pkg)}
+                        onDelete={() => { setDeletePkg(pkg); setDeleteError(null); }} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* ── Group & Family Packages ────────────────────────────── */}
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -768,7 +911,7 @@ export default function PackagesTab() {
           <PackageDialog
             open={addPkgType !== null}
             onClose={() => setAddPkgType(null)}
-            initial={addPkgType === "group" ? newGroupBase : newIndividualBase}
+            initial={addPkgType === "group" ? newGroupBase : addPkgType === "walkin" ? newWalkInBase : newIndividualBase}
             onSave={handleCreate}
           />
           {editPkg && (
