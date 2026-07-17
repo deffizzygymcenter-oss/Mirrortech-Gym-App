@@ -4,7 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
 import { isEmailConfigured } from "../lib/email.js";
-import { isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
+import { isSmsConfigured } from "../lib/sms.js";
 import { sendRenewalReminder, type RenewalMember } from "../lib/notifications.js";
 import {
   readScheduleConfig, writeScheduleConfig, computeNextRun,
@@ -32,18 +32,11 @@ function daysUntil(dateStr: string): number {
 /* ── GET /api/notifications/config ─────────────────────────────────────── */
 router.get("/notifications/config", async (_req: Request, res: Response) => {
   const emailOk = isEmailConfigured();
-  const whatsappOk = isWhatsAppCloudConfigured();
-  const fonnteOk = !!process.env.FONNTE_TOKEN;
-  const [gymName, templateName] = await Promise.all([
-    import("../lib/notifications.js").then((m) => m.getGymName()),
-    import("../lib/notifications.js").then((m) => m.getWhatsAppTemplateName()),
-  ]);
+  const smsOk = isSmsConfigured();
+  const gymName = await import("../lib/notifications.js").then((m) => m.getGymName());
   res.json({
     email: emailOk,
-    whatsapp: whatsappOk,
-    fonnte: fonnteOk,
-    whatsappReady: whatsappOk || fonnteOk,   /* true when ANY WhatsApp path is configured */
-    whatsappTemplateConfigured: !!templateName,
+    sms: smsOk,
     gymName,
   });
 });
@@ -102,7 +95,7 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     subject = "Membership Renewal Reminder — {name}",
   } = req.body as {
     memberIds: string[];
-    channels: ("email" | "whatsapp")[];
+    channels: ("email" | "sms")[];
     message: string;
     subject?: string;
   };
@@ -116,8 +109,8 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
     name: string;
     emailOk?: boolean;
     emailError?: string;
-    waOk?: boolean;
-    waError?: string;
+    smsOk?: boolean;
+    smsError?: string;
   }[] = [];
 
   for (const id of memberIds) {
@@ -150,13 +143,12 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
 
     const emailOk = renewalResult.emailOk;
     const emailError = renewalResult.emailError;
-    const waOk = renewalResult.waOk;
-    const waError = renewalResult.waError;
-    const waMessageId = renewalResult.waMessageId;
+    const smsOk = renewalResult.smsOk;
+    const smsError = renewalResult.smsError;
 
     const oks = [
       channels.includes("email") ? emailOk : undefined,
-      channels.includes("whatsapp") ? waOk : undefined,
+      channels.includes("sms") ? smsOk : undefined,
     ].filter((v) => v !== undefined) as boolean[];
     const anyOk = oks.some(Boolean);
     const allOk = oks.length > 0 && oks.every(Boolean);
@@ -170,13 +162,12 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
       sentAt: new Date().toISOString(),
       status: allOk ? "ok" : allFail ? "failed" : "partial",
       emailOk,
-      error: emailError,
-      waOk,
-      waError,
-      waMessageId,
+      error: emailError ?? smsError,
+      waOk: smsOk,
+      waError: smsError,
     });
 
-    results.push({ memberId: member.id, name: member.name, emailOk, emailError, waOk, waError });
+    results.push({ memberId: member.id, name: member.name, emailOk, emailError, smsOk, smsError });
     await new Promise((r) => setTimeout(r, 150));
   }
 

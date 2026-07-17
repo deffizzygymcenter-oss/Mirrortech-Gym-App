@@ -25,7 +25,7 @@ export interface ScheduleConfig {
   hour: number;
   minute: number;
   days: number;
-  channels: ("email" | "whatsapp" | "sms")[];
+  channels: ("email" | "sms")[];
   message: string;
   subject: string;
   lastRun: string | null;
@@ -187,44 +187,22 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
     const renderedMsg = renderTemplate(config.message, member);
     const renderedSubject = renderTemplate(config.subject, member);
 
-    // Derive the channels that sendRenewalReminder understands (email + whatsapp only)
-    const coreChannels = config.channels.filter(
-      (c): c is "email" | "whatsapp" => c === "email" || c === "whatsapp"
-    );
+    // sendRenewalReminder handles email + sms natively
     const result = await sendRenewalReminder(
       member as RenewalMember,
-      coreChannels,
+      config.channels,
       renderedSubject,
       renderedMsg
     );
 
     const emailOk = result.emailOk;
     const emailError = result.emailError;
-    const waOk = result.waOk;
-    const waError = result.waError;
-    const waMessageId = result.waMessageId;
-
-    // SMS channel — fire-and-forget via Arkesel
-    let smsOk: boolean | undefined;
-    let smsError: string | undefined;
-    if (config.channels.includes("sms") && isSmsConfigured() && member.phone) {
-      const expDate = member.endDate
-        ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
-        : "—";
-      const days = daysUntil(member.endDate);
-      const smsBody =
-        `Hi ${member.name || "Member"}, your ${member.packageName || "membership"} at Deffizzy Gym ` +
-        `expires on ${expDate} (${Math.max(days, 0)} day(s) left). ` +
-        `Please renew to keep your access. - Deffizzy Gym`;
-      const smsResult = await sendSms(member.phone, smsBody);
-      smsOk = smsResult.ok;
-      smsError = smsResult.error;
-    }
+    const smsOk = result.smsOk;
+    const smsError = result.smsError;
 
     const activeChannels = config.channels;
     const oks = [
       activeChannels.includes("email") ? emailOk : undefined,
-      activeChannels.includes("whatsapp") ? waOk : undefined,
       activeChannels.includes("sms") ? smsOk : undefined,
     ].filter((v) => v !== undefined) as boolean[];
     const anyOk = oks.some(Boolean);
@@ -245,9 +223,8 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
       status,
       emailOk,
       error: emailError ?? smsError,
-      waOk,
-      waError,
-      waMessageId,
+      waOk: smsOk,
+      waError: smsError,
     });
 
     await new Promise((r) => setTimeout(r, 150));
@@ -274,7 +251,7 @@ export interface BirthdayConfig {
   enabled: boolean;
   hour: number;
   minute: number;
-  channels: ("email" | "whatsapp")[];
+  channels: ("email" | "sms")[];
   message: string;
   subject: string;
   lastRun: string | null;
@@ -284,7 +261,7 @@ export interface BirthdayConfig {
 
 export interface PaymentConfig {
   enabled: boolean;
-  channels: ("email" | "whatsapp")[];
+  channels: ("email" | "sms")[];
   message: string;
   subject: string;
 }
@@ -293,7 +270,7 @@ const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
   enabled: false,
   hour: 8,
   minute: 0,
-  channels: ["email", "whatsapp"],
+  channels: ["email", "sms"],
   message: "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at Deffizzy Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The Deffizzy Gym Team",
   subject: "Happy Birthday {name}! 🎂 From Deffizzy Gym",
   lastRun: null,
@@ -303,7 +280,7 @@ const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
 
 const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   enabled: true,
-  channels: ["email", "whatsapp"],
+  channels: ["email", "sms"],
   message: "Hi {name}! 🏋️\n\nThank you for your payment at Deffizzy Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing Deffizzy Gym! 💪",
   subject: "Payment Receipt — Deffizzy Gym",
 };
@@ -383,20 +360,21 @@ export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): 
       }
     }
 
-    if (config.channels.includes("whatsapp")) {
+    if (config.channels.includes("sms")) {
       if (!member.phone) { waError = "No phone on file"; }
       else {
         try {
-          const { sendWhatsApp } = await import("./lib/whatsapp.js");
-          await sendWhatsApp(member.phone, renderedMsg);
-          waOk = true;
+          const { sendSms } = await import("./lib/sms.js");
+          const result = await sendSms(member.phone, renderedMsg);
+          waOk = result.ok;
+          waError = result.error;
         } catch (e) { waError = (e as Error).message; }
       }
     }
 
     const oks = [
       config.channels.includes("email") ? emailOk : undefined,
-      config.channels.includes("whatsapp") ? waOk : undefined,
+      config.channels.includes("sms") ? waOk : undefined,
     ].filter((v) => v !== undefined) as boolean[];
     const allOk = oks.length > 0 && oks.every(Boolean);
     const allFailed = oks.length > 0 && oks.every((ok) => !ok);

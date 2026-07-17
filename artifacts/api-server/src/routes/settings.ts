@@ -8,7 +8,8 @@ export interface AppSettings {
   taxRate: number;
   discounts: DiscountDef[];
   gymName: string;
-  whatsappTemplateName: string;
+  /** Arkesel sender ID — stored in the whatsapp_template_name DB column */
+  smsSenderId: string;
 }
 
 const SETTINGS_ID = "global";
@@ -25,14 +26,15 @@ async function loadSettings(): Promise<AppSettings> {
   const rows = await db.select().from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (!rows.length) {
     await db.insert(appSettingsTable).values({ id: SETTINGS_ID }).onConflictDoNothing();
-    return { registrationFee: 200, taxRate: 0, discounts: [], gymName: "", whatsappTemplateName: "" };
+    return { registrationFee: 200, taxRate: 0, discounts: [], gymName: "", smsSenderId: "" };
   }
   return {
     registrationFee: Number(rows[0].registrationFee ?? 0),
     taxRate: Number(rows[0].taxRate ?? 0),
     discounts: (rows[0].discounts as DiscountDef[]) ?? [],
     gymName: (rows[0] as { gymName?: string }).gymName ?? "",
-    whatsappTemplateName: (rows[0] as { whatsappTemplateName?: string }).whatsappTemplateName ?? "",
+    // whatsappTemplateName column repurposed as the Arkesel sender ID
+    smsSenderId: (rows[0] as { whatsappTemplateName?: string }).whatsappTemplateName ?? "",
   };
 }
 
@@ -62,7 +64,8 @@ router.put("/settings", requireStaff, async (req: Request, res: Response) => {
   if (body.taxRate !== undefined) patch.taxRate = String(Number(body.taxRate));
   if (body.discounts !== undefined) patch.discounts = JSON.stringify(body.discounts);
   if (body.gymName !== undefined) patch.gymName = String(body.gymName).trim();
-  if (body.whatsappTemplateName !== undefined) patch.whatsappTemplateName = String(body.whatsappTemplateName).trim();
+  // smsSenderId is saved into the whatsappTemplateName DB column
+  if (body.smsSenderId !== undefined) patch.whatsappTemplateName = String(body.smsSenderId).trim();
 
   const rows = await db.select({ id: appSettingsTable.id }).from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
   if (rows.length) {
@@ -74,7 +77,7 @@ router.put("/settings", requireStaff, async (req: Request, res: Response) => {
       taxRate: String(body.taxRate ?? current.taxRate),
       discounts: body.discounts ?? current.discounts,
       gymName: body.gymName ?? current.gymName,
-      whatsappTemplateName: body.whatsappTemplateName ?? current.whatsappTemplateName,
+      whatsappTemplateName: body.smsSenderId ?? current.smsSenderId,
       updatedAt: new Date(),
     });
   }

@@ -1,42 +1,33 @@
 /**
- * Notification helpers — renewal reminders via Meta WhatsApp Cloud API.
+ * Notification helpers — renewal reminders via email and Arkesel SMS.
  *
- * WhatsApp renewal messages use Meta-approved templates (no session expiry,
- * official Business Platform). The template receives three positional params:
- *   {{1}} member name
- *   {{2}} expiry date  (e.g. "16 July 2026")
- *   {{3}} gym name
- *
- * Fonnte / Twilio (sendWhatsApp) remain the delivery path for free-form
- * messages such as birthday greetings and payment receipts.
+ * WhatsApp (Meta Cloud API / Fonnte / Twilio) has been removed.
+ * SMS is now the only non-email channel, delivered via Arkesel.
  */
 
 import { sendEmail, isEmailConfigured } from "./email.js";
-import {
-  sendWhatsAppTemplate,
-  isWhatsAppCloudConfigured,
-  getRenewalTemplateName,
-} from "./whatsapp.js";
+import { sendSms, isSmsConfigured } from "./sms.js";
 import { db, appSettingsTable, eq } from "@workspace/db";
 
 /* ── DB-backed notification settings ─────────────────────────────────────── */
 
 const SETTINGS_ID = "global";
 
-async function loadNotificationSettings(): Promise<{ gymName: string; whatsappTemplateName: string }> {
+async function loadNotificationSettings(): Promise<{ gymName: string; smsSenderId: string }> {
   try {
     const rows = await db.select().from(appSettingsTable).where(eq(appSettingsTable.id, SETTINGS_ID)).limit(1);
     if (rows.length) {
       const row = rows[0] as { gymName?: string; whatsappTemplateName?: string };
       return {
         gymName: row.gymName?.trim() || "",
-        whatsappTemplateName: row.whatsappTemplateName?.trim() || "",
+        // whatsappTemplateName column is now repurposed as the Arkesel sender ID
+        smsSenderId: row.whatsappTemplateName?.trim() || "",
       };
     }
   } catch {
     // DB unavailable — fall through to env vars
   }
-  return { gymName: "", whatsappTemplateName: "" };
+  return { gymName: "", smsSenderId: "" };
 }
 
 /** Returns the gym name: DB setting takes priority, falls back to env var, then hardcoded default. */
@@ -45,10 +36,10 @@ export async function getGymName(): Promise<string> {
   return gymName || process.env.GYM_NAME || "Deffizzy Gym & Fitness Center";
 }
 
-/** Returns the WhatsApp renewal template name: DB setting takes priority, falls back to env var. */
-export async function getWhatsAppTemplateName(): Promise<string> {
-  const { whatsappTemplateName } = await loadNotificationSettings();
-  return whatsappTemplateName || getRenewalTemplateName();
+/** Returns the Arkesel sender ID: DB setting takes priority, falls back to "Arkesel". */
+export async function getSmsSenderId(): Promise<string> {
+  const { smsSenderId } = await loadNotificationSettings();
+  return smsSenderId || "Arkesel";
 }
 
 /* ── Types ────────────────────────────────────────────────────────────────── */
@@ -69,9 +60,8 @@ export interface RenewalResult {
   name: string;
   emailOk?: boolean;
   emailError?: string;
-  waOk?: boolean;
-  waError?: string;
-  waMessageId?: string;
+  smsOk?: boolean;
+  smsError?: string;
 }
 
 /* ── Core helper ──────────────────────────────────────────────────────────── */
@@ -94,23 +84,21 @@ function daysUntil(dateStr: string): number {
 /**
  * Send a renewal reminder to a single member via the requested channels.
  *
- * WhatsApp uses the Meta Cloud API template with three body params:
- *   {{1}} member name  {{2}} expiry date  {{3}} gym name
+ * Supported channels: "email" | "sms"
  *
- * Email uses the supplied `emailSubject` / `emailBody` (plain text rendered
- * from the schedule template, passed in by the caller).
+ * Email uses the supplied `emailSubject` / `emailBody`.
+ * SMS is sent via Arkesel with a concise plain-text message.
  */
 export async function sendRenewalReminder(
   member: RenewalMember,
-  channels: ("email" | "whatsapp")[],
+  channels: ("email" | "sms")[],
   emailSubject: string,
   emailBody: string
 ): Promise<RenewalResult> {
   let emailOk: boolean | undefined;
   let emailError: string | undefined;
-  let waOk: boolean | undefined;
-  let waError: string | undefined;
-  let waMessageId: string | undefined;
+  let smsOk: boolean | undefined;
+  let smsError: string | undefined;
 
   // ── Email ──────────────────────────────────────────────────────────────────
   if (channels.includes("email")) {
@@ -128,39 +116,28 @@ export async function sendRenewalReminder(
     }
   }
 
-  // ── WhatsApp ────────────────────────────────────────────────────────────────
-  // Primary: Meta Cloud API approved template (reliable, no session expiry).
-  // Fallback: Fonnte free-form message (works without Meta Business approval).
-  if (channels.includes("whatsapp")) {
-    const [gymName, templateName] = await Promise.all([getGymName(), getWhatsAppTemplateName()]);
-
+  // ── SMS via Arkesel ────────────────────────────────────────────────────────
+  if (channels.includes("sms")) {
     if (!member.phone) {
-      waError = "No phone number on file";
-    } else if (isWhatsAppCloudConfigured() && templateName) {
-      // Primary: Meta Cloud API template — {{1}} name, {{2}} expiry date, {{3}} gym name
-      const result = await sendWhatsAppTemplate(
-        member.phone,
-        templateName,
-        [
-          member.name || "Member",          // {{1}} name
-          formatExpiryDate(member.endDate), // {{2}} expiry date
-          gymName,                          // {{3}} gym name
-        ]
-      );
-      waOk = result.ok;
-      waError = result.error;
-      waMessageId = result.messageId;
-    } else if (process.env.FONNTE_TOKEN) {
-      // Fallback: Fonnte free-form message (no Meta Business account needed)
-      try {
-        const { sendWhatsApp } = await import("./whatsapp.js");
-        await sendWhatsApp(member.phone, emailBody || `Hi ${member.name || "Member"}, your membership expires on ${formatExpiryDate(member.endDate)}. Please renew at ${gymName}.`);
-        waOk = true;
-      } catch (e) {
-        waError = (e as Error).message;
-      }
+      smsError = "No phone number on file";
+    } else if (!isSmsConfigured()) {
+      smsError = "SMS not configured (missing ARKESEL_API_KEY)";
     } else {
-      waError = "WhatsApp not configured (missing WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN + WHATSAPP_TEMPLATE_NAME_RENEWAL, or FONNTE_TOKEN)";
+      const senderId = await getSmsSenderId();
+      const expDate = formatExpiryDate(member.endDate);
+      const days = daysUntil(member.endDate);
+      const gymName = await getGymName();
+
+      // Build a concise SMS from the email body if short enough, or generate one
+      const bodyLen = emailBody?.trim().length ?? 0;
+      const smsBody =
+        bodyLen > 0 && bodyLen <= 160
+          ? emailBody.trim()
+          : `Hi ${member.name || "Member"}, your ${member.packageName || "membership"} at ${gymName} expires on ${expDate} (${Math.max(days, 0)} day(s) left). Please renew to keep your access.`;
+
+      const result = await sendSms(member.phone, smsBody, senderId);
+      smsOk = result.ok;
+      smsError = result.error;
     }
   }
 
@@ -169,9 +146,8 @@ export async function sendRenewalReminder(
     name: member.name,
     emailOk,
     emailError,
-    waOk,
-    waError,
-    waMessageId,
+    smsOk,
+    smsError,
   };
 }
 

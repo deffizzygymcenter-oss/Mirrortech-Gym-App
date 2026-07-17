@@ -1,18 +1,16 @@
 /**
  * POST /api/marketing/send-renewals
  *
- * Sends WhatsApp renewal reminders using the Meta Cloud API approved template
- * and/or email reminders for the supplied member IDs.
+ * Sends SMS renewal reminders via Arkesel and/or email reminders for the
+ * supplied member IDs.
  *
- * WhatsApp template params: {{1}} name  {{2}} expiry date  {{3}} gym name
- * Fonnte / free-form WhatsApp is NOT used here — this route is exclusively for
- * the official renewal-reminder template flow.
+ * WhatsApp (Meta Cloud API / Fonnte) has been removed.
  */
 
 import { Router, type Request, type Response } from "express";
 import { db, membersTable } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember, getGymName } from "../lib/notifications.js";
-import { isWhatsAppCloudConfigured, getRenewalTemplateName } from "../lib/whatsapp.js";
+import { isSmsConfigured } from "../lib/sms.js";
 import { isEmailConfigured } from "../lib/email.js";
 import { appendLog } from "../scheduler.js";
 
@@ -22,12 +20,12 @@ const router = Router();
 router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
   const {
     memberIds,
-    channels = ["whatsapp"],
+    channels = ["sms"],
     subject = "Membership Renewal Reminder — {name}",
     message = "",
   } = req.body as {
     memberIds: string[];
-    channels: ("email" | "whatsapp")[];
+    channels: ("email" | "sms")[];
     subject?: string;
     message?: string;
   };
@@ -40,8 +38,7 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
 
   // Surface config state so the caller can show meaningful errors
   const configStatus = {
-    whatsapp: isWhatsAppCloudConfigured(),
-    whatsappTemplate: !!getRenewalTemplateName(),
+    sms: isSmsConfigured(),
     email: isEmailConfigured(),
     gymName,
   };
@@ -53,8 +50,8 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
     name: string;
     emailOk?: boolean;
     emailError?: string;
-    waOk?: boolean;
-    waError?: string;
+    smsOk?: boolean;
+    smsError?: string;
   }[] = [];
 
   for (const id of memberIds) {
@@ -75,7 +72,7 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
       endDate: row.endDate,
     };
 
-    // Render email subject / body with simple template variables
+    // Render subject / body with simple template variables
     const expDate = member.endDate
       ? new Date(member.endDate).toLocaleDateString("en-GH", {
           year: "numeric", month: "long", day: "numeric",
@@ -105,10 +102,9 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
 
     const result = await sendRenewalReminder(member, channels, renderedSubject, renderedBody);
 
-    // Determine overall status for the log
     const oks = [
       channels.includes("email") ? result.emailOk : undefined,
-      channels.includes("whatsapp") ? result.waOk : undefined,
+      channels.includes("sms") ? result.smsOk : undefined,
     ].filter((v) => v !== undefined) as boolean[];
     const allOk = oks.length > 0 && oks.every(Boolean);
     const allFail = oks.length > 0 && oks.every((ok) => !ok);
@@ -121,10 +117,9 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
       sentAt: new Date().toISOString(),
       status: allOk ? "ok" : allFail ? "failed" : "partial",
       emailOk: result.emailOk,
-      error: result.emailError,
-      waOk: result.waOk,
-      waError: result.waError,
-      waMessageId: result.waMessageId,
+      error: result.emailError ?? result.smsError,
+      waOk: result.smsOk,
+      waError: result.smsError,
     });
 
     results.push({
@@ -132,11 +127,10 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
       name: result.name,
       emailOk: result.emailOk,
       emailError: result.emailError,
-      waOk: result.waOk,
-      waError: result.waError,
+      smsOk: result.smsOk,
+      smsError: result.smsError,
     });
 
-    // Small delay to stay within Meta rate limits
     await new Promise((r) => setTimeout(r, 200));
   }
 

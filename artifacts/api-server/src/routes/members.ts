@@ -6,8 +6,7 @@ import { db, membersTable, applicationsTable, eq, or, desc } from "@workspace/db
 import { decodeToken } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
-import { sendWhatsApp } from "../lib/whatsapp.js";
-import { sendSms, isSmsConfigured, toGhanaE164 } from "../lib/sms.js";
+import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { readPaymentConfig } from "../scheduler.js";
 
 /* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
@@ -242,22 +241,6 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
     }
   }
 
-  // Fire-and-forget payment WhatsApp via Fonnte
-  try {
-    const payConfig = readPaymentConfig();
-    if (payConfig.enabled && payConfig.channels.includes("whatsapp") && updated.phone && paymentAmount && Number(paymentAmount) > 0) {
-      const expDate = updated.endDate ? new Date(updated.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }) : "—";
-      const msg = payConfig.message
-        .replace(/\{name\}/gi, updated.name)
-        .replace(/\{package\}/gi, updated.packageName || "membership")
-        .replace(/\{amount\}/gi, Number(paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 }))
-        .replace(/\{method\}/gi, String(paymentMethod ?? ""))
-        .replace(/\{ref\}/gi, String(paymentRef ?? "N/A"))
-        .replace(/\{expiry_date\}/gi, expDate);
-      sendWhatsApp(updated.phone, msg).catch(() => {});
-    }
-  } catch { /* non-fatal */ }
-
   // Fire-and-forget renewal + payment receipt SMS via Arkesel
   if (isSmsConfigured() && updated.phone) {
     const expDate = updated.endDate
@@ -366,22 +349,6 @@ router.post("/members", async (req: Request, res: Response) => {
       }).catch(() => {});
     }
   }
-
-  // Fire-and-forget payment WhatsApp via Fonnte for new member with payment
-  try {
-    const payConfig = readPaymentConfig();
-    if (payConfig.enabled && payConfig.channels.includes("whatsapp") && m.phone && m.paymentAmount && Number(m.paymentAmount) > 0) {
-      const expDate = m.endDate ? new Date(m.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }) : "—";
-      const msg = payConfig.message
-        .replace(/\{name\}/gi, m.name)
-        .replace(/\{package\}/gi, m.packageName || "membership")
-        .replace(/\{amount\}/gi, Number(m.paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 }))
-        .replace(/\{method\}/gi, m.paymentMethod || "")
-        .replace(/\{ref\}/gi, m.paymentRef || "N/A")
-        .replace(/\{expiry_date\}/gi, expDate);
-      sendWhatsApp(m.phone, msg).catch(() => {});
-    }
-  } catch { /* non-fatal */ }
 
   // Fire-and-forget welcome SMS via Arkesel
   if (isSmsConfigured() && m.phone) {

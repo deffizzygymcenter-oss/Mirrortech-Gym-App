@@ -26,17 +26,14 @@ interface BirthdayMember {
 
 interface Config {
   email: boolean;
-  whatsapp: boolean;       /* Meta Cloud API configured */
-  fonnte: boolean;          /* Fonnte token configured */
-  whatsappReady: boolean;  /* true if either path is ready */
-  whatsappTemplateConfigured: boolean;
+  sms: boolean;            /* Arkesel API configured */
   gymName: string;
 }
 
 interface SendResult {
   memberId: string; name: string;
   emailOk?: boolean; emailError?: string;
-  waOk?: boolean; waError?: string;
+  smsOk?: boolean; smsError?: string;
 }
 
 interface NotifLog {
@@ -47,20 +44,20 @@ interface NotifLog {
 
 interface ScheduleConfig {
   enabled: boolean; hour: number; minute: number; days: number;
-  channels: ("email" | "whatsapp")[]; message: string; subject: string;
+  channels: ("email" | "sms")[]; message: string; subject: string;
   lastRun: string | null; lastRunCount: number;
   lastRunStatus: "ok" | "partial" | "failed" | null;
 }
 
 interface BirthdayConfig {
   enabled: boolean; hour: number; minute: number;
-  channels: ("email" | "whatsapp")[]; message: string; subject: string;
+  channels: ("email" | "sms")[]; message: string; subject: string;
   lastRun: string | null; lastRunCount: number;
   lastRunStatus: "ok" | "partial" | "failed" | null;
 }
 
 interface PaymentConfig {
-  enabled: boolean; channels: ("email" | "whatsapp")[]; message: string; subject: string;
+  enabled: boolean; channels: ("email" | "sms")[]; message: string; subject: string;
 }
 
 /* ── Constants ──────────────────────────────────────────────────────────── */
@@ -105,14 +102,14 @@ function authHeader(): Record<string, string> {
 /* ── Channel toggle pill ─────────────────────────────────────────────────── */
 
 function ChannelPills({
-  channels, onChange, emailEnabled, whatsappEnabled,
+  channels, onChange, emailEnabled, smsEnabled,
 }: {
-  channels: ("email" | "whatsapp")[];
-  onChange: (c: ("email" | "whatsapp")[]) => void;
+  channels: ("email" | "sms")[];
+  onChange: (c: ("email" | "sms")[]) => void;
   emailEnabled?: boolean;
-  whatsappEnabled?: boolean;
+  smsEnabled?: boolean;
 }) {
-  const toggle = (ch: "email" | "whatsapp") =>
+  const toggle = (ch: "email" | "sms") =>
     onChange(channels.includes(ch) ? channels.filter((c) => c !== ch) : [...channels, ch]);
   return (
     <div className="flex gap-2">
@@ -124,13 +121,13 @@ function ChannelPills({
         <Mail className="h-3 w-3" /> Email
       </button>
       <button
-        onClick={() => toggle("whatsapp")}
-        disabled={whatsappEnabled === false}
-        title={whatsappEnabled === false ? "Configure FONNTE_TOKEN (or Meta Cloud API credentials) in environment secrets to enable WhatsApp" : undefined}
-        aria-label="WhatsApp channel"
-        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all disabled:opacity-30 ${channels.includes("whatsapp") ? "bg-green-500/10 text-green-400 border-green-500/30" : "border-border text-muted-foreground hover:text-foreground"}`}
+        onClick={() => toggle("sms")}
+        disabled={smsEnabled === false}
+        title={smsEnabled === false ? "Set ARKESEL_API_KEY in environment secrets to enable SMS" : undefined}
+        aria-label="SMS channel"
+        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono rounded-sm border transition-all disabled:opacity-30 ${channels.includes("sms") ? "bg-amber-500/10 text-amber-400 border-amber-500/30" : "border-border text-muted-foreground hover:text-foreground"}`}
       >
-        <MessageSquare className="h-3 w-3" /> WhatsApp
+        <MessageSquare className="h-3 w-3" /> SMS
       </button>
     </div>
   );
@@ -141,10 +138,9 @@ function ChannelPills({
 function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: () => void }) {
   const [showSetup, setShowSetup] = useState(false);
   const [gymName, setGymName] = useState("");
-  const [templateName, setTemplateName] = useState("");
+  const [smsSenderId, setSmsSenderId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
 
   // Seed local state whenever config loads/refreshes
   useEffect(() => {
@@ -152,15 +148,11 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
     setGymName(config.gymName ?? "");
     fetch("/api/settings", { headers: authHeader() })
       .then((r) => r.json())
-      .then((d: { whatsappTemplateName?: string }) => setTemplateName(d.whatsappTemplateName ?? ""))
+      .then((d: { smsSenderId?: string }) => setSmsSenderId(d.smsSenderId ?? ""))
       .catch(() => {});
   }, [config]);
 
   if (!config) return null;
-
-  const waMode = config.whatsapp ? "Meta Cloud API ✓" : config.fonnte ? "Fonnte ✓ (free-form)" : "not configured";
-  const waColor = config.whatsapp ? "text-green-400" : config.fonnte ? "text-amber-400" : "text-muted-foreground";
-  const waDot   = config.whatsapp ? "bg-green-400" : config.fonnte ? "bg-amber-400" : "bg-muted-foreground";
 
   async function saveNotifSettings() {
     setSaving(true);
@@ -168,7 +160,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
       await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({ gymName, whatsappTemplateName: templateName }),
+        body: JSON.stringify({ gymName, smsSenderId }),
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
@@ -190,9 +182,9 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
             </span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${waDot}`} />
-            <span className={`font-mono text-[10px] ${waColor}`}>
-              WhatsApp — {waMode}
+            <span className={`w-2 h-2 rounded-full ${config.sms ? "bg-amber-400" : "bg-muted-foreground"}`} />
+            <span className={`font-mono text-[10px] ${config.sms ? "text-amber-400" : "text-muted-foreground"}`}>
+              SMS — {config.sms ? "Arkesel ✓" : "not configured"}
             </span>
           </div>
           {config.gymName && (
@@ -222,27 +214,20 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
                   value={gymName}
                   onChange={(e) => setGymName(e.target.value)}
                   placeholder="e.g. Deffizzy Gym & Fitness Center"
-                  className={`bg-background font-mono text-xs h-8 ${config.whatsappReady && !gymName.trim() ? "border-amber-500 focus-visible:ring-amber-500/40" : "border-border"}`}
-                  title={config.whatsappReady && !gymName.trim() ? "Gym name is required — WhatsApp renewal messages will show a blank {{3}} slot until this is set" : undefined}
-                />
-                {config.whatsappReady && !gymName.trim() ? (
-                  <div className="flex items-center gap-1 font-mono text-[9px] text-amber-500">
-                    <AlertTriangle className="h-2.5 w-2.5 flex-shrink-0" />
-                    {"Gym name is blank — WhatsApp renewal messages will have an empty {{3}} slot"}
-                  </div>
-                ) : (
-                  <div className="font-mono text-[9px] text-muted-foreground/60">{"Shown in WhatsApp renewal messages as {{3}}"}</div>
-                )}
-              </div>
-              <div className="space-y-1">
-                <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">WhatsApp Template Name</label>
-                <Input
-                  value={templateName}
-                  onChange={(e) => setTemplateName(e.target.value)}
-                  placeholder="e.g. renewal_reminder"
                   className="bg-background border-border font-mono text-xs h-8"
                 />
-                <div className="font-mono text-[9px] text-muted-foreground/60">Meta-approved template name (overrides WHATSAPP_TEMPLATE_NAME_RENEWAL env var)</div>
+                <div className="font-mono text-[9px] text-muted-foreground/60">Shown in SMS messages sent to members</div>
+              </div>
+              <div className="space-y-1">
+                <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">Arkesel Sender ID</label>
+                <Input
+                  value={smsSenderId}
+                  onChange={(e) => setSmsSenderId(e.target.value)}
+                  placeholder="e.g. Deffizzy (max 11 chars)"
+                  className="bg-background border-border font-mono text-xs h-8"
+                  maxLength={11}
+                />
+                <div className="font-mono text-[9px] text-muted-foreground/60">Shown as the sender name on SMS messages — must be registered with Arkesel. Leave blank to use "Arkesel".</div>
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -255,29 +240,7 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
                 {saving ? <><Loader2 className="h-3 w-3 mr-1.5 animate-spin" />Saving…</> : "Save"}
               </Button>
               {saved && <span className="font-mono text-[10px] text-primary">Saved ✓</span>}
-              <button
-                onClick={() => setShowPreview((v) => !v)}
-                className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-green-400 transition-colors"
-              >
-                <MessageSquare className="h-3 w-3" />
-                Preview message
-                {showPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-              </button>
             </div>
-            {showPreview && (
-              <div className="rounded-sm border border-green-500/20 bg-green-500/5 p-3 space-y-1.5">
-                <div className="font-mono text-[9px] uppercase tracking-wider text-green-400 flex items-center gap-1.5">
-                  <MessageSquare className="h-3 w-3" /> WhatsApp renewal message preview
-                  <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— live, updates as you type</span>
-                </div>
-                <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
-                  {`Hi *[Member Name]* 👋\n\nYour membership expires in *[X] day(s)*.\n\nRenew now to keep your access at *${gymName || "— enter gym name above —"}*.\n\nReply or visit us to renew. Thank you! 💪`}
-                </div>
-                <div className="font-mono text-[9px] text-muted-foreground/60">
-                  {`{{3}} = "${gymName || ""}"`} · Actual template body is set in Meta Business Manager
-                </div>
-              </div>
-            )}
           </div>
 
           {/* ── Channel setup docs ── */}
@@ -287,12 +250,11 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               {["SMTP_HOST → smtp-relay.brevo.com", "SMTP_PORT → 587", "SMTP_USER → your Brevo email", "SMTP_PASS → Brevo SMTP key"].map((s) => <div key={s}>{s}</div>)}
             </div>
             <div className="space-y-1">
-              <div className="text-foreground font-bold mb-1">WhatsApp — two options (use one or both)</div>
-              <div className="text-amber-400">Option A — Fonnte (free, works now with FONNTE_TOKEN)</div>
-              <div>Sends free-form messages: renewal, birthday, payment confirmations</div>
-              <div className="text-green-400 mt-1">Option B — Meta Cloud API (official templates, higher deliverability)</div>
-              <div>WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN + WHATSAPP_TEMPLATE_NAME_RENEWAL</div>
-              <div className="text-muted-foreground/60 mt-1">When both are set, Meta Cloud API is preferred for renewal reminders.</div>
+              <div className="text-amber-400 font-bold mb-1">SMS — Arkesel</div>
+              <div>Set <span className="text-foreground">ARKESEL_API_KEY</span> in Replit Secrets</div>
+              <div className="text-muted-foreground/70 mt-1">Get your API key from the Arkesel dashboard at arkesel.com</div>
+              <div className="mt-1">Sender ID above must be registered &amp; approved by Arkesel before it appears on messages.</div>
+              <div className="text-muted-foreground/60 mt-1">Numbers are auto-formatted: 0241234567 → 233241234567</div>
             </div>
           </div>
         </div>
@@ -374,7 +336,7 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
       });
       const d = (await r.json()) as { results: SendResult[] };
       const res = d.results?.[0];
-      setSendResults((prev) => ({ ...prev, [m.id]: { ok: !!(res?.emailOk || res?.waOk), error: res?.emailError || res?.waError } }));
+      setSendResults((prev) => ({ ...prev, [m.id]: { ok: !!(res?.emailOk || res?.smsOk), error: res?.emailError || res?.smsError } }));
     } catch {
       setSendResults((prev) => ({ ...prev, [m.id]: { ok: false, error: "Network error" } }));
     } finally { setSendingId(null); }
@@ -651,7 +613,7 @@ function PaymentSection({ config: sysConfig }: { config: Config | null }) {
 
       <div className="p-4 space-y-4">
         <div className="bg-primary/5 border border-primary/20 rounded-sm px-3 py-2 text-[10px] font-mono text-muted-foreground">
-          Sent automatically every time a payment is recorded (new member registration or renewal). Email goes via Brevo; WhatsApp goes via Fonnte (free-form — no Meta template needed).
+          Sent automatically every time a payment is recorded (new member registration or renewal). Email goes via Brevo SMTP; SMS goes via Arkesel (Ghana).
         </div>
 
         <div className="space-y-1.5">
@@ -668,7 +630,7 @@ function PaymentSection({ config: sysConfig }: { config: Config | null }) {
 
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
-            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">WhatsApp / Message Template</label>
+            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">SMS / Email Message Template</label>
             <span className="font-mono text-[9px] text-muted-foreground">{"{name}"} {"{package}"} {"{amount}"} {"{method}"} {"{ref}"} {"{expiry_date}"}</span>
           </div>
           <Textarea value={payConfig.message} onChange={(e) => setPayConfig({ ...payConfig, message: e.target.value })}
@@ -734,8 +696,8 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
   const [schedExpanded, setSchedExpanded] = useState(false);
   const [showSchedPreview, setShowSchedPreview] = useState(false);
   const [preview, setPreview] = useState<ExpiringMember | null>(null);
-  const [sendingWaId, setSendingWaId] = useState<string | null>(null);
-  const [waResults, setWaResults] = useState<Record<string, { ok: boolean; error?: string }>>({});
+  const [sendingSmsId, setSendingSmsId] = useState<string | null>(null);
+  const [smsResults, setSmsResults] = useState<Record<string, { ok: boolean; error?: string }>>({}); 
 
   function fetchMembers() {
     setLoading(true);
@@ -790,17 +752,17 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
     } catch { setResults([{ memberId: "", name: "", emailError: "Network error" }]); } finally { setSending(false); }
   }
 
-  async function sendWa(m: ExpiringMember) {
-    setSendingWaId(m.id);
+  async function sendSms(m: ExpiringMember) {
+    setSendingSmsId(m.id);
     try {
       const r = await fetch("/api/notifications/send", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({ memberIds: [m.id], channels: ["whatsapp"], message, subject }),
+        body: JSON.stringify({ memberIds: [m.id], channels: ["sms"], message, subject }),
       });
       const d = (await r.json()) as { results: SendResult[] };
       const res = d.results?.[0];
-      setWaResults((p) => ({ ...p, [m.id]: { ok: !!res?.waOk, error: res?.waError } }));
-    } catch { setWaResults((p) => ({ ...p, [m.id]: { ok: false, error: "Network error" } })); } finally { setSendingWaId(null); }
+      setSmsResults((p) => ({ ...p, [m.id]: { ok: !!res?.smsOk, error: res?.smsError } }));
+    } catch { setSmsResults((p) => ({ ...p, [m.id]: { ok: false, error: "Network error" } })); } finally { setSendingSmsId(null); }
   }
 
   useEffect(() => { fetchSchedule(); }, []);
@@ -884,7 +846,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
                 <div className="divide-y divide-border">
                   {members.map((m) => {
                     const result = results?.find((r) => r.memberId === m.id);
-                    const waResult = waResults[m.id];
+                    const smsResult = smsResults[m.id];
                     const isSelected = selectedIds.has(m.id);
                     return (
                       <div key={m.id}
@@ -901,12 +863,12 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {result?.emailOk && <CheckCircle className="h-3 w-3 text-primary" />}
                           {result?.emailError && <span title={result.emailError}><XCircle className="h-3 w-3 text-destructive" /></span>}
-                          {waResult?.ok && <CheckCircle className="h-3 w-3 text-green-400" />}
-                          {waResult && !waResult.ok && <span title={waResult.error}><XCircle className="h-3 w-3 text-destructive" /></span>}
-                          <button onClick={(e) => { e.stopPropagation(); void sendWa(m); }} disabled={sendingWaId === m.id || !m.phone}
-                            title={!m.phone ? "No phone" : "Send WhatsApp"}
-                            className="p-1 hover:text-green-400 text-muted-foreground disabled:opacity-30 transition-colors">
-                            {sendingWaId === m.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageSquare className="h-3 w-3" />}
+                          {smsResult?.ok && <CheckCircle className="h-3 w-3 text-amber-400" />}
+                          {smsResult && !smsResult.ok && <span title={smsResult.error}><XCircle className="h-3 w-3 text-destructive" /></span>}
+                          <button onClick={(e) => { e.stopPropagation(); void sendSms(m); }} disabled={sendingSmsId === m.id || !m.phone}
+                            title={!m.phone ? "No phone" : "Send SMS"}
+                            className="p-1 hover:text-amber-400 text-muted-foreground disabled:opacity-30 transition-colors">
+                            {sendingSmsId === m.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageSquare className="h-3 w-3" />}
                           </button>
                           <button onClick={(e) => { e.stopPropagation(); setPreview(preview?.id === m.id ? null : m); }}
                             className={`font-mono text-[9px] uppercase px-1.5 py-0.5 rounded-sm border transition-all ${preview?.id === m.id ? "border-primary/50 text-primary" : "border-border text-muted-foreground"}`}>
@@ -991,7 +953,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
                   <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
-                  <ChannelPills channels={schedule.channels} onChange={(c) => void saveSchedule({ channels: c })} emailEnabled={sysConfig?.email} whatsappEnabled={sysConfig?.whatsappReady} />
+                  <ChannelPills channels={schedule.channels} onChange={(c) => void saveSchedule({ channels: c })} emailEnabled={sysConfig?.email} smsEnabled={sysConfig?.sms} />
                 </div>
                 <div className="space-y-1.5">
                   <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Send time</label>
@@ -1095,7 +1057,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState(DEFAULT_EXPIRY_MSG);
   const [subject, setSubject] = useState(DEFAULT_EXPIRY_SUBJECT);
-  const [channels, setChannels] = useState<("email" | "whatsapp")[]>(["email"]);
+  const [channels, setChannels] = useState<("email" | "sms")[]>(["email"]);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[] | null>(null);
 
@@ -1116,12 +1078,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
     if (!selectedIds.size) return;
     setSending(true); setResults(null);
     try {
-      // WhatsApp renewal reminders use the dedicated Meta template route;
-      // email-only sends fall back to the general notifications endpoint.
-      const url = channels.includes("whatsapp")
-        ? "/api/marketing/send-renewals"
-        : "/api/notifications/send";
-      const r = await fetch(url, {
+      const r = await fetch("/api/notifications/send", {
         method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ memberIds: Array.from(selectedIds), channels, message, subject }),
       });
@@ -1195,8 +1152,8 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
                         <div className="flex items-center gap-1 flex-shrink-0">
                           {result.emailOk && <CheckCircle className="h-3 w-3 text-primary" />}
                           {result.emailError && <span title={result.emailError}><XCircle className="h-3 w-3 text-destructive" /></span>}
-                          {result.waOk && <CheckCircle className="h-3 w-3 text-green-400" />}
-                          {result.waError && <span title={result.waError}><XCircle className="h-3 w-3 text-destructive" /></span>}
+                          {result.smsOk && <CheckCircle className="h-3 w-3 text-amber-400" />}
+                          {result.smsError && <span title={result.smsError}><XCircle className="h-3 w-3 text-destructive" /></span>}
                         </div>
                       )}
                     </div>
