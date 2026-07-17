@@ -12,6 +12,7 @@ import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
 import { db, membersTable, notificationLogsTable } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember } from "./lib/notifications.js";
+import { sendSms, isSmsConfigured } from "./lib/sms.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../data");
@@ -24,7 +25,7 @@ export interface ScheduleConfig {
   hour: number;
   minute: number;
   days: number;
-  channels: ("email" | "whatsapp")[];
+  channels: ("email" | "whatsapp" | "sms")[];
   message: string;
   subject: string;
   lastRun: string | null;
@@ -186,9 +187,13 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
     const renderedMsg = renderTemplate(config.message, member);
     const renderedSubject = renderTemplate(config.subject, member);
 
+    // Derive the channels that sendRenewalReminder understands (email + whatsapp only)
+    const coreChannels = config.channels.filter(
+      (c): c is "email" | "whatsapp" => c === "email" || c === "whatsapp"
+    );
     const result = await sendRenewalReminder(
       member as RenewalMember,
-      config.channels,
+      coreChannels,
       renderedSubject,
       renderedMsg
     );
@@ -199,10 +204,28 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
     const waError = result.waError;
     const waMessageId = result.waMessageId;
 
+    // SMS channel — fire-and-forget via Arkesel
+    let smsOk: boolean | undefined;
+    let smsError: string | undefined;
+    if (config.channels.includes("sms") && isSmsConfigured() && member.phone) {
+      const expDate = member.endDate
+        ? new Date(member.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+        : "—";
+      const days = daysUntil(member.endDate);
+      const smsBody =
+        `Hi ${member.name || "Member"}, your ${member.packageName || "membership"} at Deffizzy Gym ` +
+        `expires on ${expDate} (${Math.max(days, 0)} day(s) left). ` +
+        `Please renew to keep your access. - Deffizzy Gym`;
+      const smsResult = await sendSms(member.phone, smsBody);
+      smsOk = smsResult.ok;
+      smsError = smsResult.error;
+    }
+
     const activeChannels = config.channels;
     const oks = [
       activeChannels.includes("email") ? emailOk : undefined,
       activeChannels.includes("whatsapp") ? waOk : undefined,
+      activeChannels.includes("sms") ? smsOk : undefined,
     ].filter((v) => v !== undefined) as boolean[];
     const anyOk = oks.some(Boolean);
     const allOk = oks.length > 0 && oks.every(Boolean);
@@ -221,7 +244,7 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
       sentAt: new Date().toISOString(),
       status,
       emailOk,
-      error: emailError,
+      error: emailError ?? smsError,
       waOk,
       waError,
       waMessageId,

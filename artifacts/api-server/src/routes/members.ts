@@ -7,6 +7,7 @@ import { decodeToken } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendWhatsApp } from "../lib/whatsapp.js";
+import { sendSms, isSmsConfigured, toGhanaE164 } from "../lib/sms.js";
 import { readPaymentConfig } from "../scheduler.js";
 
 /* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
@@ -257,6 +258,26 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
     }
   } catch { /* non-fatal */ }
 
+  // Fire-and-forget renewal + payment receipt SMS via Arkesel
+  if (isSmsConfigured() && updated.phone) {
+    const expDate = updated.endDate
+      ? new Date(updated.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+      : "—";
+    // Renewal confirmation
+    const renewalMsg =
+      `Hi ${updated.name || "Member"}, your ${updated.packageName || "membership"} at Deffizzy Gym ` +
+      `has been renewed and is valid until ${expDate}. Keep it up! 💪 - Deffizzy Gym`;
+    sendSms(updated.phone, renewalMsg).catch(() => {});
+    // Payment receipt (only if a payment amount was provided)
+    if (paymentAmount && Number(paymentAmount) > 0) {
+      const receiptMsg =
+        `Hi ${updated.name || "Member"}, payment of GHS ${Number(paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 })} received. ` +
+        `Package: ${updated.packageName || "membership"}. Valid until: ${expDate}. ` +
+        `Ref: ${String(paymentRef ?? "N/A")}. Thank you! - Deffizzy Gym`;
+      sendSms(updated.phone, receiptMsg).catch(() => {});
+    }
+  }
+
   // Fire-and-forget Hikvision sync
   const hikPort = process.env.PORT ?? "8080";
   fetch(`http://localhost:${hikPort}/api/hik/members/${encodeURIComponent(row.id)}/sync-to-devices`, {
@@ -361,6 +382,30 @@ router.post("/members", async (req: Request, res: Response) => {
       sendWhatsApp(m.phone, msg).catch(() => {});
     }
   } catch { /* non-fatal */ }
+
+  // Fire-and-forget welcome SMS via Arkesel
+  if (isSmsConfigured() && m.phone) {
+    const expDate = m.endDate
+      ? new Date(m.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+      : "—";
+    const welcomeMsg =
+      `Welcome to Deffizzy Gym, ${m.name || "Member"}! ` +
+      `Your ${m.packageName || "membership"} is active until ${expDate}. ` +
+      `Member ID: ${m.employeeNo}. See you at the gym! 💪`;
+    sendSms(m.phone, welcomeMsg).catch(() => {});
+
+    // Also send payment receipt SMS if a payment was made
+    if (m.paymentAmount && Number(m.paymentAmount) > 0) {
+      const expDate2 = m.endDate
+        ? new Date(m.endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" })
+        : "—";
+      const receiptMsg =
+        `Hi ${m.name || "Member"}, payment of GHS ${Number(m.paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 })} received. ` +
+        `Package: ${m.packageName || "membership"}. Valid until: ${expDate2}. ` +
+        `Ref: ${m.paymentRef || "N/A"}. Thank you! - Deffizzy Gym`;
+      sendSms(m.phone, receiptMsg).catch(() => {});
+    }
+  }
 
   res.json({ success: true, created: true, cloudinaryUploaded: !!photoUrl, member: { ...m, computedStatus: computeStatus(m) } });
 });
