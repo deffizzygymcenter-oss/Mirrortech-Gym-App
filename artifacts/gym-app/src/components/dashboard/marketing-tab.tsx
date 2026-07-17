@@ -464,6 +464,7 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
                   channels={bdConfig.channels}
                   onChange={(c) => void save({ channels: c })}
                   emailEnabled={sysConfig?.email}
+                  smsEnabled={sysConfig?.sms}
                 />
               </div>
               <div className="space-y-1.5">
@@ -618,7 +619,7 @@ function PaymentSection({ config: sysConfig }: { config: Config | null }) {
 
         <div className="space-y-1.5">
           <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
-          <ChannelPills channels={payConfig.channels} onChange={(c) => void save({ channels: c })} emailEnabled={sysConfig?.email} />
+          <ChannelPills channels={payConfig.channels} onChange={(c) => void save({ channels: c })} emailEnabled={sysConfig?.email} smsEnabled={sysConfig?.sms} />
         </div>
 
         <div className="space-y-1.5">
@@ -1168,7 +1169,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
         <div className="p-4 space-y-4">
           <div className="space-y-1.5">
             <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
-            <ChannelPills channels={channels} onChange={setChannels} emailEnabled={sysConfig?.email} />
+            <ChannelPills channels={channels} onChange={setChannels} emailEnabled={sysConfig?.email} smsEnabled={sysConfig?.sms} />
           </div>
           <div className="space-y-1.5">
             <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Subject (email only)</label>

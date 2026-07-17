@@ -40,13 +40,13 @@ export function isSmsConfigured(): boolean {
  * @param phone   Raw phone number (local "0…" or international format).
  * @param message The text body.
  * @param sender  Sender ID shown to the recipient (max 11 chars for alphanumeric).
- *                Defaults to "Arkesel" — swap for your registered sender ID once
- *                Arkesel approves it.
+ *                Reads ARKESEL_SENDER_ID env var first, then falls back to
+ *                "Deffizzy Gym". Override per-call when you need a different ID.
  */
 export async function sendSms(
   phone: string,
   message: string,
-  sender = "Arkesel"
+  sender = process.env.ARKESEL_SENDER_ID || "Deffizzy Gym"
 ): Promise<SmsResult> {
   const apiKey = process.env.ARKESEL_API_KEY;
   if (!apiKey) {

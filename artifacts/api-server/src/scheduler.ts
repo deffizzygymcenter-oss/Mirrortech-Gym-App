@@ -63,7 +63,7 @@ const DEFAULT_CONFIG: ScheduleConfig = {
   hour: 8,
   minute: 0,
   days: 7,
-  channels: ["email"],
+  channels: ["email", "sms"],
   message:
     "Hi {name}! 👋\n\nThis is a friendly reminder from Deffizzy Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the Deffizzy family! 💪",
   subject: "Membership Renewal Reminder — {name}",
@@ -74,11 +74,22 @@ const DEFAULT_CONFIG: ScheduleConfig = {
 
 /* ── Config helpers ─────────────────────────────────────────────────────── */
 
+/** Replace stale "whatsapp" entries with "sms" and ensure at least one channel is set. */
+function healChannels(channels: string[] | undefined): ("email" | "sms")[] {
+  const healed = (channels ?? [])
+    .map((c) => (c === "whatsapp" ? "sms" : c))
+    .filter((c): c is "email" | "sms" => c === "email" || c === "sms");
+  // Always have at least sms if nothing valid remains
+  return healed.length ? healed : ["email", "sms"];
+}
+
 export function readScheduleConfig(): ScheduleConfig {
   try {
     if (!fs.existsSync(SCHEDULE_FILE)) return { ...DEFAULT_CONFIG };
     const raw = JSON.parse(fs.readFileSync(SCHEDULE_FILE, "utf8")) as Partial<ScheduleConfig>;
-    return { ...DEFAULT_CONFIG, ...raw };
+    const merged = { ...DEFAULT_CONFIG, ...raw };
+    merged.channels = healChannels(merged.channels);
+    return merged;
   } catch {
     return { ...DEFAULT_CONFIG };
   }
@@ -288,7 +299,9 @@ const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
 export function readBirthdayConfig(): BirthdayConfig {
   try {
     if (!fs.existsSync(BIRTHDAY_FILE)) return { ...DEFAULT_BIRTHDAY_CONFIG };
-    return { ...DEFAULT_BIRTHDAY_CONFIG, ...JSON.parse(fs.readFileSync(BIRTHDAY_FILE, "utf8")) as Partial<BirthdayConfig> };
+    const merged = { ...DEFAULT_BIRTHDAY_CONFIG, ...JSON.parse(fs.readFileSync(BIRTHDAY_FILE, "utf8")) as Partial<BirthdayConfig> };
+    merged.channels = healChannels(merged.channels);
+    return merged;
   } catch { return { ...DEFAULT_BIRTHDAY_CONFIG }; }
 }
 
@@ -300,7 +313,9 @@ export function writeBirthdayConfig(c: BirthdayConfig): void {
 export function readPaymentConfig(): PaymentConfig {
   try {
     if (!fs.existsSync(PAYMENT_FILE)) return { ...DEFAULT_PAYMENT_CONFIG };
-    return { ...DEFAULT_PAYMENT_CONFIG, ...JSON.parse(fs.readFileSync(PAYMENT_FILE, "utf8")) as Partial<PaymentConfig> };
+    const merged = { ...DEFAULT_PAYMENT_CONFIG, ...JSON.parse(fs.readFileSync(PAYMENT_FILE, "utf8")) as Partial<PaymentConfig> };
+    merged.channels = healChannels(merged.channels);
+    return merged;
   } catch { return { ...DEFAULT_PAYMENT_CONFIG }; }
 }
 
