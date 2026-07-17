@@ -8,6 +8,8 @@
  */
 
 import { readFileSync } from "fs";
+import { join, dirname } from "path";
+import { fileURLToPath, pathToFileURL } from "url";
 import { createRequire } from "module";
 
 // ── Load .env.gym ──────────────────────────────────────────────────────
@@ -26,18 +28,33 @@ if (!dbUrl) { console.error("ERROR: DATABASE_URL not found in .env.gym"); proces
 console.log("DB URL found (masked):", dbUrl.replace(/:([^:@]+)@/, ":***@"));
 
 // ── Connect via postgres.js ────────────────────────────────────────────
-// postgres is a dependency of lib/db — resolve it from there
+// postgres is a dependency of lib/db — resolve it using proper Windows paths
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = join(__dirname, "..");
+
 let postgres;
-const candidates = [
-  new URL("../lib/db/node_modules/postgres/src/index.js", import.meta.url).href,
-  new URL("../node_modules/postgres/src/index.js", import.meta.url).href,
+const searchDirs = [
+  join(root, "lib", "db", "node_modules", "postgres"),
+  join(root, "node_modules", "postgres"),
 ];
-for (const c of candidates) {
-  try { postgres = (await import(c)).default; break; } catch { /* try next */ }
+for (const dir of searchDirs) {
+  try {
+    let pkg; try { pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")); } catch { continue; }
+    const main = join(dir, pkg.exports?.["."]?.import ?? pkg.main ?? "src/index.js");
+    postgres = (await import(pathToFileURL(main).href)).default;
+    if (postgres) break;
+  } catch { /* try next */ }
+}
+// fallback: use createRequire from lib/db
+if (!postgres) {
+  try {
+    const req = createRequire(join(root, "lib", "db", "package.json"));
+    postgres = req("postgres");
+  } catch { /* ignore */ }
 }
 if (!postgres) {
   console.error("ERROR: cannot load postgres module.");
-  console.error("Run this first:  pnpm --filter @workspace/db install");
+  console.error("Try: cd C:\\ishield && pnpm install");
   process.exit(1);
 }
 
