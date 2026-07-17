@@ -231,14 +231,25 @@ export default function FinancialsTab() {
     // Cast to include optional payment/time fields — they exist in the API response but
     // TypeScript's project-reference resolution doesn't surface them from this package boundary.
     interface MemberRow {
-      name: string; employeeNo: string; packageName?: string;
+      id: string; name: string; employeeNo: string; packageName?: string;
       startDate?: string; computedStatus: string;
       createdAt?: string; paymentMethod?: string; paymentRef?: string;
       paymentAmount?: number; registrationFeeCharged?: number | null;
-      primaryPayerId?: string | null;
+      primaryPayerId?: string | null; groupId?: string | null;
     }
-    return (members as unknown as MemberRow[])
-      .filter((m) => m.startDate)
+    const rows = (members as unknown as MemberRow[]).filter((m) => m.startDate);
+
+    // Build map: primary payer id → their joiners
+    const joinersMap = new Map<string, { name: string; employeeNo: string; status: string }[]>();
+    rows.filter((m) => m.primaryPayerId).forEach((m) => {
+      const pid = m.primaryPayerId as string;
+      if (!joinersMap.has(pid)) joinersMap.set(pid, []);
+      joinersMap.get(pid)!.push({ name: m.name, employeeNo: m.employeeNo, status: m.computedStatus });
+    });
+
+    // Only primary payers and standalone members — sub-members are merged into their payer's row
+    return rows
+      .filter((m) => !m.primaryPayerId)
       .sort((a, b) => (b.createdAt ?? b.startDate ?? "").localeCompare(a.createdAt ?? a.startDate ?? ""))
       .map((m, i) => ({
         id: `TXN-${String(i + 1).padStart(3, "0")}`,
@@ -252,7 +263,8 @@ export default function FinancialsTab() {
         paymentMethod: m.paymentMethod ?? "—",
         paymentRef: m.paymentRef ?? "—",
         regFee: m.registrationFeeCharged ?? 0,
-        isSubMember: !!m.primaryPayerId,
+        isGroupPrimary: !!(m.groupId && !m.primaryPayerId),
+        joiners: joinersMap.get(m.id) ?? [],
       }));
   }, [members]);
 
@@ -611,39 +623,54 @@ export default function FinancialsTab() {
                 </td></tr>
               )}
               {transactions.map((t) => (
-                <tr key={t.id} className={`border-b border-border/50 transition-colors ${t.isSubMember ? "opacity-60 hover:opacity-100 hover:bg-amber-400/3" : "hover:bg-primary/5"}`}>
-                  <td className="p-4 font-mono text-xs text-primary">{t.id}</td>
-                  <td className="p-4 text-sm text-foreground font-medium">
-                    <div>{t.member}</div>
-                    {t.isSubMember && (
-                      <div className="text-[9px] font-mono text-amber-400/70 border border-amber-400/20 bg-amber-400/5 px-1.5 py-0.5 rounded-sm inline-block mt-0.5">
-                        Group Sub-member · covered by primary payer
+                <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">
+                  <td className="p-4 font-mono text-xs text-primary align-top">{t.id}</td>
+                  <td className="p-4 text-sm text-foreground font-medium align-top">
+                    {/* Primary payer name + badge */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span>{t.member}</span>
+                      {t.isGroupPrimary && (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">
+                          Primary Payer
+                        </span>
+                      )}
+                    </div>
+                    {/* Joiners listed below */}
+                    {t.joiners.map((j) => (
+                      <div key={j.employeeNo} className="flex items-center gap-1.5 mt-1.5 pl-2 border-l border-amber-400/20">
+                        <span className="text-xs font-mono text-muted-foreground">{j.name}</span>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80 flex-shrink-0">
+                          Joiner
+                        </span>
+                        <span className={`text-[9px] font-mono ${j.status === "active" ? "text-primary/60" : "text-destructive/60"}`}>
+                          {j.status}
+                        </span>
+                      </div>
+                    ))}
+                  </td>
+                  <td className="p-4 text-sm text-muted-foreground align-top">{t.type || "—"}</td>
+                  <td className="p-4 font-mono text-sm text-secondary font-bold align-top">
+                    GH₵{t.amount.toLocaleString()}
+                    {t.joiners.length > 0 && (
+                      <div className="text-[9px] font-mono text-muted-foreground/50 font-normal mt-0.5">
+                        covers {t.joiners.length + 1} member{t.joiners.length + 1 !== 1 ? "s" : ""}
                       </div>
                     )}
                   </td>
-                  <td className="p-4 text-sm text-muted-foreground">{t.type || "—"}</td>
-                  <td className="p-4 font-mono text-sm font-bold">
-                    {t.isSubMember
-                      ? <span className="text-muted-foreground/40">—</span>
-                      : <span className="text-secondary">GH₵{t.amount.toLocaleString()}</span>
-                    }
-                  </td>
-                  <td className="p-4">
+                  <td className="p-4 align-top">
                     <span className={`text-xs font-mono px-2 py-0.5 rounded-sm border ${t.status === "Paid" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}>
                       {t.status}
                     </span>
                   </td>
-                  <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap">{fmtEnrolledAt(t.enrolledAt)}</td>
-                  <td className="p-4">
-                    {!t.isSubMember && (
-                      <button
-                        onClick={() => printReceipt(t)}
-                        title="Print receipt"
-                        className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
-                      >
-                        <Printer className="h-3 w-3" /> Receipt
-                      </button>
-                    )}
+                  <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap align-top">{fmtEnrolledAt(t.enrolledAt)}</td>
+                  <td className="p-4 align-top">
+                    <button
+                      onClick={() => printReceipt(t)}
+                      title="Print receipt"
+                      className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
+                    >
+                      <Printer className="h-3 w-3" /> Receipt
+                    </button>
                   </td>
                 </tr>
               ))}
