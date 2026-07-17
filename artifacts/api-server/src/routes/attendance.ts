@@ -332,6 +332,54 @@ router.get("/attendance/member/:empNo", async (req: Request, res: Response) => {
   res.json({ records, total: records.length });
 });
 
+/**
+ * Pull-sync historical events from ALL registered devices into the attendance
+ * table. Each device is queried up to `yearsBack` years back (default 1).
+ * Deduplication via seenEventKeys keeps re-running safe.
+ */
+router.post("/attendance/sync-devices", async (req: Request, res: Response) => {
+  const devices = await readDevices().catch(() => [] as Device[]);
+  if (!devices.length) {
+    res.json({ inserted: 0, skipped: 0, devices: 0, message: "No devices registered" });
+    return;
+  }
+
+  const yearsBack = Math.max(1, Number((req.body as Record<string, unknown>)?.years ?? 1));
+  const now = new Date();
+  const since = new Date(now.getTime() - yearsBack * 365.25 * 24 * 3600 * 1000);
+  const startTime = since.toISOString().replace("Z", "+00:00");
+  const endTime   = now.toISOString().replace("Z", "+00:00");
+
+  let totalInserted = 0, totalSkipped = 0;
+
+  for (const device of devices) {
+    try {
+      const client = new HikvisionClient(device);
+      let page = 1;
+      while (page <= 200) {
+        const hikRes = await client.searchEvents({ startTime, endTime, page, pageSize: 100 });
+        const ae = hikRes.data?.AcsEvent as Record<string, unknown> | undefined;
+        const infoList = (ae?.InfoList ?? ae?.AcsEventInfo ?? []) as Record<string, unknown>[];
+        if (!infoList.length) break;
+
+        for (const ev of infoList) {
+          const result = await logEvent(ev, device).catch(() => null);
+          if (result) totalInserted++;
+          else totalSkipped++;
+        }
+
+        const totalMatches = Number(ae?.totalMatches ?? 0);
+        if (infoList.length < 100 || (totalMatches > 0 && totalInserted + totalSkipped >= totalMatches)) break;
+        page++;
+      }
+    } catch {
+      /* device offline — skip */
+    }
+  }
+
+  res.json({ inserted: totalInserted, skipped: totalSkipped, devices: devices.length });
+});
+
 router.get("/attendance", async (req: Request, res: Response) => {
   const { employeeNo, credType, deviceId, startDate, endDate, limit } = req.query as Record<string, string>;
   const rows = await db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp)).limit(parseInt(limit || "100"));

@@ -28,6 +28,9 @@ import {
   UserCheck,
   ChevronRight,
   FileText,
+  RefreshCw,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
 import { useQueryClient } from "@tanstack/react-query";
@@ -434,9 +437,23 @@ export default function AttendanceTab() {
   const { data, isLoading } = useListAttendance();
   const clearAttendance = useClearAllAttendance();
   const [liveEvents, setLiveEvents] = useState<AttendanceRecord[]>([]);
+  const [sseConnected, setSseConnected] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const liveBootstrapped = useRef(false);
+
+  // Once the list query loads records, seed the live feed with the most recent
+  // ones so staff see history immediately rather than "AWAITING SIGNAL...".
+  useEffect(() => {
+    if (liveBootstrapped.current) return;
+    const existing = (data?.records ?? []) as unknown as AttendanceRecord[];
+    if (existing.length > 0) {
+      liveBootstrapped.current = true;
+      setLiveEvents(existing.slice(0, 20));
+    }
+  }, [data]);
 
   useEffect(() => {
     // Use the configured API base URL so the EventSource goes to the correct
@@ -444,10 +461,19 @@ export default function AttendanceTab() {
     // is on a different port than the frontend).
     const apiBase = getBaseUrl() ?? "";
     const sse = new EventSource(`${apiBase}/api/attendance/stream`);
+
+    sse.onopen = () => setSseConnected(true);
+
     sse.onmessage = (e) => {
       try {
-        const event = JSON.parse(e.data as string) as { record?: AttendanceRecord };
-        if (event.record) {
+        const event = JSON.parse(e.data as string) as {
+          type?: string;
+          record?: AttendanceRecord;
+        };
+        if (event.type === "connected") {
+          setSseConnected(true);
+        } else if (event.record) {
+          liveBootstrapped.current = true;
           setLiveEvents((prev) => [event.record!, ...prev].slice(0, 50));
           // Refresh the list query so new arrivals appear in the log table too
           queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
@@ -455,10 +481,41 @@ export default function AttendanceTab() {
       } catch {}
     };
     sse.onerror = () => {
+      setSseConnected(false);
       // Browser will auto-reconnect; nothing to do here
     };
     return () => sse.close();
   }, [queryClient]);
+
+  async function handleSyncDevices() {
+    setSyncing(true);
+    try {
+      const apiBase = getBaseUrl() ?? "";
+      const token = localStorage.getItem("deffizzy_token");
+      const res = await fetch(`${apiBase}/api/attendance/sync-devices`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ years: 1 }),
+      });
+      const json = await res.json() as { inserted?: number; skipped?: number; devices?: number; message?: string };
+      if (!res.ok) throw new Error((json as { error?: string }).error ?? "Sync failed");
+      if (json.devices === 0) {
+        toast.info("No devices registered. Add a Hikvision device in the Devices tab first.");
+      } else {
+        toast.success(
+          `Synced ${json.devices} device(s) — ${json.inserted ?? 0} new records imported`,
+        );
+        queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
+      }
+    } catch (err) {
+      toast.error((err as Error).message || "Device sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  }
 
   function openHistory(record: AttendanceRecord) {
     setHistoryTarget({ employeeNo: record.employeeNo, name: record.name || record.memberName || record.employeeNo });
@@ -491,6 +548,16 @@ export default function AttendanceTab() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={handleSyncDevices}
+            disabled={syncing}
+            className="font-mono text-xs uppercase tracking-wider border-primary/40 text-primary hover:border-primary hover:bg-primary/10"
+            title="Pull attendance history from all registered Hikvision devices"
+          >
+            <RefreshCw className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+            {syncing ? "Syncing…" : "Sync Devices"}
+          </Button>
           <Button
             variant="outline"
             onClick={async () => {
@@ -602,11 +669,23 @@ export default function AttendanceTab() {
 
         {/* Live Feed */}
         <div className="flex flex-col h-[500px] border border-primary/30 bg-black/60 rounded-md relative overflow-hidden">
-          <div className="p-3 border-b border-primary/30 flex items-center gap-2 bg-primary/10">
-            <Activity className="h-4 w-4 text-primary animate-pulse" />
-            <span className="font-display font-bold text-primary tracking-widest text-sm">
-              LIVE FEED
-            </span>
+          <div className="p-3 border-b border-primary/30 flex items-center justify-between bg-primary/10">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-primary animate-pulse" />
+              <span className="font-display font-bold text-primary tracking-widest text-sm">
+                LIVE FEED
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {sseConnected ? (
+                <Wifi className="h-3 w-3 text-primary" />
+              ) : (
+                <WifiOff className="h-3 w-3 text-muted-foreground" />
+              )}
+              <span className={`font-mono text-[10px] uppercase tracking-widest ${sseConnected ? "text-primary" : "text-muted-foreground"}`}>
+                {sseConnected ? "Live" : "Connecting…"}
+              </span>
+            </div>
           </div>
           <ScrollArea className="flex-1 p-4">
             <div className="space-y-3">
