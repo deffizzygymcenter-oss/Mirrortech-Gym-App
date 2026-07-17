@@ -24,6 +24,7 @@ timeoutMs = 20000
 [userenv.shared]
 RESEND_API_KEY = "re_2MNxdVx6_Bs6vPoYKGmkU7eV9eFQoezfi"
 SMTP_FROM = "deffizzygymcenter@gmail.com"
+ARKESEL_API_KEY = "aU9ORFRzTEpPQmhlVVdCRFJVZkM"
 
 [nix]
 channel = "stable-25_05"
