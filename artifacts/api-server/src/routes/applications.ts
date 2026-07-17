@@ -288,7 +288,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         `Member No: ${employeeNo}. ` +
         `Package: ${resolvedPackageName} valid ${start} to ${endDate}. ` +
         `Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). ` +
-        `Visit the front desk to collect your access card. Welcome aboard!`;
+        `Please visit the front desk to register your face for access. Welcome aboard!`;
       const smsResult = await sendSms(app.phone, smsText);
       smsOk = smsResult.ok;
       smsError = smsResult.error;

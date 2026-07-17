@@ -699,6 +699,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
   const [preview, setPreview] = useState<ExpiringMember | null>(null);
   const [sendingSmsId, setSendingSmsId] = useState<string | null>(null);
   const [smsResults, setSmsResults] = useState<Record<string, { ok: boolean; error?: string }>>({}); 
+  const scheduleInitialized = React.useRef(false);
 
   function fetchMembers() {
     setLoading(true);
@@ -714,7 +715,16 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
   function fetchSchedule() {
     fetch("/api/notifications/schedule")
       .then((r) => r.json())
-      .then((d: { config: ScheduleConfig; nextRun: string | null }) => { setSchedule(d.config); setNextRun(d.nextRun); })
+      .then((d: { config: ScheduleConfig; nextRun: string | null }) => {
+        setSchedule(d.config);
+        setNextRun(d.nextRun);
+        // Seed compose panel from saved template (once only)
+        if (!scheduleInitialized.current) {
+          scheduleInitialized.current = true;
+          if (d.config.message) setMessage(d.config.message);
+          if (d.config.subject) setSubject(d.config.subject);
+        }
+      })
       .catch(() => {});
   }
 
@@ -889,6 +899,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
             <div className="space-y-1.5">
               <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Email Subject</label>
               <Input value={subject} onChange={(e) => setSubject(e.target.value)}
+                onBlur={() => { if (schedule) void saveSchedule({ message, subject }); }}
                 className="bg-background border-border font-mono text-sm" />
             </div>
             <div className="space-y-1.5">
@@ -902,7 +913,12 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
                 </div>
               </div>
               <Textarea value={message} onChange={(e) => setMessage(e.target.value)}
+                onBlur={() => { if (schedule) void saveSchedule({ message, subject }); }}
                 className="bg-background border-border font-mono text-sm min-h-36 resize-none" />
+              <div className="flex items-center gap-3">
+                <button onClick={() => { setMessage(DEFAULT_EXPIRY_MSG); setSubject(DEFAULT_EXPIRY_SUBJECT); if (schedule) void saveSchedule({ message: DEFAULT_EXPIRY_MSG, subject: DEFAULT_EXPIRY_SUBJECT }); }}
+                  className="text-[10px] font-mono text-muted-foreground hover:text-primary">Reset to default</button>
+              </div>
             </div>
             {preview && (
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 space-y-1">
@@ -1058,9 +1074,43 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState(DEFAULT_EXPIRY_MSG);
   const [subject, setSubject] = useState(DEFAULT_EXPIRY_SUBJECT);
-  const [channels, setChannels] = useState<("email" | "sms")[]>(["email"]);
+  const [channels, setChannels] = useState<("email" | "sms")[]>(["email", "sms"]);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<SendResult[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const scheduleInitialized = React.useRef(false);
+
+  // Load saved template from schedule config on mount
+  useEffect(() => {
+    fetch("/api/notifications/schedule")
+      .then((r) => r.json())
+      .then((d: { config: ScheduleConfig }) => {
+        if (!scheduleInitialized.current) {
+          scheduleInitialized.current = true;
+          if (d.config.message) setMessage(d.config.message);
+          if (d.config.subject) setSubject(d.config.subject);
+          if (d.config.channels?.length) setChannels(d.config.channels);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  async function saveTemplate(updates: { message?: string; subject?: string; channels?: ("email" | "sms")[] }) {
+    setSaving(true);
+    try {
+      // Fetch current config, merge updates, push back
+      const r = await fetch("/api/notifications/schedule");
+      const d = (await r.json()) as { config: ScheduleConfig };
+      const merged = { ...d.config, ...updates };
+      await fetch("/api/notifications/schedule", {
+        method: "POST", headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify(merged),
+      });
+      setSaved(true); setTimeout(() => setSaved(false), 2000);
+    } catch { /**/ } finally { setSaving(false); }
+  }
 
   function fetchExpiring() {
     setLoading(true);
@@ -1094,27 +1144,104 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
       .replace(/\{days\}/gi, String(m.daysLeft)).replace(/\{expiry_date\}/gi, expDate).replace(/\{employee_no\}/gi, m.employeeNo);
   };
 
+  const firstSelected = members.find((m) => selectedIds.has(m.id));
+
   return (
-    <div className="border border-border bg-card rounded-sm overflow-hidden">
-      <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Bell className="h-4 w-4 text-amber-400" />
-          <span className="font-mono text-xs uppercase tracking-wider">Manual Reminder Blast</span>
+    <div className="space-y-4">
+      {/* Template editor */}
+      <div className="border border-border bg-card rounded-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Bell className="h-4 w-4 text-amber-400" />
+            <span className="font-mono text-xs uppercase tracking-wider">Message Template</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+            {saved && <span className="font-mono text-[10px] text-primary">Saved ✓</span>}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] text-muted-foreground">Within</span>
-          {([7, 14, 30] as const).map((d) => (
-            <button key={d} onClick={() => setDays(d)}
-              className={`px-2 py-0.5 text-xs font-mono rounded-sm border transition-all ${days === d ? "bg-amber-400/10 text-amber-400 border-amber-400/30" : "border-border text-muted-foreground"}`}>{d}d</button>
-          ))}
-          <button onClick={fetchExpiring} className="text-muted-foreground hover:text-primary ml-1">
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
+        <div className="p-4 space-y-4">
+          <div className="space-y-1.5">
+            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
+            <ChannelPills
+              channels={channels}
+              onChange={(c) => { setChannels(c); void saveTemplate({ channels: c }); }}
+              emailEnabled={sysConfig?.email}
+              smsEnabled={sysConfig?.sms}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Email Subject</label>
+            <Input value={subject} onChange={(e) => setSubject(e.target.value)}
+              onBlur={() => void saveTemplate({ subject, message })}
+              className="bg-background border-border font-mono text-sm" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Message</label>
+              <div className="flex gap-1 flex-wrap">
+                {EXPIRY_VARS.map((v) => (
+                  <button key={v} onClick={() => setMessage((m) => m + v)}
+                    className="font-mono text-[9px] bg-amber-400/10 text-amber-400 border border-amber-400/20 px-1.5 py-0.5 rounded-sm hover:bg-amber-400/20">{v}</button>
+                ))}
+              </div>
+            </div>
+            <Textarea value={message} onChange={(e) => setMessage(e.target.value)}
+              onBlur={() => void saveTemplate({ subject, message })}
+              className="bg-background border-border font-mono text-sm min-h-36 resize-none" />
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => { setMessage(DEFAULT_EXPIRY_MSG); setSubject(DEFAULT_EXPIRY_SUBJECT); void saveTemplate({ message: DEFAULT_EXPIRY_MSG, subject: DEFAULT_EXPIRY_SUBJECT }); }}
+                className="text-[10px] font-mono text-muted-foreground hover:text-primary"
+              >Reset to default</button>
+              <button
+                onClick={() => setShowPreview((v) => !v)}
+                className="ml-auto flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-amber-400 transition-colors"
+              >
+                <MessageSquare className="h-3 w-3" />
+                Preview message
+                {showPreview ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              </button>
+            </div>
+            {showPreview && (
+              <div className="rounded-sm border border-amber-400/20 bg-amber-400/5 p-3 space-y-1.5">
+                <div className="font-mono text-[9px] uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                  <MessageSquare className="h-3 w-3" /> Reminder preview
+                  <span className="text-muted-foreground/60 normal-case tracking-normal ml-1">— sample: {EXPIRY_SAMPLE.name} · {EXPIRY_SAMPLE.daysLeft} days left · updates live</span>
+                </div>
+                <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed bg-background/60 rounded-sm px-3 py-2.5 border border-border">
+                  {message
+                    .replace(/\{name\}/gi, EXPIRY_SAMPLE.name)
+                    .replace(/\{package\}/gi, EXPIRY_SAMPLE.packageName)
+                    .replace(/\{days\}/gi, String(EXPIRY_SAMPLE.daysLeft))
+                    .replace(/\{expiry_date\}/gi, EXPIRY_SAMPLE.expiry_date)
+                    .replace(/\{employee_no\}/gi, EXPIRY_SAMPLE.employeeNo)}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-0 divide-y lg:divide-y-0 lg:divide-x divide-border">
-        {/* Left: member list */}
+      {/* Blast panel */}
+      <div className="border border-border bg-card rounded-sm overflow-hidden">
+        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Send className="h-4 w-4 text-amber-400" />
+            <span className="font-mono text-xs uppercase tracking-wider">Send Blast</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] text-muted-foreground">Within</span>
+            {([7, 14, 30] as const).map((d) => (
+              <button key={d} onClick={() => setDays(d)}
+                className={`px-2 py-0.5 text-xs font-mono rounded-sm border transition-all ${days === d ? "bg-amber-400/10 text-amber-400 border-amber-400/30" : "border-border text-muted-foreground"}`}>{d}d</button>
+            ))}
+            <button onClick={fetchExpiring} className="text-muted-foreground hover:text-primary ml-1">
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
         <div className="p-4 space-y-3">
           <div className="flex items-center justify-between px-1">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -1124,7 +1251,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
             </label>
             {selectedIds.size > 0 && <button onClick={() => setSelectedIds(new Set())} className="text-xs font-mono text-muted-foreground hover:text-destructive">Clear</button>}
           </div>
-          <ScrollArea className="h-64 border border-border rounded-sm bg-background">
+          <ScrollArea className="h-56 border border-border rounded-sm bg-background">
             {loading ? (
               <div className="flex items-center justify-center h-full"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
             ) : members.length === 0 ? (
@@ -1163,37 +1290,10 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
               </div>
             )}
           </ScrollArea>
-        </div>
-
-        {/* Right: compose */}
-        <div className="p-4 space-y-4">
-          <div className="space-y-1.5">
-            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Channels</label>
-            <ChannelPills channels={channels} onChange={setChannels} emailEnabled={sysConfig?.email} smsEnabled={sysConfig?.sms} />
-          </div>
-          <div className="space-y-1.5">
-            <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Subject (email only)</label>
-            <Input value={subject} onChange={(e) => setSubject(e.target.value)} className="bg-background border-border font-mono text-sm" />
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Message</label>
-              <div className="flex gap-1 flex-wrap">
-                {EXPIRY_VARS.map((v) => (
-                  <button key={v} onClick={() => setMessage((m) => m + v)}
-                    className="font-mono text-[9px] bg-amber-400/10 text-amber-400 border border-amber-400/20 px-1.5 py-0.5 rounded-sm hover:bg-amber-400/20">{v}</button>
-                ))}
-              </div>
-            </div>
-            <Textarea value={message} onChange={(e) => setMessage(e.target.value)}
-              className="bg-background border-border font-mono text-sm min-h-36 resize-none" />
-          </div>
-          {members.find((m) => selectedIds.has(m.id)) && (
+          {firstSelected && (
             <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 space-y-1">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-amber-400">Preview</div>
-              <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                {renderPreview(members.find((m) => selectedIds.has(m.id))!)}
-              </div>
+              <div className="font-mono text-[10px] uppercase tracking-wider text-amber-400">Preview — {firstSelected.name}</div>
+              <div className="font-mono text-xs text-foreground whitespace-pre-wrap leading-relaxed">{renderPreview(firstSelected)}</div>
             </div>
           )}
           <Button onClick={() => void handleSend()} disabled={!selectedIds.size || sending}
