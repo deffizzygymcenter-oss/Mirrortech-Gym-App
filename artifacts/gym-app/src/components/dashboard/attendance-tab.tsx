@@ -445,13 +445,14 @@ export default function AttendanceTab() {
   const liveBootstrapped = useRef(false);
 
   // Once the list query loads records, seed the live feed with the most recent
-  // ones so staff see history immediately rather than "AWAITING SIGNAL...".
+  // entry-only ones so staff see history immediately rather than "AWAITING SIGNAL...".
   useEffect(() => {
     if (liveBootstrapped.current) return;
     const existing = (data?.records ?? []) as unknown as AttendanceRecord[];
-    if (existing.length > 0) {
+    const entryOnly = existing.filter((r) => r.direction !== "exit");
+    if (entryOnly.length > 0) {
       liveBootstrapped.current = true;
-      setLiveEvents(existing.slice(0, 20));
+      setLiveEvents(entryOnly.slice(0, 20));
     }
   }, [data]);
 
@@ -472,7 +473,7 @@ export default function AttendanceTab() {
         };
         if (event.type === "connected") {
           setSseConnected(true);
-        } else if (event.record) {
+        } else if (event.record && event.record.direction !== "exit") {
           liveBootstrapped.current = true;
           setLiveEvents((prev) => [event.record!, ...prev].slice(0, 50));
           // Refresh the list query so new arrivals appear in the log table too

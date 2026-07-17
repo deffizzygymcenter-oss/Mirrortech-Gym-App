@@ -142,9 +142,10 @@ async function buildRecord(event: Record<string, unknown>, device: Device | null
   const member = empNo ? await lookupMember(empNo) : null;
   const membershipStatus = getMembershipStatus(member);
 
-  // Timestamp: Hikvision sends dateTime at top level, manual posts use time/timestamp
-  const ts = String(event.dateTime ?? acs.time ?? event.time ?? event.timestamp ?? "");
-  const timestamp = ts ? new Date(ts) : new Date();
+  // Timestamp: always use server time so that a misconfigured device clock
+  // (e.g. stuck on a past year) never produces wrong dates in the log.
+  // The device-reported dateTime is preserved in the deduplication key only.
+  const timestamp = new Date();
 
   // Card number
   const cardNo = String(acs.cardNo ?? event.cardNo ?? "");
