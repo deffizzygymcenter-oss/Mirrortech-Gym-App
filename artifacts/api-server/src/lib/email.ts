@@ -1,42 +1,23 @@
-import nodemailer from "nodemailer";
-import type { Transporter } from "nodemailer";
+/**
+ * Email via Brevo Transactional Email REST API (v3).
+ * Uses HTTPS (port 443) — works on all hosting platforms including Render.
+ *
+ * Required env var:  BREVO_API_KEY   (starts with xkeysib-)
+ * Optional env vars: SMTP_FROM        sender address
+ *                    SMTP_FROM_NAME   sender display name
+ */
 
-let _transporter: Transporter | null = null;
-
-function getTransporter(): Transporter {
-  if (_transporter) return _transporter;
-
-  const host = process.env.SMTP_HOST;
-  const port = parseInt(process.env.SMTP_PORT || "587", 10);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-
-  if (!host || !user || !pass) {
-    throw new Error(
-      "SMTP is not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER and SMTP_PASS environment variables.",
-    );
-  }
-
-  _transporter = nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,   // true for 465 (SSL), false for 587 (STARTTLS)
-    auth: { user, pass },
-  });
-
-  return _transporter;
-}
+const BREVO_API = "https://api.brevo.com/v3/smtp/email";
 
 export function isEmailConfigured(): boolean {
-  return !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+  return !!process.env.BREVO_API_KEY;
 }
 
-function fromAddress(): string {
-  // SMTP_FROM is the verified sender address (e.g. deffizzygymcenter@gmail.com).
-  // SMTP_USER is the Brevo login username — NOT a valid From address.
-  const addr = process.env.SMTP_FROM || process.env.SMTP_USER || "notifications@deffizzygym.com";
-  const name = process.env.SMTP_FROM_NAME || "Deffizzy Gym";
-  return `"${name}" <${addr}>`;
+function sender(): { name: string; email: string } {
+  return {
+    name: process.env.SMTP_FROM_NAME || "Deffizzy Gym",
+    email: process.env.SMTP_FROM || "deffizzygymcenter@gmail.com",
+  };
 }
 
 function htmlWrap(text: string): string {
@@ -59,16 +40,48 @@ function htmlWrap(text: string): string {
 </html>`;
 }
 
-export async function sendEmail(to: string, subject: string, text: string): Promise<void> {
-  if (!to || !to.includes("@")) throw new Error("Invalid email address");
-  const transporter = getTransporter();
-  await transporter.sendMail({
-    from: fromAddress(),
-    to,
-    subject,
-    text,
-    html: htmlWrap(text),
+interface BrevoAttachment {
+  name: string;
+  content: string; // base64
+}
+
+async function sendBrevoEmail(opts: {
+  to: string;
+  subject: string;
+  text: string;
+  attachments?: BrevoAttachment[];
+}): Promise<void> {
+  const apiKey = process.env.BREVO_API_KEY;
+  if (!apiKey) throw new Error("BREVO_API_KEY not configured");
+  if (!opts.to || !opts.to.includes("@")) throw new Error("Invalid email address");
+
+  const body: Record<string, unknown> = {
+    sender: sender(),
+    to: [{ email: opts.to }],
+    subject: opts.subject,
+    textContent: opts.text,
+    htmlContent: htmlWrap(opts.text),
+  };
+  if (opts.attachments?.length) body.attachment = opts.attachments;
+
+  const res = await fetch(BREVO_API, {
+    method: "POST",
+    headers: {
+      "api-key": apiKey,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(body),
   });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => `HTTP ${res.status}`);
+    throw new Error(`Brevo API error ${res.status}: ${detail}`);
+  }
+}
+
+export async function sendEmail(to: string, subject: string, text: string): Promise<void> {
+  await sendBrevoEmail({ to, subject, text });
 }
 
 export async function sendTermsAcceptedEmail(member: {
@@ -77,7 +90,6 @@ export async function sendTermsAcceptedEmail(member: {
   pdfBuffer: Buffer;
 }): Promise<void> {
   if (!member.email || !member.email.includes("@")) return;
-  const transporter = getTransporter();
   const subject = `Your Signed Deffizzy Gym Terms & Conditions`;
   const text = `Hi ${member.name}!
 
@@ -88,17 +100,15 @@ Attached is a copy of the Terms, Conditions & Gym Rules you agreed to, along wit
 Our front desk team will review your application shortly and get you set up.
 
 — The Deffizzy Gym Team`;
-  await transporter.sendMail({
-    from: fromAddress(),
+
+  await sendBrevoEmail({
     to: member.email,
     subject,
     text,
-    html: htmlWrap(text),
     attachments: [
       {
-        filename: "Deffizzy-Gym-Terms-and-Conditions.pdf",
-        content: member.pdfBuffer,
-        contentType: "application/pdf",
+        name: "Deffizzy-Gym-Terms-and-Conditions.pdf",
+        content: member.pdfBuffer.toString("base64"),
       },
     ],
   });
@@ -114,7 +124,6 @@ export async function sendApprovalEmail(member: {
   termsImageBuffer: Buffer | null;
 }): Promise<void> {
   if (!member.email || !member.email.includes("@")) return;
-  const transporter = getTransporter();
   const subject = `🎉 Welcome to Deffizzy Gym, ${member.name}!`;
   const text = `Hi ${member.name}!
 
@@ -131,23 +140,14 @@ ${member.termsImageBuffer ? "Attached are the Deffizzy Gym Rules & Regulations. 
 We look forward to seeing you reach your fitness goals! 💪
 
 — The Deffizzy Gym Team`;
-  await transporter.sendMail({
-    from: fromAddress(),
+
+  await sendBrevoEmail({
     to: member.email,
     subject,
     text,
-    html: htmlWrap(text),
-    ...(member.termsImageBuffer
-      ? {
-          attachments: [
-            {
-              filename: "Deffizzy-Gym-Rules-and-Regulations.png",
-              content: member.termsImageBuffer,
-              contentType: "image/png",
-            },
-          ],
-        }
-      : {}),
+    attachments: member.termsImageBuffer
+      ? [{ name: "Deffizzy-Gym-Rules-and-Regulations.png", content: member.termsImageBuffer.toString("base64") }]
+      : undefined,
   });
 }
 
@@ -178,7 +178,7 @@ If you have any questions, don't hesitate to speak to our staff at the front des
 Let's get started — we can't wait to see you reach your fitness goals! 💪
 
 — The Deffizzy Gym Team`;
-  await sendEmail(member.email, subject, text);
+  await sendBrevoEmail({ to: member.email, subject, text });
 }
 
 export async function sendRenewalEmail(member: {
@@ -204,7 +204,7 @@ Please visit us or contact our staff to renew and avoid losing access.
 Thank you for being part of the Deffizzy family! 💪
 
 — The Deffizzy Gym Team`;
-  await sendEmail(member.email, subject, text);
+  await sendBrevoEmail({ to: member.email, subject, text });
 }
 
 export async function sendPaymentReceiptEmail(member: {
@@ -235,5 +235,5 @@ Keep this email as proof of payment.
 Thank you for choosing Deffizzy Gym & Fitness Center! 🏋️
 
 — The Deffizzy Gym Team`;
-  await sendEmail(member.email, subject, text);
+  await sendBrevoEmail({ to: member.email, subject, text });
 }

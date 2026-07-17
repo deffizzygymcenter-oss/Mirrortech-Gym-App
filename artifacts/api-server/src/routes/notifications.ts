@@ -186,8 +186,7 @@ router.post("/notifications/test", async (req: Request, res: Response) => {
     smsConfigured: isSmsConfigured(),
     emailConfigured: isEmailConfigured(),
     smsSender: process.env.ARKESEL_SENDER_ID || "Deffizzy",
-    smtpHost: process.env.SMTP_HOST || "(not set)",
-    smtpUser: process.env.SMTP_USER || "(not set)",
+    brevoApiKeySet: !!process.env.BREVO_API_KEY,
     smtpFrom: process.env.SMTP_FROM || "(not set)",
   };
 
@@ -225,7 +224,7 @@ router.post("/notifications/test", async (req: Request, res: Response) => {
       }
     } else {
       result.emailOk = false;
-      result.emailError = "SMTP not configured (check SMTP_HOST, SMTP_USER, SMTP_PASS)";
+      result.emailError = "BREVO_API_KEY not set in environment";
     }
   } else {
     result.emailSkipped = "No email provided";

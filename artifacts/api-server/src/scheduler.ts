@@ -3,7 +3,7 @@
  * Reads config from data/schedule-config.json, runs at the configured
  * time each day using node-cron, and sends renewal reminders to all
  * members expiring within the configured window.
- * Email is sent via Brevo SMTP (nodemailer). Logs are stored in Neon DB.
+ * Email is sent via Brevo Transactional API (HTTP). Logs are stored in Neon DB.
  */
 import cron from "node-cron";
 import fs from "fs";
@@ -369,7 +369,7 @@ export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): 
       else {
         try {
           const { sendEmail, isEmailConfigured } = await import("./lib/email.js");
-          if (!isEmailConfigured()) { emailError = "SMTP not configured"; }
+          if (!isEmailConfigured()) { emailError = "BREVO_API_KEY not configured"; }
           else { await sendEmail(member.email, renderedSubject, renderedMsg); emailOk = true; }
         } catch (e) { emailError = (e as Error).message; }
       }
