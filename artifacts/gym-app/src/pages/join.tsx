@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  CheckCircle, ChevronRight, ChevronLeft, User, Phone, Mail, Heart, Package, Calendar,
+  CheckCircle, ChevronRight, ChevronLeft, User, Users, Phone, Mail, Heart, Package, Calendar,
   AlertTriangle, Camera, RotateCcw, FileText, Stethoscope, Pill, ShieldAlert, Target,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
