@@ -189,6 +189,42 @@ async function buildRecord(event: Record<string, unknown>, device: Device | null
 const seenEventKeys = new Set<string>();
 setInterval(() => seenEventKeys.clear(), 3600000);
 
+/**
+ * Background poller: every `intervalMs` ms, fetch recent events from every
+ * registered device and pipe them through logEvent → DB + SSE stream.
+ * Deduplication is handled by seenEventKeys, so overlapping windows are safe.
+ */
+export function startEventPoller(intervalMs = 30_000): ReturnType<typeof setInterval> {
+  async function poll() {
+    const devices = await readDevices().catch(() => [] as Device[]);
+    if (!devices.length) return;
+
+    const now = new Date();
+    // Look back 2× the interval to survive any momentary delay
+    const since = new Date(now.getTime() - intervalMs * 2);
+    const start = since.toISOString().replace("Z", "+00:00");
+    const end   = now.toISOString().replace("Z", "+00:00");
+
+    for (const device of devices) {
+      try {
+        const client = new HikvisionClient(device);
+        const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 100 });
+        const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
+        const events = (ae?.InfoList ?? ae?.AcsEventInfo ?? []) as Record<string, unknown>[];
+        for (const ev of events) {
+          await logEvent(ev, device).catch(() => {});
+        }
+      } catch {
+        // device offline or unreachable — skip silently
+      }
+    }
+  }
+
+  // Run immediately, then on interval
+  poll().catch(() => {});
+  return setInterval(() => poll().catch(() => {}), intervalMs);
+}
+
 export async function logEvent(event: Record<string, unknown>, device: Device | null) {
   const acs2 = ((event.AccessControllerEvent ?? event.CardHolderTrafficEvent ?? {}) as Record<string, unknown>);
   const empNo2 = String(acs2.employeeNoString ?? acs2.employeeNo ?? event.employeeNoString ?? event.employeeNo ?? "");

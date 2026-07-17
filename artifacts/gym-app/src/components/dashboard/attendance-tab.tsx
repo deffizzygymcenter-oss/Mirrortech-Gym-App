@@ -4,6 +4,7 @@ import {
   useClearAllAttendance,
   getListAttendanceQueryKey,
   useListMembers,
+  getBaseUrl,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -438,17 +439,26 @@ export default function AttendanceTab() {
   const [reportLoading, setReportLoading] = useState(false);
 
   useEffect(() => {
-    const sse = new EventSource("/api/attendance/stream");
+    // Use the configured API base URL so the EventSource goes to the correct
+    // server in both dev (Replit proxy) and production (gym PC, where the API
+    // is on a different port than the frontend).
+    const apiBase = getBaseUrl() ?? "";
+    const sse = new EventSource(`${apiBase}/api/attendance/stream`);
     sse.onmessage = (e) => {
       try {
         const event = JSON.parse(e.data as string) as { record?: AttendanceRecord };
         if (event.record) {
           setLiveEvents((prev) => [event.record!, ...prev].slice(0, 50));
+          // Refresh the list query so new arrivals appear in the log table too
+          queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
         }
       } catch {}
     };
+    sse.onerror = () => {
+      // Browser will auto-reconnect; nothing to do here
+    };
     return () => sse.close();
-  }, []);
+  }, [queryClient]);
 
   function openHistory(record: AttendanceRecord) {
     setHistoryTarget({ employeeNo: record.employeeNo, name: record.name || record.memberName || record.employeeNo });
