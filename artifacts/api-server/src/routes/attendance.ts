@@ -212,7 +212,7 @@ export function startEventPoller(intervalMs = 30_000): ReturnType<typeof setInte
         const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
         const events = (ae?.InfoList ?? ae?.AcsEventInfo ?? []) as Record<string, unknown>[];
         for (const ev of events) {
-          await logEvent(ev, device).catch(() => {});
+          await logEvent(ev, device).catch(() => ({ status: "error" as const, message: "unknown" }));
         }
       } catch {
         // device offline or unreachable — skip silently
@@ -225,19 +225,24 @@ export function startEventPoller(intervalMs = 30_000): ReturnType<typeof setInte
   return setInterval(() => poll().catch(() => {}), intervalMs);
 }
 
-export async function logEvent(event: Record<string, unknown>, device: Device | null) {
+type LogResult = { status: "inserted"; record: ReturnType<typeof serializeRecord> }
+  | { status: "duplicate" }
+  | { status: "not_found"; employeeNo: string }
+  | { status: "error"; message: string };
+
+export async function logEvent(event: Record<string, unknown>, device: Device | null): Promise<LogResult> {
   const acs2 = ((event.AccessControllerEvent ?? event.CardHolderTrafficEvent ?? {}) as Record<string, unknown>);
   const empNo2 = String(acs2.employeeNoString ?? acs2.employeeNo ?? event.employeeNoString ?? event.employeeNo ?? "");
   const doorNo2 = Number(acs2.doorNo ?? event.doorNo ?? 0);
   const ts2 = String(event.dateTime ?? acs2.time ?? event.time ?? event.timestamp ?? "");
   const key = `${ts2}|${empNo2}|${doorNo2}`;
-  if (seenEventKeys.has(key)) return null;
+  if (seenEventKeys.has(key)) return { status: "duplicate" };
   seenEventKeys.add(key);
 
   const record = await buildRecord(event, device);
 
   // Only log events for registered members — ignore unknown / unregistered entries
-  if (record.membershipStatus === "not_found") return null;
+  if (record.membershipStatus === "not_found") return { status: "not_found", employeeNo: empNo2 };
 
   await db.insert(attendanceTable).values(record);
   const serialized = serializeRecord({ ...record, timestamp: record.timestamp, raw: record.raw });
@@ -246,7 +251,7 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
   if (serialized.membershipStatus === "expired") {
     triggerAutoLock(serialized).catch(() => {});
   }
-  return serialized;
+  return { status: "inserted", record: serialized };
 }
 
 const router: IRouter = Router();
@@ -354,11 +359,16 @@ router.post("/attendance/sync-devices", async (req: Request, res: Response) => {
   const startTime = since.toISOString().replace("Z", "+00:00");
   const endTime   = now.toISOString().replace("Z", "+00:00");
 
-  let totalInserted = 0, totalSkipped = 0;
-  const deviceResults: Array<{ id: string; name: string; inserted: number; skipped: number; pages: number; error?: string }> = [];
+  let totalInserted = 0;
+  const deviceResults: Array<{
+    id: string; name: string; rawFromDevice: number;
+    inserted: number; notFound: number; duplicate: number; pages: number;
+    notFoundEmployeeNos: string[]; error?: string;
+  }> = [];
 
   for (const device of devices) {
-    let devInserted = 0, devSkipped = 0, devPages = 0;
+    let devInserted = 0, devNotFound = 0, devDuplicate = 0, devRaw = 0, devPages = 0;
+    const notFoundNos: string[] = [];
     try {
       const client = new HikvisionClient(device);
       let page = 1;
@@ -366,33 +376,37 @@ router.post("/attendance/sync-devices", async (req: Request, res: Response) => {
         const hikRes = await client.searchEvents({ startTime, endTime, page, pageSize: 100 });
         const ae = hikRes.data?.AcsEvent as Record<string, unknown> | undefined;
 
-        // Surface HTTP-level errors from the device
         if (hikRes.status && hikRes.status >= 400) {
-          throw new Error(`Device returned HTTP ${hikRes.status}: ${JSON.stringify(hikRes.data ?? {}).slice(0, 200)}`);
+          throw new Error(`Device HTTP ${hikRes.status}: ${JSON.stringify(hikRes.data ?? {}).slice(0, 200)}`);
         }
 
         const infoList = (ae?.InfoList ?? ae?.AcsEventInfo ?? []) as Record<string, unknown>[];
         devPages++;
+        devRaw += infoList.length;
         if (!infoList.length) break;
 
         for (const ev of infoList) {
-          const result = await logEvent(ev, device).catch(() => null);
-          if (result) { devInserted++; totalInserted++; }
-          else { devSkipped++; totalSkipped++; }
+          const result = await logEvent(ev, device).catch((e) => ({ status: "error" as const, message: String(e) }));
+          if (result.status === "inserted") { devInserted++; totalInserted++; }
+          else if (result.status === "not_found") {
+            devNotFound++;
+            if (result.employeeNo && !notFoundNos.includes(result.employeeNo)) notFoundNos.push(result.employeeNo);
+          }
+          else if (result.status === "duplicate") devDuplicate++;
         }
 
         const totalMatches = Number(ae?.totalMatches ?? 0);
-        if (infoList.length < 100 || (totalMatches > 0 && devInserted + devSkipped >= totalMatches)) break;
+        if (infoList.length < 100 || (totalMatches > 0 && devRaw >= totalMatches)) break;
         page++;
       }
-      deviceResults.push({ id: device.id, name: device.name, inserted: devInserted, skipped: devSkipped, pages: devPages });
+      deviceResults.push({ id: device.id, name: device.name, rawFromDevice: devRaw, inserted: devInserted, notFound: devNotFound, duplicate: devDuplicate, pages: devPages, notFoundEmployeeNos: notFoundNos });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      deviceResults.push({ id: device.id, name: device.name, inserted: devInserted, skipped: devSkipped, pages: devPages, error: msg });
+      deviceResults.push({ id: device.id, name: device.name, rawFromDevice: devRaw, inserted: devInserted, notFound: devNotFound, duplicate: devDuplicate, pages: devPages, notFoundEmployeeNos: notFoundNos, error: msg });
     }
   }
 
-  res.json({ inserted: totalInserted, skipped: totalSkipped, devices: devices.length, detail: deviceResults });
+  res.json({ inserted: totalInserted, devices: devices.length, detail: deviceResults });
 });
 
 router.get("/attendance", async (req: Request, res: Response) => {
