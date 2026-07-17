@@ -235,6 +235,10 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
   seenEventKeys.add(key);
 
   const record = await buildRecord(event, device);
+
+  // Only log events for registered members — ignore unknown / unregistered entries
+  if (record.membershipStatus === "not_found") return null;
+
   await db.insert(attendanceTable).values(record);
   const serialized = serializeRecord({ ...record, timestamp: record.timestamp, raw: record.raw });
   emitter.emit("record", serialized);
