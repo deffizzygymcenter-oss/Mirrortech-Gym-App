@@ -1,7 +1,4 @@
 import { Router, type Request, type Response } from "express";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
 import { isEmailConfigured } from "../lib/email.js";
 import { isSmsConfigured } from "../lib/sms.js";
@@ -14,10 +11,6 @@ import {
   readPaymentConfig, writePaymentConfig,
   type ScheduleConfig, type BirthdayConfig, type PaymentConfig, type Member,
 } from "../scheduler.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "../../data");
-const SCHEDULE_FILE = path.join(DATA_DIR, "schedule-config.json");
 
 const router = Router();
 
@@ -234,19 +227,19 @@ router.post("/notifications/test", async (req: Request, res: Response) => {
 });
 
 /* ── GET /api/notifications/schedule ───────────────────────────────────── */
-router.get("/notifications/schedule", (_req: Request, res: Response) => {
-  const config = readScheduleConfig();
+router.get("/notifications/schedule", async (_req: Request, res: Response) => {
+  const config = await readScheduleConfig();
   const nextRun = computeNextRun(config);
   res.json({ config, nextRun });
 });
 
 /* ── POST /api/notifications/schedule ──────────────────────────────────── */
-router.post("/notifications/schedule", (req: Request, res: Response) => {
-  const current = readScheduleConfig();
+router.post("/notifications/schedule", async (req: Request, res: Response) => {
+  const current = await readScheduleConfig();
   const updates = req.body as Partial<ScheduleConfig>;
   const updated: ScheduleConfig = { ...current, ...updates };
-  writeScheduleConfig(updated);
-  restartScheduler();
+  await writeScheduleConfig(updated);
+  await restartScheduler();
   const nextRun = computeNextRun(updated);
   res.json({ config: updated, nextRun });
 });
@@ -292,17 +285,17 @@ router.get("/notifications/birthdays", async (req: Request, res: Response) => {
 });
 
 /* ── GET  /api/notifications/birthday/schedule ─────────────────────────── */
-router.get("/notifications/birthday/schedule", (_req: Request, res: Response) => {
-  const config = readBirthdayConfig();
+router.get("/notifications/birthday/schedule", async (_req: Request, res: Response) => {
+  const config = await readBirthdayConfig();
   res.json({ config, nextRun: computeBirthdayNextRun(config) });
 });
 
 /* ── POST /api/notifications/birthday/schedule ─────────────────────────── */
-router.post("/notifications/birthday/schedule", (req: Request, res: Response) => {
-  const current = readBirthdayConfig();
+router.post("/notifications/birthday/schedule", async (req: Request, res: Response) => {
+  const current = await readBirthdayConfig();
   const updated: BirthdayConfig = { ...current, ...req.body as Partial<BirthdayConfig> };
-  writeBirthdayConfig(updated);
-  restartBirthdayScheduler();
+  await writeBirthdayConfig(updated);
+  await restartBirthdayScheduler();
   res.json({ config: updated, nextRun: computeBirthdayNextRun(updated) });
 });
 
@@ -315,15 +308,15 @@ router.post("/notifications/birthday/run-now", async (_req: Request, res: Respon
 });
 
 /* ── GET  /api/notifications/payment/config ────────────────────────────── */
-router.get("/notifications/payment/config", (_req: Request, res: Response) => {
-  res.json({ config: readPaymentConfig() });
+router.get("/notifications/payment/config", async (_req: Request, res: Response) => {
+  res.json({ config: await readPaymentConfig() });
 });
 
 /* ── POST /api/notifications/payment/config ────────────────────────────── */
-router.post("/notifications/payment/config", (req: Request, res: Response) => {
-  const current = readPaymentConfig();
+router.post("/notifications/payment/config", async (req: Request, res: Response) => {
+  const current = await readPaymentConfig();
   const updated: PaymentConfig = { ...current, ...req.body as Partial<PaymentConfig> };
-  writePaymentConfig(updated);
+  await writePaymentConfig(updated);
   res.json({ config: updated });
 });
 

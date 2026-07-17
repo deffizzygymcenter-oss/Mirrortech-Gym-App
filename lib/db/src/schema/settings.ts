@@ -18,6 +18,10 @@ export const appSettingsTable = pgTable("app_settings", {
   discounts:             jsonb("discounts").$type<DiscountDef[]>().notNull().default([]),
   gymName:               text("gym_name").notNull().default(""),
   whatsappTemplateName:  text("whatsapp_template_name").notNull().default(""),
+  // Scheduler configs stored in DB so they survive Render redeploys (ephemeral disk resets on deploy)
+  scheduleConfig:        jsonb("schedule_config").$type<Record<string, unknown>>(),
+  birthdayConfig:        jsonb("birthday_config").$type<Record<string, unknown>>(),
+  paymentConfig:         jsonb("payment_config").$type<Record<string, unknown>>(),
   updatedAt:             timestamp("updated_at", { withTimezone: true }),
 });
 

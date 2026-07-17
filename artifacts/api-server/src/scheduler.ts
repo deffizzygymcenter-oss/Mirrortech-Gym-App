@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
-import { db, membersTable, notificationLogsTable } from "@workspace/db";
+import { db, membersTable, notificationLogsTable, appSettingsTable, eq } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember } from "./lib/notifications.js";
 import { sendSms, isSmsConfigured } from "./lib/sms.js";
 
@@ -83,21 +83,34 @@ function healChannels(channels: string[] | undefined): ("email" | "sms")[] {
   return healed.length ? healed : ["email", "sms"];
 }
 
-export function readScheduleConfig(): ScheduleConfig {
+/** Read schedule config from DB (primary) with JSON file as fallback for local dev / first boot. */
+export async function readScheduleConfig(): Promise<ScheduleConfig> {
   try {
-    if (!fs.existsSync(SCHEDULE_FILE)) return { ...DEFAULT_CONFIG };
-    const raw = JSON.parse(fs.readFileSync(SCHEDULE_FILE, "utf8")) as Partial<ScheduleConfig>;
-    const merged = { ...DEFAULT_CONFIG, ...raw };
-    merged.channels = healChannels(merged.channels);
-    return merged;
-  } catch {
-    return { ...DEFAULT_CONFIG };
-  }
+    const rows = await db.select({ scheduleConfig: appSettingsTable.scheduleConfig })
+      .from(appSettingsTable).where(eq(appSettingsTable.id, "global")).limit(1);
+    if (rows.length && rows[0].scheduleConfig) {
+      const raw = rows[0].scheduleConfig as Partial<ScheduleConfig>;
+      return { ...DEFAULT_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* fall through to file */ }
+  // Fallback: JSON file (local dev / migration path)
+  try {
+    if (fs.existsSync(SCHEDULE_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(SCHEDULE_FILE, "utf8")) as Partial<ScheduleConfig>;
+      return { ...DEFAULT_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* ignore */ }
+  return { ...DEFAULT_CONFIG };
 }
 
-export function writeScheduleConfig(config: ScheduleConfig): void {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(SCHEDULE_FILE, JSON.stringify(config, null, 2));
+/** Persist schedule config to DB so it survives Render redeploys. */
+export async function writeScheduleConfig(config: ScheduleConfig): Promise<void> {
+  await db.insert(appSettingsTable)
+    .values({ id: "global", scheduleConfig: config as unknown as Record<string, unknown> })
+    .onConflictDoUpdate({
+      target: appSettingsTable.id,
+      set: { scheduleConfig: config as unknown as Record<string, unknown>, updatedAt: new Date() },
+    });
 }
 
 export function computeNextRun(config: ScheduleConfig): string | null {
@@ -164,7 +177,7 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
   failed: number;
   skipped: number;
 }> {
-  const config = { ...readScheduleConfig(), ...overrideConfig };
+  const config = { ...(await readScheduleConfig()), ...overrideConfig };
   const now = new Date();
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() + config.days);
@@ -241,11 +254,11 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
     await new Promise((r) => setTimeout(r, 150));
   }
 
-  const updated = readScheduleConfig();
+  const updated = await readScheduleConfig();
   updated.lastRun = new Date().toISOString();
   updated.lastRunCount = sent;
   updated.lastRunStatus = sent > 0 ? "ok" : failed > 0 ? "failed" : "ok";
-  writeScheduleConfig(updated);
+  await writeScheduleConfig(updated);
 
   logger.info({ sent, failed, skipped }, "Scheduler: job complete");
   return { sent, failed, skipped };
@@ -296,32 +309,58 @@ const DEFAULT_PAYMENT_CONFIG: PaymentConfig = {
   subject: "Payment Receipt — Deffizzy Gym",
 };
 
-export function readBirthdayConfig(): BirthdayConfig {
+export async function readBirthdayConfig(): Promise<BirthdayConfig> {
   try {
-    if (!fs.existsSync(BIRTHDAY_FILE)) return { ...DEFAULT_BIRTHDAY_CONFIG };
-    const merged = { ...DEFAULT_BIRTHDAY_CONFIG, ...JSON.parse(fs.readFileSync(BIRTHDAY_FILE, "utf8")) as Partial<BirthdayConfig> };
-    merged.channels = healChannels(merged.channels);
-    return merged;
-  } catch { return { ...DEFAULT_BIRTHDAY_CONFIG }; }
-}
-
-export function writeBirthdayConfig(c: BirthdayConfig): void {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(BIRTHDAY_FILE, JSON.stringify(c, null, 2));
-}
-
-export function readPaymentConfig(): PaymentConfig {
+    const rows = await db.select({ birthdayConfig: appSettingsTable.birthdayConfig })
+      .from(appSettingsTable).where(eq(appSettingsTable.id, "global")).limit(1);
+    if (rows.length && rows[0].birthdayConfig) {
+      const raw = rows[0].birthdayConfig as Partial<BirthdayConfig>;
+      return { ...DEFAULT_BIRTHDAY_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* fall through */ }
   try {
-    if (!fs.existsSync(PAYMENT_FILE)) return { ...DEFAULT_PAYMENT_CONFIG };
-    const merged = { ...DEFAULT_PAYMENT_CONFIG, ...JSON.parse(fs.readFileSync(PAYMENT_FILE, "utf8")) as Partial<PaymentConfig> };
-    merged.channels = healChannels(merged.channels);
-    return merged;
-  } catch { return { ...DEFAULT_PAYMENT_CONFIG }; }
+    if (fs.existsSync(BIRTHDAY_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(BIRTHDAY_FILE, "utf8")) as Partial<BirthdayConfig>;
+      return { ...DEFAULT_BIRTHDAY_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* ignore */ }
+  return { ...DEFAULT_BIRTHDAY_CONFIG };
 }
 
-export function writePaymentConfig(c: PaymentConfig): void {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(PAYMENT_FILE, JSON.stringify(c, null, 2));
+export async function writeBirthdayConfig(c: BirthdayConfig): Promise<void> {
+  await db.insert(appSettingsTable)
+    .values({ id: "global", birthdayConfig: c as unknown as Record<string, unknown> })
+    .onConflictDoUpdate({
+      target: appSettingsTable.id,
+      set: { birthdayConfig: c as unknown as Record<string, unknown>, updatedAt: new Date() },
+    });
+}
+
+export async function readPaymentConfig(): Promise<PaymentConfig> {
+  try {
+    const rows = await db.select({ paymentConfig: appSettingsTable.paymentConfig })
+      .from(appSettingsTable).where(eq(appSettingsTable.id, "global")).limit(1);
+    if (rows.length && rows[0].paymentConfig) {
+      const raw = rows[0].paymentConfig as Partial<PaymentConfig>;
+      return { ...DEFAULT_PAYMENT_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* fall through */ }
+  try {
+    if (fs.existsSync(PAYMENT_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(PAYMENT_FILE, "utf8")) as Partial<PaymentConfig>;
+      return { ...DEFAULT_PAYMENT_CONFIG, ...raw, channels: healChannels(raw.channels) };
+    }
+  } catch { /* ignore */ }
+  return { ...DEFAULT_PAYMENT_CONFIG };
+}
+
+export async function writePaymentConfig(c: PaymentConfig): Promise<void> {
+  await db.insert(appSettingsTable)
+    .values({ id: "global", paymentConfig: c as unknown as Record<string, unknown> })
+    .onConflictDoUpdate({
+      target: appSettingsTable.id,
+      set: { paymentConfig: c as unknown as Record<string, unknown>, updatedAt: new Date() },
+    });
 }
 
 function renderBirthdayTemplate(tpl: string, member: Member): string {
@@ -342,7 +381,7 @@ function isBirthdayToday(dateOfBirth: string): boolean {
 export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): Promise<{
   sent: number; failed: number; skipped: number;
 }> {
-  const config = { ...readBirthdayConfig(), ...overrideConfig };
+  const config = { ...(await readBirthdayConfig()), ...overrideConfig };
   const rows = await db.select().from(membersTable);
 
   // Members whose birthday is today
@@ -405,11 +444,11 @@ export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): 
     await new Promise((r) => setTimeout(r, 150));
   }
 
-  const updated = readBirthdayConfig();
+  const updated = await readBirthdayConfig();
   updated.lastRun = new Date().toISOString();
   updated.lastRunCount = sent;
   updated.lastRunStatus = sent > 0 ? "ok" : failed > 0 ? "failed" : "ok";
-  writeBirthdayConfig(updated);
+  await writeBirthdayConfig(updated);
 
   logger.info({ sent, failed, skipped }, "Birthday job: complete");
   return { sent, failed, skipped };
@@ -419,8 +458,8 @@ export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): 
 
 let currentTask: ReturnType<typeof cron.schedule> | null = null;
 
-export function initScheduler(): void {
-  const config = readScheduleConfig();
+export async function initScheduler(): Promise<void> {
+  const config = await readScheduleConfig();
   if (!config.enabled) {
     logger.info("Scheduler: disabled, not starting");
     return;
@@ -428,17 +467,17 @@ export function initScheduler(): void {
   startCronJob(config);
 }
 
-export function restartScheduler(): void {
+export async function restartScheduler(): Promise<void> {
   if (currentTask) { currentTask.stop(); currentTask = null; }
-  initScheduler();
+  await initScheduler();
 }
 
 /* ── Birthday cron singleton ────────────────────────────────────────────── */
 
 let birthdayTask: ReturnType<typeof cron.schedule> | null = null;
 
-export function initBirthdayScheduler(): void {
-  const config = readBirthdayConfig();
+export async function initBirthdayScheduler(): Promise<void> {
+  const config = await readBirthdayConfig();
   if (!config.enabled) { logger.info("Birthday scheduler: disabled"); return; }
   if (birthdayTask) { birthdayTask.stop(); birthdayTask = null; }
   const expr = `${config.minute} ${config.hour} * * *`;
@@ -450,9 +489,9 @@ export function initBirthdayScheduler(): void {
   logger.info({ hour: config.hour, minute: config.minute }, "Birthday scheduler: started");
 }
 
-export function restartBirthdayScheduler(): void {
+export async function restartBirthdayScheduler(): Promise<void> {
   if (birthdayTask) { birthdayTask.stop(); birthdayTask = null; }
-  initBirthdayScheduler();
+  await initBirthdayScheduler();
 }
 
 export function computeBirthdayNextRun(config: BirthdayConfig): string | null {

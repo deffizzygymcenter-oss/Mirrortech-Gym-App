@@ -262,27 +262,41 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     const termsBuffer = readTermsImage();
 
+    let emailOk: boolean | undefined;
+    let emailError: string | undefined;
     if (app.email && isEmailConfigured()) {
-      sendApprovalEmail({
-        name: app.name, email: app.email, employeeNo,
-        packageName: resolvedPackageName, startDate: start, endDate,
-        termsImageBuffer: termsBuffer,
-      }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
+      try {
+        await sendApprovalEmail({
+          name: app.name, email: app.email, employeeNo,
+          packageName: resolvedPackageName, startDate: start, endDate,
+          termsImageBuffer: termsBuffer,
+        });
+        emailOk = true;
+      } catch (err) {
+        emailError = (err as Error).message;
+        logger.warn({ err }, "Failed to send approval email");
+      }
     } else if (!isEmailConfigured()) {
-      logger.warn("Approval email skipped — SMTP not configured");
+      logger.warn("Approval email skipped — BREVO_API_KEY not configured");
     }
 
-    // Fire-and-forget approval SMS via Arkesel
+    // Awaited approval SMS via Arkesel — await so result is visible in response & logs
+    let smsOk: boolean | undefined;
+    let smsError: string | undefined;
     if (app.phone && isSmsConfigured()) {
       const smsText =
         `Welcome to Deffizzy Gym, ${app.name}! ` +
         `Member No: ${employeeNo}. ` +
         `Package: ${resolvedPackageName} valid ${start} to ${endDate}. ` +
         `Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). ` +
-        `Visit the front desk to collect your access card. Welcome aboard! 💪`;
-      sendSms(app.phone, smsText)
-        .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Approval SMS rejected by Arkesel"); })
-        .catch((err) => logger.warn({ err }, "Failed to send approval SMS"));
+        `Visit the front desk to collect your access card. Welcome aboard!`;
+      const smsResult = await sendSms(app.phone, smsText);
+      smsOk = smsResult.ok;
+      smsError = smsResult.error;
+      if (!smsResult.ok) logger.warn({ arkeselError: smsResult.error }, "Approval SMS rejected by Arkesel");
+      else logger.info({ messageId: smsResult.messageId }, "Approval SMS sent");
+    } else if (!app.phone) {
+      logger.warn("Approval SMS skipped — no phone on application");
     }
 
     // If applicant registered as Primary Payer, tag them as a group leader using their own member ID
@@ -294,7 +308,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     const updatedApp = serialize((await db.select().from(applicationsTable).where(eq(applicationsTable.id, String(req.params.id))).limit(1))[0]);
     const member = (await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1))[0];
-    res.json({ success: true, application: updatedApp, member, autoLinkedPayerName });
+    res.json({ success: true, application: updatedApp, member, autoLinkedPayerName, notifications: { smsOk, smsError, emailOk, emailError } });
   } catch (err) {
     const e = err as Error & { cause?: Error };
     const detail = e.cause?.message ?? e.message ?? "Internal server error";

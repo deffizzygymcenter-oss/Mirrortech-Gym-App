@@ -83,6 +83,10 @@ async function runSchemaPatches(): Promise<void> {
     // 2026-07-17: approver tracking — members (enrollment) + renewals (JSONB) + applications
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS enrolled_by text`,
     `ALTER TABLE applications ADD COLUMN IF NOT EXISTS approved_by text`,
+    // 2026-07-17: scheduler configs moved to DB so they survive Render redeploys (ephemeral disk)
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS schedule_config jsonb`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS birthday_config jsonb`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS payment_config jsonb`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

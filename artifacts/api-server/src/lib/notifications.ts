@@ -39,7 +39,7 @@ export async function getGymName(): Promise<string> {
 /** Returns the Arkesel sender ID: DB setting takes priority, falls back to "Arkesel". */
 export async function getSmsSenderId(): Promise<string> {
   const { smsSenderId } = await loadNotificationSettings();
-  return smsSenderId || "Arkesel";
+  return smsSenderId || process.env.ARKESEL_SENDER_ID || "Deffizzy";
 }
 
 /* ── Types ────────────────────────────────────────────────────────────────── */

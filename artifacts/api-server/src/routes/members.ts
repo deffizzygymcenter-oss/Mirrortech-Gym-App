@@ -8,7 +8,6 @@ import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { logger } from "../lib/logger.js";
-import { readPaymentConfig } from "../scheduler.js";
 
 /* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
 function requireStaff(req: Request, res: Response, next: NextFunction): void {
@@ -241,7 +240,7 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
       }).catch((err) => logger.warn({ err }, "Failed to send renewal receipt email"));
     }
   } else if (!isEmailConfigured()) {
-    logger.warn("Renewal email skipped — SMTP not configured");
+    logger.warn("Renewal email skipped — BREVO_API_KEY not configured");
   }
 
   // Fire-and-forget renewal + payment receipt SMS via Arkesel
@@ -358,7 +357,7 @@ router.post("/members", async (req: Request, res: Response) => {
       }).catch((err) => logger.warn({ err }, "Failed to send registration receipt email"));
     }
   } else if (!isEmailConfigured()) {
-    logger.warn("Registration email skipped — SMTP not configured");
+    logger.warn("Registration email skipped — BREVO_API_KEY not configured");
   }
 
   // Fire-and-forget welcome SMS via Arkesel
