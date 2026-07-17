@@ -40,6 +40,7 @@ export const applicationsTable = pgTable("applications", {
   // primaryPayerRef: the phone number OR full name the applicant typed for their primary payer.
   primaryPayerRole:       text("primary_payer_role"),
   primaryPayerRef:        text("primary_payer_ref"),
+  approvedBy:             text("approved_by"),
 });
 
 export type Application = typeof applicationsTable.$inferSelect;

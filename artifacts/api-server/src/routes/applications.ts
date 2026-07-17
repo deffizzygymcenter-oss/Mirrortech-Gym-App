@@ -249,6 +249,9 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
     });
 
+    const approveAuth = req.headers.authorization!;
+    const approveStaff = decodeToken(approveAuth.slice(7));
+
     await db.update(applicationsTable).set({
       status: "approved", updatedAt: new Date(),
       employeeNo, credentialType: credentialType || "qr",
@@ -256,6 +259,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       paymentMethod: paymentMethod || "cash",
       paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
       registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
+      ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
     }).where(eq(applicationsTable.id, String(req.params.id)));
 
     const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);

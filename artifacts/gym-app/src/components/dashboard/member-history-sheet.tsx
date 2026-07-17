@@ -62,6 +62,7 @@ interface RenewalEntry {
   paymentAmount: number;
   paymentMethod: string;
   paymentRef: string;
+  approvedBy?: string;
 }
 
 interface Transaction {
@@ -77,6 +78,7 @@ interface Transaction {
   newEndDate?: string;
   startDate?: string;
   endDate?: string;
+  approvedBy?: string;
 }
 
 interface ApplicationRecord {
@@ -93,6 +95,7 @@ interface ApplicationRecord {
   startDate?: string;
   endDate?: string;
   employeeNo?: string;
+  approvedBy?: string;
 }
 
 /* ── Constants ───────────────────────────────────────────────────────────── */
@@ -636,6 +639,11 @@ export function MemberHistorySheet({
                               <div className="font-mono text-[9px] text-muted-foreground">
                                 {renewedOn.toLocaleTimeString("en-GH", { hour: "2-digit", minute: "2-digit" })}
                               </div>
+                              {r.approvedBy && (
+                                <div className="font-mono text-[9px] text-primary/70 mt-0.5">
+                                  by {r.approvedBy}
+                                </div>
+                              )}
                             </div>
                           </div>
                           {isFirst && (
@@ -744,6 +752,11 @@ export function MemberHistorySheet({
                                   minute: "2-digit",
                                 })}
                               </div>
+                              {tx.approvedBy && (
+                                <div className={`font-mono text-[9px] mt-0.5 ${isEnrollment ? "text-emerald-400/70" : "text-primary/70"}`}>
+                                  by {tx.approvedBy}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <span
@@ -946,8 +959,19 @@ export function MemberHistorySheet({
                         </div>
 
                         {/* Approved: show membership details */}
-                        {isApproved && (app.startDate || app.endDate || app.employeeNo) && (
+                        {isApproved && (app.startDate || app.endDate || app.employeeNo || app.approvedBy) && (
                           <div className="border border-border/60 rounded-sm bg-background/50 p-3 text-[10px] font-mono space-y-1.5">
+                            {app.approvedBy && (
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-muted-foreground uppercase tracking-wider w-20">Approved by</span>
+                                  <span className="font-bold text-emerald-400">{app.approvedBy}</span>
+                                </div>
+                                {app.updatedAt && (
+                                  <span className="text-muted-foreground/60">{fmtDateTime(app.updatedAt)}</span>
+                                )}
+                              </div>
+                            )}
                             {app.employeeNo && (
                               <div className="flex items-center gap-2">
                                 <span className="text-muted-foreground uppercase tracking-wider w-20">Member No</span>

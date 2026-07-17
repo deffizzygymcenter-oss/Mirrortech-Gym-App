@@ -8,6 +8,7 @@ export interface RenewalEntry {
   paymentAmount: number;
   paymentMethod: string;
   paymentRef: string;
+  approvedBy?: string;
 }
 
 export const membersTable = pgTable("members", {
@@ -52,6 +53,7 @@ export const membersTable = pgTable("members", {
   // primaryPayerId: points to the primary payer's `id`; NULL means this member IS the primary payer.
   groupId:         text("group_id"),
   primaryPayerId:  text("primary_payer_id"),
+  enrolledBy:      text("enrolled_by"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }),
 });

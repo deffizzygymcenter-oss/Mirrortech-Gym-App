@@ -25,6 +25,7 @@ type DBMember = typeof membersTable.$inferSelect;
 interface RenewalEntry {
   date: string; oldEndDate: string; newEndDate: string;
   packageName: string; paymentAmount: number; paymentMethod: string; paymentRef: string;
+  approvedBy?: string;
 }
 
 interface Member {
@@ -36,6 +37,7 @@ interface Member {
   hasFaceEnrolled?: boolean; lastSyncedAt?: string; photoUrl?: string;
   renewalHistory?: RenewalEntry[];
   groupId?: string | null; primaryPayerId?: string | null;
+  enrolledBy?: string;
 }
 
 function serialize(row: DBMember): Member {
@@ -63,6 +65,7 @@ function serialize(row: DBMember): Member {
     renewalHistory: (row.renewalHistory as RenewalEntry[]) ?? [],
     groupId: row.groupId ?? null,
     primaryPayerId: row.primaryPayerId ?? null,
+    enrolledBy: row.enrolledBy ?? undefined,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : (row.updatedAt ?? undefined),
   };
@@ -200,10 +203,14 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
   if (!packageName || !startDate || !endDate)
     return void res.status(400).json({ error: "packageName, startDate, endDate are required" });
 
+  const renewAuth = req.headers.authorization;
+  const renewStaff = renewAuth?.startsWith("Bearer ") ? decodeToken(renewAuth.slice(7)) : null;
+
   const entry: RenewalEntry = {
     date: new Date().toISOString(), oldEndDate: row.endDate, newEndDate: endDate,
     packageName, paymentAmount: paymentAmount ?? 0,
     paymentMethod: paymentMethod ?? "", paymentRef: paymentRef ?? "",
+    ...(renewStaff?.name ? { approvedBy: renewStaff.name } : {}),
   };
   const history = [...((row.renewalHistory as RenewalEntry[]) ?? []), entry];
 
@@ -303,6 +310,9 @@ router.post("/members", async (req: Request, res: Response) => {
     return void res.json({ success: true, created: false, cloudinaryUploaded: !!photoUrl, member: { ...m, computedStatus: computeStatus(m) } });
   }
 
+  const enrollAuth = req.headers.authorization;
+  const enrollStaff = enrollAuth?.startsWith("Bearer ") ? decodeToken(enrollAuth.slice(7)) : null;
+
   const id = crypto.randomUUID();
   await db.insert(membersTable).values({
     id, employeeNo: String(employeeNo),
@@ -316,6 +326,7 @@ router.post("/members", async (req: Request, res: Response) => {
     paymentDate: String(paymentDate || new Date().toISOString().slice(0, 10)),
     dateOfBirth: String(dateOfBirth || ""),
     renewalHistory: [],
+    ...(enrollStaff?.name ? { enrolledBy: enrollStaff.name } : {}),
     ...(photoUrl ? { photoUrl, hasFaceEnrolled: true } : {}),
   });
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, id)).limit(1))[0]);
@@ -428,6 +439,7 @@ router.get("/members/:id/transactions", async (req: Request, res: Response) => {
       registrationFeeCharged?: number;
       oldEndDate?: string; newEndDate?: string;
       startDate?: string; endDate?: string;
+      approvedBy?: string;
     }
 
     const txs: Transaction[] = [];
@@ -444,6 +456,7 @@ router.get("/members/:id/transactions", async (req: Request, res: Response) => {
       registrationFeeCharged: m.registrationFeeCharged,
       startDate:   m.startDate,
       endDate:     m.endDate,
+      approvedBy:  m.enrolledBy,
     });
 
     // 2. Renewal entries
@@ -459,6 +472,7 @@ router.get("/members/:id/transactions", async (req: Request, res: Response) => {
         paymentRef:  r.paymentRef,
         oldEndDate:  r.oldEndDate,
         newEndDate:  r.newEndDate,
+        approvedBy:  r.approvedBy,
       });
     });
 
@@ -506,6 +520,7 @@ router.get("/members/:id/approvals", requireStaff, async (req: Request, res: Res
         startDate:        a.startDate     ?? undefined,
         endDate:          a.endDate       ?? undefined,
         employeeNo:       a.employeeNo    ?? undefined,
+        approvedBy:       a.approvedBy    ?? undefined,
       }))
       .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
 
