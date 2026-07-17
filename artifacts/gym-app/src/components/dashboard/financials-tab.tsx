@@ -46,6 +46,7 @@ type StatusFilter = "all" | "active" | "expired";
 interface Member {
   employeeNo: string; name: string;
   packageName?: string; startDate?: string; endDate?: string; computedStatus?: string;
+  primaryPayerId?: string | null; id?: string;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
@@ -203,12 +204,14 @@ export default function FinancialsTab() {
     }));
   }, [attendanceStats]);
 
-  // KPIs computed from FILTERED members
-  const totalRevenue = useMemo(() => members.reduce((s, m) => s + memberRevenue(m), 0), [members]);
+  // KPIs computed from FILTERED members — sub-members (primaryPayerId set) are excluded
+  // from revenue because the primary payer's payment already covers them.
+  const payingMembers = useMemo(() => members.filter((m) => !m.primaryPayerId), [members]);
+  const totalRevenue = useMemo(() => payingMembers.reduce((s, m) => s + memberRevenue(m), 0), [payingMembers]);
   const activeCount = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
   const expiredCount = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
   const churnRate = members.length > 0 ? Math.round((expiredCount / members.length) * 100) : 0;
-  const avgRevenue = members.length > 0 ? Math.round(totalRevenue / members.length) : 0;
+  const avgRevenue = payingMembers.length > 0 ? Math.round(totalRevenue / payingMembers.length) : 0;
 
   // Label for the period
   const periodLabel = useMemo(() => {
@@ -232,6 +235,7 @@ export default function FinancialsTab() {
       startDate?: string; computedStatus: string;
       createdAt?: string; paymentMethod?: string; paymentRef?: string;
       paymentAmount?: number; registrationFeeCharged?: number | null;
+      primaryPayerId?: string | null;
     }
     return (members as unknown as MemberRow[])
       .filter((m) => m.startDate)
@@ -248,6 +252,7 @@ export default function FinancialsTab() {
         paymentMethod: m.paymentMethod ?? "—",
         paymentRef: m.paymentRef ?? "—",
         regFee: m.registrationFeeCharged ?? 0,
+        isSubMember: !!m.primaryPayerId,
       }));
   }, [members]);
 
@@ -606,11 +611,23 @@ export default function FinancialsTab() {
                 </td></tr>
               )}
               {transactions.map((t) => (
-                <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">
+                <tr key={t.id} className={`border-b border-border/50 transition-colors ${t.isSubMember ? "opacity-60 hover:opacity-100 hover:bg-amber-400/3" : "hover:bg-primary/5"}`}>
                   <td className="p-4 font-mono text-xs text-primary">{t.id}</td>
-                  <td className="p-4 text-sm text-foreground font-medium">{t.member}</td>
+                  <td className="p-4 text-sm text-foreground font-medium">
+                    <div>{t.member}</div>
+                    {t.isSubMember && (
+                      <div className="text-[9px] font-mono text-amber-400/70 border border-amber-400/20 bg-amber-400/5 px-1.5 py-0.5 rounded-sm inline-block mt-0.5">
+                        Group Sub-member · covered by primary payer
+                      </div>
+                    )}
+                  </td>
                   <td className="p-4 text-sm text-muted-foreground">{t.type || "—"}</td>
-                  <td className="p-4 font-mono text-sm text-secondary font-bold">GH₵{t.amount.toLocaleString()}</td>
+                  <td className="p-4 font-mono text-sm font-bold">
+                    {t.isSubMember
+                      ? <span className="text-muted-foreground/40">—</span>
+                      : <span className="text-secondary">GH₵{t.amount.toLocaleString()}</span>
+                    }
+                  </td>
                   <td className="p-4">
                     <span className={`text-xs font-mono px-2 py-0.5 rounded-sm border ${t.status === "Paid" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}>
                       {t.status}
@@ -618,13 +635,15 @@ export default function FinancialsTab() {
                   </td>
                   <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap">{fmtEnrolledAt(t.enrolledAt)}</td>
                   <td className="p-4">
-                    <button
-                      onClick={() => printReceipt(t)}
-                      title="Print receipt"
-                      className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
-                    >
-                      <Printer className="h-3 w-3" /> Receipt
-                    </button>
+                    {!t.isSubMember && (
+                      <button
+                        onClick={() => printReceipt(t)}
+                        title="Print receipt"
+                        className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
+                      >
+                        <Printer className="h-3 w-3" /> Receipt
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

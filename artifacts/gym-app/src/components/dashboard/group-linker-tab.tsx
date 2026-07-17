@@ -16,6 +16,35 @@ interface Member {
   computedStatus?: string;
   groupId?: string | null;
   primaryPayerId?: string | null;
+  photoUrl?: string | null;
+}
+
+// ── Member photo avatar ───────────────────────────────────────────────────────
+function MemberAvatar({
+  member, size = "md", ring = "primary",
+}: {
+  member: Pick<Member, "name" | "photoUrl">;
+  size?: "sm" | "md" | "lg";
+  ring?: "primary" | "amber";
+}) {
+  const sizeClass = size === "sm" ? "w-7 h-7 text-[10px]" : size === "lg" ? "w-12 h-12 text-base" : "w-8 h-8 text-sm";
+  const borderClass = ring === "amber"
+    ? "border-amber-400/40 bg-amber-400/10 text-amber-400"
+    : "border-primary/40 bg-primary/20 text-primary";
+  if (member.photoUrl) {
+    return (
+      <img
+        src={member.photoUrl}
+        alt={member.name}
+        className={`${sizeClass} rounded-full object-cover border flex-shrink-0 ${ring === "amber" ? "border-amber-400/40" : "border-primary/40"}`}
+      />
+    );
+  }
+  return (
+    <div className={`${sizeClass} rounded-full border flex items-center justify-center font-display font-bold flex-shrink-0 ${borderClass}`}>
+      {member.name.slice(0, 2).toUpperCase()}
+    </div>
+  );
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -72,9 +101,7 @@ function MemberSearchBox({
   if (selected) {
     return (
       <div className="border border-primary/30 bg-primary/5 rounded-sm p-3 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full bg-primary/20 border border-primary/40 flex items-center justify-center font-display font-bold text-primary text-sm flex-shrink-0">
-          {selected.name.slice(0, 2).toUpperCase()}
-        </div>
+        <MemberAvatar member={selected} />
         <div className="flex-1 min-w-0">
           <div className="font-mono text-sm font-bold text-foreground truncate">{selected.name}</div>
           <div className="text-[10px] font-mono text-muted-foreground">{selected.employeeNo} · {selected.packageName || "—"}</div>
@@ -104,9 +131,7 @@ function MemberSearchBox({
           {results.map((m) => (
             <button key={m.id} onClick={() => { onSelect(m); setQuery(""); setResults([]); }}
               className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/30 transition-colors">
-              <div className="w-7 h-7 rounded-full bg-muted border border-border flex items-center justify-center font-mono font-bold text-[10px] flex-shrink-0">
-                {m.name.slice(0, 2).toUpperCase()}
-              </div>
+              <MemberAvatar member={m} size="sm" />
               <div className="flex-1 min-w-0">
                 <div className="font-mono text-xs font-bold text-foreground truncate">{m.name}</div>
                 <div className="text-[10px] font-mono text-muted-foreground">{m.employeeNo}</div>
@@ -186,7 +211,7 @@ function GroupRoster({ groupId, onRefresh }: { groupId: string; onRefresh: () =>
       )}
       {primaryPayer && (
         <div className="px-4 py-2.5 flex items-center gap-3 border-b border-border/50 bg-primary/3">
-          <UserCheck className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+          <MemberAvatar member={primaryPayer} size="sm" />
           <div className="flex-1 min-w-0">
             <span className="font-mono text-xs font-bold text-primary">{primaryPayer.name}</span>
             <span className="font-mono text-[10px] text-muted-foreground ml-2">{primaryPayer.employeeNo}</span>
@@ -196,9 +221,7 @@ function GroupRoster({ groupId, onRefresh }: { groupId: string; onRefresh: () =>
       )}
       {subMembers.map((m) => (
         <div key={m.id} className="px-4 py-2.5 flex items-center gap-3 border-b border-border/30 last:border-0">
-          <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center font-mono font-bold text-[9px] flex-shrink-0">
-            {m.name.slice(0, 2).toUpperCase()}
-          </div>
+          <MemberAvatar member={m} size="sm" ring="amber" />
           <div className="flex-1 min-w-0">
             <span className="font-mono text-xs text-foreground">{m.name}</span>
             <span className="font-mono text-[10px] text-muted-foreground ml-2">{m.employeeNo}</span>
@@ -329,9 +352,7 @@ export default function GroupLinkerTab() {
             <div className="border border-border rounded-sm divide-y divide-border/50">
               {subMembers.map((m) => (
                 <div key={m.id} className="flex items-center gap-3 px-3 py-2.5">
-                  <div className="w-7 h-7 rounded-full bg-amber-400/10 border border-amber-400/30 flex items-center justify-center font-mono font-bold text-[10px] text-amber-400 flex-shrink-0">
-                    {m.name.slice(0, 2).toUpperCase()}
-                  </div>
+                  <MemberAvatar member={m} size="sm" ring="amber" />
                   <div className="flex-1 min-w-0">
                     <div className="font-mono text-xs font-bold text-foreground truncate">{m.name}</div>
                     <div className="text-[10px] font-mono text-muted-foreground">{m.employeeNo}</div>
