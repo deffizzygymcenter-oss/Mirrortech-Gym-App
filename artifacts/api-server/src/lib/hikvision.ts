@@ -329,10 +329,13 @@ export class HikvisionClient {
     major?: number;
     minor?: number;
   } = {}): Promise<HikvisionResponse> {
+    // DS-K1T firmware rejects timestamps that include milliseconds.
+    // Strip them: "2026-07-17T13:23:20.123+00:00" → "2026-07-17T13:23:20+00:00"
+    const toHikTs = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "+00:00");
     const now = new Date();
     const dayAgo = new Date(now.getTime() - 86400000);
-    const start = startTime || dayAgo.toISOString().replace("Z", "+00:00");
-    const end = endTime || now.toISOString().replace("Z", "+00:00");
+    const start = startTime ? startTime.replace(/\.\d{3}/, "") : toHikTs(dayAgo);
+    const end   = endTime   ? endTime.replace(/\.\d{3}/, "")   : toHikTs(now);
     // major is REQUIRED by DS-K1T firmware (omitting it returns HTTP 400).
     // major=5 = Access Control events (card swipe, face, fingerprint, PIN).
     // major=0 returns 0 results on this firmware (no such event category).
