@@ -280,7 +280,9 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         `Package: ${resolvedPackageName} valid ${start} to ${endDate}. ` +
         `Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). ` +
         `Visit the front desk to collect your access card. Welcome aboard! 💪`;
-      sendSms(app.phone, smsText).catch((err) => logger.warn({ err }, "Failed to send approval SMS"));
+      sendSms(app.phone, smsText)
+        .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Approval SMS rejected by Arkesel"); })
+        .catch((err) => logger.warn({ err }, "Failed to send approval SMS"));
     }
 
     // If applicant registered as Primary Payer, tag them as a group leader using their own member ID

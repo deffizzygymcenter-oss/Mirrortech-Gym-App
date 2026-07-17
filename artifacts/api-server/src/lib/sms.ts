@@ -46,7 +46,7 @@ export function isSmsConfigured(): boolean {
 export async function sendSms(
   phone: string,
   message: string,
-  sender = process.env.ARKESEL_SENDER_ID || "Deffizzy Gym"
+  sender = process.env.ARKESEL_SENDER_ID || "Deffizzy"
 ): Promise<SmsResult> {
   const apiKey = process.env.ARKESEL_API_KEY;
   if (!apiKey) {

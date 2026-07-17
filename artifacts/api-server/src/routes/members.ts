@@ -253,14 +253,18 @@ router.post("/members/:id/renew", async (req: Request, res: Response) => {
     const renewalMsg =
       `Hi ${updated.name || "Member"}, your ${updated.packageName || "membership"} at Deffizzy Gym ` +
       `has been renewed and is valid until ${expDate}. Keep it up! 💪 - Deffizzy Gym`;
-    sendSms(updated.phone, renewalMsg).catch((err) => logger.warn({ err }, "Failed to send renewal SMS"));
+    sendSms(updated.phone, renewalMsg)
+      .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Renewal SMS rejected by Arkesel"); })
+      .catch((err) => logger.warn({ err }, "Failed to send renewal SMS"));
     // Payment receipt (only if a payment amount was provided)
     if (paymentAmount && Number(paymentAmount) > 0) {
       const receiptMsg =
         `Hi ${updated.name || "Member"}, payment of GHS ${Number(paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 })} received. ` +
         `Package: ${updated.packageName || "membership"}. Valid until: ${expDate}. ` +
         `Ref: ${String(paymentRef ?? "N/A")}. Thank you! - Deffizzy Gym`;
-      sendSms(updated.phone, receiptMsg).catch((err) => logger.warn({ err }, "Failed to send renewal receipt SMS"));
+      sendSms(updated.phone, receiptMsg)
+        .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Renewal receipt SMS rejected by Arkesel"); })
+        .catch((err) => logger.warn({ err }, "Failed to send renewal receipt SMS"));
     }
   } else if (!isSmsConfigured()) {
     logger.warn("Renewal SMS skipped — ARKESEL_API_KEY not configured");
@@ -366,7 +370,9 @@ router.post("/members", async (req: Request, res: Response) => {
       `Welcome to Deffizzy Gym, ${m.name || "Member"}! ` +
       `Your ${m.packageName || "membership"} is active until ${expDate}. ` +
       `Member ID: ${m.employeeNo}. See you at the gym! 💪`;
-    sendSms(m.phone, welcomeMsg).catch((err) => logger.warn({ err }, "Failed to send welcome SMS"));
+    sendSms(m.phone, welcomeMsg)
+      .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Welcome SMS rejected by Arkesel"); })
+      .catch((err) => logger.warn({ err }, "Failed to send welcome SMS"));
 
     // Also send payment receipt SMS if a payment was made
     if (m.paymentAmount && Number(m.paymentAmount) > 0) {
@@ -377,7 +383,9 @@ router.post("/members", async (req: Request, res: Response) => {
         `Hi ${m.name || "Member"}, payment of GHS ${Number(m.paymentAmount).toLocaleString("en-GH", { minimumFractionDigits: 2 })} received. ` +
         `Package: ${m.packageName || "membership"}. Valid until: ${expDate2}. ` +
         `Ref: ${m.paymentRef || "N/A"}. Thank you! - Deffizzy Gym`;
-      sendSms(m.phone, receiptMsg).catch((err) => logger.warn({ err }, "Failed to send registration receipt SMS"));
+      sendSms(m.phone, receiptMsg)
+        .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Registration receipt SMS rejected by Arkesel"); })
+        .catch((err) => logger.warn({ err }, "Failed to send registration receipt SMS"));
     }
   } else if (!isSmsConfigured()) {
     logger.warn("Registration SMS skipped — ARKESEL_API_KEY not configured");
