@@ -811,7 +811,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           {!isSelectedWalkIn && availableDiscounts.length > 0 && (
             <div className="flex items-center justify-between text-xs font-mono">
               <span className="text-muted-foreground flex items-center gap-1"><Tag className="h-3 w-3" /> Discount</span>
-              <select value={selectedDiscountId ?? ""} onChange={(e) => setSelectedDiscountId(e.target.value || null)}
+              <select value={selectedDiscountId ?? ""} onChange={(e) => { amountEditedRef.current = false; setSelectedDiscountId(e.target.value || null); }}
                 className="h-7 rounded-none border border-border bg-background font-mono text-xs px-2 focus:border-primary focus:outline-none text-foreground">
                 <option value="">None</option>
                 {availableDiscounts.map((d) => (

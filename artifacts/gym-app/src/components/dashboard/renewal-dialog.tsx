@@ -184,7 +184,7 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
   // Effective renewal price (walk-in members get renewalPrice, not new member price)
   const pkgPrice = pkg ? getRenewalPrice(pkg) : 0;
 
-  // Discount logic
+  // Discount logic — declared before the useEffect that depends on discountAmount
   const isRenewingWalkIn = pkg ? isWalkIn(pkg) : false;
   const availableDiscounts = discounts.filter((d) => {
     if (!d.active || isRenewingWalkIn) return false;
@@ -197,6 +197,14 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
   const discountAmount = selectedDiscount
     ? selectedDiscount.type === "percent" ? Math.round(pkgPrice * selectedDiscount.value / 100) : selectedDiscount.value
     : 0;
+
+  // Auto-initialize paymentAmount when package loads, and re-apply whenever package or discount changes
+  useEffect(() => {
+    if (pkgPrice > 0) {
+      setPaymentAmount(String(Math.max(0, pkgPrice - discountAmount)));
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pkgPrice, discountAmount]);
 
   const feeCharged = Number(paymentAmount) || 0;
   const cashIn = Number(cashReceived) || 0;
