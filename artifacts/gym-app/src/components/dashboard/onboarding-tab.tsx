@@ -316,28 +316,63 @@ function Step3({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
   };
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {PACKAGES.map((pkg, i) => {
-          const selected = f.packageName === pkg.name;
-          return (
-            <button key={pkg.name} onClick={() => handlePackage(pkg)}
-              className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${packageColor(i)} bg-card hover:bg-primary/3`}`}>
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
-                  <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
-                </div>
-                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${selected ? "border-primary bg-primary/20" : "border-border"}`}>
-                  {selected && <div className="w-2 h-2 rounded-full bg-primary" />}
-                </div>
-              </div>
-              <div className={`mt-3 text-2xl font-display font-bold ${selected ? "text-primary" : "text-foreground"}`}>
-                GH₵{pkg.price.toLocaleString()}
-                <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {durationLabel(pkg)}</span>
-              </div>
-            </button>
-          );
-        })}
+      <div className="space-y-4">
+        {PACKAGES.filter((p) => p.packageType !== "group").length > 0 && (
+          <div className="space-y-2">
+            <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {PACKAGES.filter((p) => p.packageType !== "group").map((pkg, i) => {
+                const selected = f.packageName === pkg.name;
+                return (
+                  <button key={pkg.name} onClick={() => handlePackage(pkg)}
+                    className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : `${packageColor(i)} bg-card hover:bg-primary/3`}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
+                        <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
+                      </div>
+                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${selected ? "border-primary bg-primary/20" : "border-border"}`}>
+                        {selected && <div className="w-2 h-2 rounded-full bg-primary" />}
+                      </div>
+                    </div>
+                    <div className={`mt-3 text-2xl font-display font-bold ${selected ? "text-primary" : "text-foreground"}`}>
+                      GH₵{pkg.price.toLocaleString()}
+                      <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {durationLabel(pkg)}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {PACKAGES.filter((p) => p.packageType === "group").length > 0 && (
+          <div className="space-y-2">
+            <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70">Group &amp; Family</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {PACKAGES.filter((p) => p.packageType === "group").map((pkg) => {
+                const selected = f.packageName === pkg.name;
+                return (
+                  <button key={pkg.name} onClick={() => handlePackage(pkg)}
+                    className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 bg-card hover:border-amber-400/40"}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className={`font-display font-bold text-sm ${selected ? "text-amber-400" : "text-foreground"}`}>{pkg.name}</div>
+                        <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
+                      </div>
+                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${selected ? "border-amber-400 bg-amber-400/20" : "border-border"}`}>
+                        {selected && <div className="w-2 h-2 rounded-full bg-amber-400" />}
+                      </div>
+                    </div>
+                    <div className={`mt-3 text-2xl font-display font-bold ${selected ? "text-amber-400" : "text-foreground"}`}>
+                      GH₵{pkg.price.toLocaleString()}
+                      <span className="text-xs font-mono font-normal text-muted-foreground ml-1">/ {durationLabel(pkg)}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
       <div className="grid grid-cols-2 gap-4 pt-2">
         <div className="space-y-1.5">

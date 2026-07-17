@@ -235,15 +235,34 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
             <Package className="h-3 w-3" /> Package *
           </label>
-          <div className="grid grid-cols-2 gap-2">
-            {PACKAGES.map((p) => (
-              <button key={p.name} onClick={() => handlePackage(p)}
-                className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
-                <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
-                <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-primary" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
-              </button>
-            ))}
-          </div>
+          {PACKAGES.filter((p) => p.packageType !== "group").length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PACKAGES.filter((p) => p.packageType !== "group").map((p) => (
+                  <button key={p.name} onClick={() => handlePackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
+                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
+                    <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-primary" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {PACKAGES.filter((p) => p.packageType === "group").length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70">Group &amp; Family</div>
+              <div className="grid grid-cols-2 gap-2">
+                {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
+                  <button key={p.name} onClick={() => handlePackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>{p.name}</div>
+                    <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-4">

@@ -317,6 +317,37 @@ export default function JoinPage() {
                   </div>
                 )}
 
+                {/* Group & Family plans */}
+                {PACKAGES.filter((p) => p.packageType === "group").length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-widest text-amber-400/80 flex items-center gap-1.5">
+                      <Users className="h-3 w-3" /> Group &amp; Family Plans
+                    </div>
+                    <div className="grid grid-cols-1 gap-3">
+                      {PACKAGES.filter((p) => p.packageType === "group").map((pkg) => {
+                        const selected = form.packagePreference === pkg.name;
+                        return (
+                          <button key={pkg.name} onClick={() => set("packagePreference", pkg.name)}
+                            className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <div className={`font-display font-bold text-sm ${selected ? "text-amber-400" : "text-foreground"}`}>{pkg.name}</div>
+                                <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
+                              </div>
+                              <div className="text-right flex-shrink-0">
+                                <div className={`font-display font-bold text-lg ${selected ? "text-amber-400" : "text-foreground"}`}>GH₵{pkg.price.toLocaleString()}</div>
+                                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ml-auto mt-1 ${selected ? "border-amber-400 bg-amber-400/20" : "border-border"}`}>
+                                  {selected && <div className="w-2 h-2 rounded-full bg-amber-400" />}
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
                     <Calendar className="h-3 w-3" /> Preferred Start Date (optional)
