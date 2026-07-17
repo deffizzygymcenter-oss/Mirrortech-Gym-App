@@ -26,18 +26,19 @@ if (!dbUrl) { console.error("ERROR: DATABASE_URL not found in .env.gym"); proces
 console.log("DB URL found (masked):", dbUrl.replace(/:([^:@]+)@/, ":***@"));
 
 // ── Connect via postgres.js ────────────────────────────────────────────
-const require = createRequire(import.meta.url);
+// postgres is a dependency of lib/db — resolve it from there
 let postgres;
-try {
-  // Try workspace node_modules first
-  postgres = (await import("./node_modules/.pnpm/postgres@3.4.5/node_modules/postgres/src/index.js")).default;
-} catch {
-  try {
-    postgres = (await import("postgres")).default;
-  } catch {
-    console.error("ERROR: cannot load postgres module. Run: pnpm install");
-    process.exit(1);
-  }
+const candidates = [
+  new URL("../lib/db/node_modules/postgres/src/index.js", import.meta.url).href,
+  new URL("../node_modules/postgres/src/index.js", import.meta.url).href,
+];
+for (const c of candidates) {
+  try { postgres = (await import(c)).default; break; } catch { /* try next */ }
+}
+if (!postgres) {
+  console.error("ERROR: cannot load postgres module.");
+  console.error("Run this first:  pnpm --filter @workspace/db install");
+  process.exit(1);
 }
 
 const sql = postgres(dbUrl, { ssl: "require", max: 1 });
