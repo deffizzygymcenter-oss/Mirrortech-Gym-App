@@ -536,7 +536,18 @@ export default function AttendanceTab() {
     queryClient.invalidateQueries({ queryKey: getListAttendanceQueryKey() });
   }
 
-  const records = (data?.records ?? []) as unknown as AttendanceRecord[];
+  // Deduplicate: one entry per member per calendar day (keep the earliest of the day)
+  const rawRecords = (data?.records ?? []) as unknown as AttendanceRecord[];
+  const records = (() => {
+    const seen = new Set<string>();
+    return rawRecords.filter((r) => {
+      const day = r.timestamp.slice(0, 10); // YYYY-MM-DD
+      const key = `${r.employeeNo}|${day}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })();
 
   return (
     <div className="space-y-6">
@@ -641,19 +652,19 @@ export default function AttendanceTab() {
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      {record.allowed ? (
-                        <Badge
-                          variant="outline"
-                          className="border-primary text-primary bg-primary/10"
-                        >
-                          ALLOWED
-                        </Badge>
-                      ) : (
+                      {record.membershipStatus === "expired" ? (
                         <Badge
                           variant="outline"
                           className="border-destructive text-destructive bg-destructive/10"
                         >
-                          DENIED
+                          EXPIRED
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="border-primary text-primary bg-primary/10"
+                        >
+                          ACTIVE
                         </Badge>
                       )}
                     </TableCell>

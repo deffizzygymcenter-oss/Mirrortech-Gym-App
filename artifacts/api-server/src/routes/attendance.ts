@@ -244,6 +244,9 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
   // Only log events for registered members — ignore unknown / unregistered entries
   if (record.membershipStatus === "not_found") return { status: "not_found", employeeNo: empNo2 };
 
+  // Only log entry events — exits are not tracked
+  if (record.direction === "exit") return { status: "duplicate" };
+
   await db.insert(attendanceTable).values(record);
   const serialized = serializeRecord({ ...record, timestamp: record.timestamp, raw: record.raw });
   emitter.emit("record", serialized);
