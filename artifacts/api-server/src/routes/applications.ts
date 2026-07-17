@@ -258,9 +258,6 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     }).where(eq(applicationsTable.id, String(req.params.id)));
 
     const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
-    const welcomeText = `🎉 Welcome to Deffizzy Gym, ${app.name}!\n\nYour membership has been approved.\nMember No: ${employeeNo}\nPackage: ${resolvedPackageName}\nValid: ${start} → ${endDate}\nPayment: GH₵${paymentAmount ?? 0} (${pmLabel})\n\nPlease visit the front desk to collect your access credential.\n\nAttached are the Deffizzy Gym Rules & Regulations — please read them carefully.\n\n💪 Deffizzy Gym & Fitness Center`;
-
-    const termsBuffer = readTermsImage();
 
     let emailOk: boolean | undefined;
     let emailError: string | undefined;
@@ -269,13 +266,15 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         await sendApprovalEmail({
           name: app.name, email: app.email, employeeNo,
           packageName: resolvedPackageName, startDate: start, endDate,
-          termsImageBuffer: termsBuffer,
         });
         emailOk = true;
+        logger.info({ email: app.email }, "Approval email sent");
       } catch (err) {
         emailError = (err as Error).message;
         logger.warn({ err }, "Failed to send approval email");
       }
+    } else if (!app.email) {
+      logger.warn({ appId: req.params.id }, "Approval email skipped — no email on application");
     } else if (!isEmailConfigured()) {
       logger.warn("Approval email skipped — BREVO_API_KEY not configured");
     }

@@ -121,34 +121,27 @@ export async function sendApprovalEmail(member: {
   packageName: string;
   startDate: string;
   endDate: string;
-  termsImageBuffer: Buffer | null;
 }): Promise<void> {
   if (!member.email || !member.email.includes("@")) return;
-  const subject = `🎉 Welcome to Deffizzy Gym, ${member.name}!`;
+  const subject = `Welcome to Deffizzy Gym, ${member.name}!`;
   const text = `Hi ${member.name}!
 
 Congratulations — your membership at Deffizzy Gym & Fitness Center has been approved!
 
 Membership Details:
-• Member No: ${member.employeeNo}
-• Package: ${member.packageName}
-• Start Date: ${member.startDate}
-• Expiry Date: ${member.endDate}
+  Member No:   ${member.employeeNo}
+  Package:     ${member.packageName}
+  Start Date:  ${member.startDate}
+  Expiry Date: ${member.endDate}
 
-${member.termsImageBuffer ? "Attached are the Deffizzy Gym Rules & Regulations. Please review them carefully and abide by them at all times.\n\n" : ""}Please visit the front desk to collect your access credential (QR code / card / biometric).
+Please visit the front desk to collect your access credential (QR code / card / biometric).
+Our gym rules and regulations are displayed at the front desk — please review them on your first visit.
 
-We look forward to seeing you reach your fitness goals! 💪
+We look forward to seeing you reach your fitness goals!
 
 — The Deffizzy Gym Team`;
 
-  await sendBrevoEmail({
-    to: member.email,
-    subject,
-    text,
-    attachments: member.termsImageBuffer
-      ? [{ name: "Deffizzy-Gym-Rules-and-Regulations.png", content: member.termsImageBuffer.toString("base64") }]
-      : undefined,
-  });
+  await sendBrevoEmail({ to: member.email, subject, text });
 }
 
 export async function sendWelcomeEmail(member: {
