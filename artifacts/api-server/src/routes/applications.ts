@@ -5,17 +5,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
-import { sendWhatsApp, sendWhatsAppDocument } from "../lib/whatsapp.js";
+import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { sendApprovalEmail } from "../lib/email.js";
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-
-// URL members receive to download the T&C image via WhatsApp.
-const TERMS_IMAGE_PUBLIC_URL =
-  (process.env.RENDER_EXTERNAL_URL || "https://deffizzy-api.onrender.com") +
-  "/api/terms-and-conditions.png";
 
 const TERMS_IMAGE_PATH = path.resolve(__dirname, "../public", "terms-and-conditions.png");
 
@@ -275,11 +270,15 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
     }
 
-    if (app.phone) {
-      const notifier = termsBuffer
-        ? sendWhatsAppDocument(app.phone, welcomeText, TERMS_IMAGE_PUBLIC_URL, "Deffizzy-Gym-Rules-and-Regulations.png")
-        : sendWhatsApp(app.phone, welcomeText);
-      notifier.catch((err) => logger.warn({ err }, "Failed to send approval WhatsApp"));
+    // Fire-and-forget approval SMS via Arkesel
+    if (app.phone && isSmsConfigured()) {
+      const smsText =
+        `Welcome to Deffizzy Gym, ${app.name}! ` +
+        `Member No: ${employeeNo}. ` +
+        `Package: ${resolvedPackageName} valid ${start} to ${endDate}. ` +
+        `Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). ` +
+        `Visit the front desk to collect your access card. Welcome aboard! 💪`;
+      sendSms(app.phone, smsText).catch((err) => logger.warn({ err }, "Failed to send approval SMS"));
     }
 
     // If applicant registered as Primary Payer, tag them as a group leader using their own member ID
