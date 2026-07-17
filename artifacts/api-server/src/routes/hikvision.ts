@@ -571,6 +571,26 @@ router.get("/hik/devices/:id/debug-search", async (req: Request, res: Response) 
   }
 });
 
+/** Raw event search debug — returns the full device response so we can see
+ *  what field names / structure the firmware actually uses. */
+router.get("/hik/devices/:id/debug-events", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const now = new Date();
+    const hoursBack = parseInt((req.query.hours as string) || "72", 10);
+    const start = new Date(now.getTime() - hoursBack * 3600_000).toISOString().replace("Z", "+00:00");
+    const end = now.toISOString().replace("Z", "+00:00");
+    const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 10 });
+    res.json({
+      httpStatus: result.status,
+      raw: result.raw,          // full unparsed body from device
+      parsed: result.data,      // JSON-parsed (may be empty if device returns XML)
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
   try {
     const { client } = await getClient(paramStr(req.params.id));
