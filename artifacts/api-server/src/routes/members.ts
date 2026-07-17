@@ -1,12 +1,22 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
-import { db, membersTable, eq, or } from "@workspace/db";
+import { db, membersTable, applicationsTable, eq, or, desc } from "@workspace/db";
+import { decodeToken } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendWhatsApp } from "../lib/whatsapp.js";
 import { readPaymentConfig } from "../scheduler.js";
+
+/* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
+function requireStaff(req: Request, res: Response, next: NextFunction): void {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
+  next();
+}
 
 const router: IRouter = Router();
 
@@ -398,6 +408,111 @@ router.delete("/members/:id", async (req: Request, res: Response) => {
   if (!row) return void res.json({ success: false });
   await db.delete(membersTable).where(eq(membersTable.id, row.id));
   res.json({ success: true });
+});
+
+/* ── GET /members/:id/transactions ─────────────────────────────────────── */
+// Returns a unified, newest-first, paginated payment timeline combining the
+// initial enrollment payment and every renewal entry stored in renewalHistory.
+router.get("/members/:id/transactions", async (req: Request, res: Response) => {
+  try {
+    const row = await findMember(paramStr(req.params.id));
+    if (!row) return void res.status(404).json({ error: "Not found" });
+    const m = serialize(row);
+
+    const page  = Math.max(1, parseInt((req.query.page  as string) || "1",  10));
+    const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) || "10", 10)));
+
+    interface Transaction {
+      id: string; type: "enrollment" | "renewal"; date: string;
+      packageName: string; paymentAmount: number; paymentMethod: string; paymentRef: string;
+      registrationFeeCharged?: number;
+      oldEndDate?: string; newEndDate?: string;
+      startDate?: string; endDate?: string;
+    }
+
+    const txs: Transaction[] = [];
+
+    // 1. Initial enrollment payment
+    txs.push({
+      id:          `${m.id}_enrollment`,
+      type:        "enrollment",
+      date:        m.paymentDate || m.createdAt,
+      packageName: m.packageName,
+      paymentAmount: Number(m.paymentAmount ?? 0),
+      paymentMethod: m.paymentMethod,
+      paymentRef:  m.paymentRef,
+      registrationFeeCharged: m.registrationFeeCharged,
+      startDate:   m.startDate,
+      endDate:     m.endDate,
+    });
+
+    // 2. Renewal entries
+    const history = (m.renewalHistory ?? []) as RenewalEntry[];
+    history.forEach((r, i) => {
+      txs.push({
+        id:          `${m.id}_renewal_${i}`,
+        type:        "renewal",
+        date:        r.date,
+        packageName: r.packageName,
+        paymentAmount: Number(r.paymentAmount ?? 0),
+        paymentMethod: r.paymentMethod,
+        paymentRef:  r.paymentRef,
+        oldEndDate:  r.oldEndDate,
+        newEndDate:  r.newEndDate,
+      });
+    });
+
+    // Sort newest first
+    txs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+    const total    = txs.length;
+    const offset   = (page - 1) * limit;
+    const items    = txs.slice(offset, offset + limit);
+    const pages    = Math.ceil(total / limit);
+
+    res.json({ transactions: items, total, page, limit, pages });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── GET /members/:id/approvals (staff) ─────────────────────────────────── */
+// Returns all applications whose phone matches this member's phone, newest first.
+// Covers the original sign-up application plus any re-applications.
+router.get("/members/:id/approvals", requireStaff, async (req: Request, res: Response) => {
+  try {
+    const row = await findMember(paramStr(req.params.id));
+    if (!row) return void res.status(404).json({ error: "Not found" });
+    const m = serialize(row);
+
+    // Primary linkage: phone number (the mechanism used throughout applications.ts)
+    const appRows = m.phone
+      ? await db.select().from(applicationsTable).where(eq(applicationsTable.phone, m.phone))
+      : [];
+
+    // Sort newest-first in JS (avoids needing desc import in every environment)
+    const apps = appRows
+      .map((a) => ({
+        id:               a.id,
+        status:           a.status,
+        submittedAt:      a.submittedAt instanceof Date ? a.submittedAt.toISOString() : String(a.submittedAt),
+        updatedAt:        a.updatedAt instanceof Date ? a.updatedAt.toISOString() : (a.updatedAt ?? undefined),
+        name:             a.name,
+        phone:            a.phone,
+        packagePreference: a.packagePreference,
+        paymentAmount:    a.paymentAmount != null ? Number(a.paymentAmount) : undefined,
+        paymentMethod:    a.paymentMethod ?? undefined,
+        paymentRef:       a.paymentRef    ?? undefined,
+        startDate:        a.startDate     ?? undefined,
+        endDate:          a.endDate       ?? undefined,
+        employeeNo:       a.employeeNo    ?? undefined,
+      }))
+      .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+
+    res.json({ applications: apps, total: apps.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 /* ── PATCH /members/group-link — link/unlink group members (staff) ─────── */

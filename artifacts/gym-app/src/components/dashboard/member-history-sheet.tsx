@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Input } from "@/components/ui/input";
 import {
   UserCheck,
   Download,
@@ -22,14 +23,25 @@ import {
   RefreshCw,
   Banknote,
   Package,
+  CreditCard,
+  ClipboardList,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Loader2,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
+
+/* ── Public types ────────────────────────────────────────────────────────── */
 
 export interface HistoryTarget {
   employeeNo: string;
   name: string;
   id?: string;
 }
+
+/* ── Private interfaces ──────────────────────────────────────────────────── */
 
 interface AttendanceRecord {
   id: string;
@@ -52,12 +64,80 @@ interface RenewalEntry {
   paymentRef: string;
 }
 
+interface Transaction {
+  id: string;
+  type: "enrollment" | "renewal";
+  date: string;
+  packageName: string;
+  paymentAmount: number;
+  paymentMethod: string;
+  paymentRef: string;
+  registrationFeeCharged?: number;
+  oldEndDate?: string;
+  newEndDate?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+interface ApplicationRecord {
+  id: string;
+  status: "pending" | "approved" | "declined";
+  submittedAt: string;
+  updatedAt?: string;
+  name: string;
+  phone: string;
+  packagePreference: string;
+  paymentAmount?: number;
+  paymentMethod?: string;
+  paymentRef?: string;
+  startDate?: string;
+  endDate?: string;
+  employeeNo?: string;
+}
+
+/* ── Constants ───────────────────────────────────────────────────────────── */
+
 const PM_LABEL: Record<string, string> = {
   cash: "Cash",
   momo: "Mobile Money",
   card: "Card",
   bank: "Bank Transfer",
 };
+
+const EMPTY_APPROVE_FORM = {
+  paymentMethod: "cash",
+  paymentAmount: "",
+  paymentRef: "",
+  registrationFeeCharged: "",
+};
+
+/* ── Helpers ─────────────────────────────────────────────────────────────── */
+
+function fmtDate(iso: string | undefined) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-GH", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function fmtDateTime(iso: string | undefined) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return (
+    d.toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" }) +
+    " · " +
+    d.toLocaleTimeString("en-GH", { hour: "2-digit", minute: "2-digit" })
+  );
+}
+
+function authHeaders(): Record<string, string> {
+  const token = localStorage.getItem("deffizzy_token");
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/* ── Component ───────────────────────────────────────────────────────────── */
 
 export function MemberHistorySheet({
   target,
@@ -68,13 +148,32 @@ export function MemberHistorySheet({
   open: boolean;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<"attendance" | "renewals">("attendance");
+  type Tab = "attendance" | "renewals" | "transactions" | "approvals";
+  const [tab, setTab] = useState<Tab>("attendance");
+
+  /* ── Attendance state */
   const [history, setHistory] = useState<AttendanceRecord[]>([]);
-  const [renewals, setRenewals] = useState<RenewalEntry[]>([]);
   const [loading, setLoading] = useState(false);
+
+  /* ── Renewals state */
+  const [renewals, setRenewals] = useState<RenewalEntry[]>([]);
   const [renewLoading, setRenewLoading] = useState(false);
 
-  // Fetch attendance history
+  /* ── Transactions state */
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [txLoading, setTxLoading] = useState(false);
+  const [txTotal, setTxTotal] = useState(0);
+  const [txPage, setTxPage] = useState(1);
+  const [txLoadingMore, setTxLoadingMore] = useState(false);
+
+  /* ── Approvals state */
+  const [approvals, setApprovals] = useState<ApplicationRecord[]>([]);
+  const [approvalsLoading, setApprovalsLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [approveForm, setApproveForm] = useState({ ...EMPTY_APPROVE_FORM });
+
+  /* ── Fetch: attendance (always on open) */
   useEffect(() => {
     if (!open || !target) return;
     setLoading(true);
@@ -86,13 +185,13 @@ export function MemberHistorySheet({
       .finally(() => setLoading(false));
   }, [open, target?.employeeNo]);
 
-  // Fetch renewal history
+  /* ── Fetch: renewals (lazy — only when tab selected) */
   useEffect(() => {
     if (!open || !target || tab !== "renewals") return;
-    const memberId = target.id ?? target.employeeNo;
+    const id = target.id ?? target.employeeNo;
     setRenewLoading(true);
     setRenewals([]);
-    fetch(`/api/members/${encodeURIComponent(memberId)}`)
+    fetch(`/api/members/${encodeURIComponent(id)}`)
       .then((r) => r.json())
       .then((d: { member?: { renewalHistory?: RenewalEntry[] } }) =>
         setRenewals(d.member?.renewalHistory ?? []),
@@ -101,13 +200,52 @@ export function MemberHistorySheet({
       .finally(() => setRenewLoading(false));
   }, [open, target?.id, target?.employeeNo, tab]);
 
-  // Reset tab when sheet opens
+  /* ── Fetch: transactions (lazy) */
   useEffect(() => {
-    if (open) setTab("attendance");
+    if (!open || !target || tab !== "transactions") return;
+    const id = target.id ?? target.employeeNo;
+    setTxLoading(true);
+    setTransactions([]);
+    setTxPage(1);
+    fetch(`/api/members/${encodeURIComponent(id)}/transactions?page=1&limit=10`)
+      .then((r) => r.json())
+      .then((d: { transactions?: Transaction[]; total?: number }) => {
+        setTransactions(d.transactions ?? []);
+        setTxTotal(d.total ?? 0);
+      })
+      .catch(() => {})
+      .finally(() => setTxLoading(false));
+  }, [open, target?.id, target?.employeeNo, tab]);
+
+  /* ── Fetch: approvals (lazy, requires auth) */
+  useEffect(() => {
+    if (!open || !target || tab !== "approvals") return;
+    const id = target.id ?? target.employeeNo;
+    setApprovalsLoading(true);
+    setApprovals([]);
+    fetch(`/api/members/${encodeURIComponent(id)}/approvals`, {
+      headers: authHeaders(),
+    })
+      .then((r) => r.json())
+      .then((d: { applications?: ApplicationRecord[] }) =>
+        setApprovals(d.applications ?? []),
+      )
+      .catch(() => {})
+      .finally(() => setApprovalsLoading(false));
+  }, [open, target?.id, target?.employeeNo, tab]);
+
+  /* ── Reset when sheet opens */
+  useEffect(() => {
+    if (open) {
+      setTab("attendance");
+      setApprovingId(null);
+      setApproveForm({ ...EMPTY_APPROVE_FORM });
+    }
   }, [open]);
 
   const name = target?.name || target?.employeeNo || "Member";
 
+  /* ── Attendance: CSV export */
   function downloadCSV() {
     if (history.length === 0) return;
     const header =
@@ -128,7 +266,7 @@ export function MemberHistorySheet({
     toast.success("CSV downloaded", { duration: 3000 });
   }
 
-  /* stats */
+  /* ── Attendance: stats */
   const total = history.length;
   const now = new Date();
   const startOfWeek = new Date(now);
@@ -136,9 +274,10 @@ export function MemberHistorySheet({
   startOfWeek.setHours(0, 0, 0, 0);
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const thisWeek = history.filter((r) => new Date(r.timestamp) >= startOfWeek).length;
-  const thisMonth = history.filter((r) => new Date(r.timestamp) >= startOfMonth).length;
+  const thisMonth = history.filter(
+    (r) => new Date(r.timestamp) >= startOfMonth,
+  ).length;
   const lastSeen = history[0]?.timestamp ?? null;
-
   const byHour = Array.from({ length: 24 }, (_, h) => ({
     hour: h,
     count: history.filter(
@@ -148,12 +287,107 @@ export function MemberHistorySheet({
   const maxHourCount = Math.max(...byHour.map((b) => b.count), 1);
   const peakHour = byHour.reduce((a, b) => (b.count > a.count ? b : a), byHour[0]);
 
+  /* ── Transactions: load more */
+  async function loadMoreTransactions() {
+    if (!target || txLoadingMore) return;
+    const id = target.id ?? target.employeeNo;
+    const nextPage = txPage + 1;
+    setTxLoadingMore(true);
+    try {
+      const r = await fetch(
+        `/api/members/${encodeURIComponent(id)}/transactions?page=${nextPage}&limit=10`,
+      );
+      const d = (await r.json()) as { transactions?: Transaction[]; total?: number };
+      setTransactions((prev) => [...prev, ...(d.transactions ?? [])]);
+      setTxTotal(d.total ?? txTotal);
+      setTxPage(nextPage);
+    } catch {
+      /* silent */
+    } finally {
+      setTxLoadingMore(false);
+    }
+  }
+
+  /* ── Approvals: decline */
+  async function handleDecline(appId: string) {
+    setActionLoading(appId);
+    try {
+      const r = await fetch(`/api/applications/${appId}`, {
+        method: "DELETE",
+        headers: authHeaders(),
+      });
+      if (!r.ok) throw new Error("Request failed");
+      setApprovals((prev) =>
+        prev.map((a) => (a.id === appId ? { ...a, status: "declined" as const } : a)),
+      );
+      toast.success("Application declined");
+    } catch {
+      toast.error("Failed to decline application");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  /* ── Approvals: approve */
+  async function handleApprove(app: ApplicationRecord) {
+    setActionLoading(app.id);
+    try {
+      const r = await fetch(`/api/applications/${app.id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({
+          paymentMethod: approveForm.paymentMethod || "cash",
+          paymentAmount: approveForm.paymentAmount ? Number(approveForm.paymentAmount) : 0,
+          paymentRef: approveForm.paymentRef || "",
+          ...(approveForm.registrationFeeCharged
+            ? { registrationFeeCharged: Number(approveForm.registrationFeeCharged) }
+            : {}),
+        }),
+      });
+      if (!r.ok) {
+        const d = (await r.json()) as { error?: string };
+        throw new Error(d.error ?? "Request failed");
+      }
+      const d = (await r.json()) as { member?: { employeeNo?: string } };
+      setApprovals((prev) =>
+        prev.map((a) =>
+          a.id === app.id
+            ? { ...a, status: "approved" as const, employeeNo: d.member?.employeeNo }
+            : a,
+        ),
+      );
+      setApprovingId(null);
+      setApproveForm({ ...EMPTY_APPROVE_FORM });
+      toast.success(
+        `Approved — Member No: ${d.member?.employeeNo ?? "assigned"}`,
+      );
+    } catch (e) {
+      toast.error((e as Error).message || "Failed to approve application");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  /* ── Tab config ────────────────────────────────────────────────────────── */
+  const TABS: { key: Tab; label: string; Icon: React.ElementType; badge?: number }[] = [
+    { key: "attendance",   label: "Attendance",    Icon: Activity },
+    { key: "renewals",     label: "Renewals",      Icon: RefreshCw,    badge: renewals.length || undefined },
+    { key: "transactions", label: "Transactions",  Icon: CreditCard,   badge: txTotal || undefined },
+    { key: "approvals",    label: "Approvals",     Icon: ClipboardList, badge: approvals.filter(a => a.status === "pending").length || undefined },
+  ];
+
+  const pendingCount = approvals.filter((a) => a.status === "pending").length;
+
+  /* ════════════════════════════════════════════════════════════════════════
+     RENDER
+  ════════════════════════════════════════════════════════════════════════ */
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
       <SheetContent
         side="right"
         className="w-full sm:max-w-lg bg-card border-border p-0 flex flex-col"
       >
+        {/* ── Header ──────────────────────────────────────────────────── */}
         <SheetHeader className="px-6 pt-6 pb-4 border-b border-border">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-sm bg-primary/10 border border-primary/30 flex items-center justify-center flex-shrink-0">
@@ -183,52 +417,55 @@ export function MemberHistorySheet({
           </div>
 
           {/* Tab switcher */}
-          <div className="flex items-center gap-1 mt-3 pt-3 border-t border-border/50">
-            <button
-              onClick={() => setTab("attendance")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-mono text-xs font-bold transition-all ${tab === "attendance" ? "bg-primary/10 border border-primary/30 text-primary" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              <Activity className="h-3.5 w-3.5" /> Attendance
-            </button>
-            <button
-              onClick={() => setTab("renewals")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-mono text-xs font-bold transition-all ${tab === "renewals" ? "bg-primary/10 border border-primary/30 text-primary" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Renewals
-              {renewals.length > 0 && (
-                <span className="bg-primary/20 border border-primary/40 text-primary rounded-sm px-1 text-[9px]">
-                  {renewals.length}
-                </span>
-              )}
-            </button>
+          <div className="flex items-center gap-1 mt-3 pt-3 border-t border-border/50 flex-wrap">
+            {TABS.map(({ key, label, Icon, badge }) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-mono text-xs font-bold transition-all ${
+                  tab === key
+                    ? "bg-primary/10 border border-primary/30 text-primary"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+                {badge != null && badge > 0 && (
+                  <span
+                    className={`rounded-sm px-1 text-[9px] ${
+                      key === "approvals" && pendingCount > 0
+                        ? "bg-amber-500/20 border border-amber-500/40 text-amber-400"
+                        : "bg-primary/20 border border-primary/40 text-primary"
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
         </SheetHeader>
 
         <ScrollArea className="flex-1">
-          {/* ── ATTENDANCE TAB ── */}
+
+          {/* ══ ATTENDANCE TAB ══════════════════════════════════════════════ */}
           {tab === "attendance" && (
             <div className="p-6 space-y-6">
               {/* Stats */}
               <div className="grid grid-cols-2 gap-3">
                 {[
                   { label: "Total Visits", value: loading ? "—" : total, Icon: TrendingUp },
-                  { label: "This Month", value: loading ? "—" : thisMonth, Icon: Calendar },
-                  { label: "This Week", value: loading ? "—" : thisWeek, Icon: Clock },
+                  { label: "This Month",   value: loading ? "—" : thisMonth, Icon: Calendar },
+                  { label: "This Week",    value: loading ? "—" : thisWeek,  Icon: Clock },
                   {
                     label: "Last Seen",
                     value: lastSeen
-                      ? new Date(lastSeen).toLocaleDateString([], {
-                          month: "short",
-                          day: "numeric",
-                        })
+                      ? new Date(lastSeen).toLocaleDateString([], { month: "short", day: "numeric" })
                       : "—",
                     Icon: Activity,
                   },
                 ].map(({ label, value, Icon }) => (
-                  <div
-                    key={label}
-                    className="border border-border bg-black/40 rounded-sm p-3 space-y-1"
-                  >
+                  <div key={label} className="border border-border bg-black/40 rounded-sm p-3 space-y-1">
                     <div className="flex items-center gap-1.5 text-muted-foreground">
                       <Icon className="h-3 w-3" />
                       <span className="font-mono text-[10px] uppercase tracking-wider">{label}</span>
@@ -258,10 +495,7 @@ export function MemberHistorySheet({
                         title={`${hour.toString().padStart(2, "0")}:00 — ${count}`}
                         className="flex-1 rounded-sm transition-colors hover:opacity-80"
                         style={{
-                          height:
-                            count > 0
-                              ? `${Math.max(8, (count / maxHourCount) * 48)}px`
-                              : "2px",
+                          height: count > 0 ? `${Math.max(8, (count / maxHourCount) * 48)}px` : "2px",
                           opacity: count > 0 ? 1 : 0.3,
                           backgroundColor:
                             count === peakHour.count && count > 0
@@ -272,11 +506,7 @@ export function MemberHistorySheet({
                     ))}
                   </div>
                   <div className="flex justify-between font-mono text-[9px] text-muted-foreground/50">
-                    <span>12am</span>
-                    <span>6am</span>
-                    <span>12pm</span>
-                    <span>6pm</span>
-                    <span>11pm</span>
+                    <span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span>
                   </div>
                 </div>
               )}
@@ -286,7 +516,6 @@ export function MemberHistorySheet({
                 <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                   Recent Visits
                 </span>
-
                 {loading ? (
                   <div className="space-y-2">
                     {Array.from({ length: 5 }).map((_, i) => (
@@ -300,7 +529,7 @@ export function MemberHistorySheet({
                 ) : (
                   <div className="space-y-1.5">
                     {history.slice(0, 50).map((r) => {
-                      const isEntry = r.direction === "entry";
+                      const isEntry  = r.direction === "entry";
                       const isExpired = r.membershipStatus === "expired";
                       const dt = new Date(r.timestamp);
                       return (
@@ -318,37 +547,23 @@ export function MemberHistorySheet({
                             }`}
                           >
                             {isEntry ? (
-                              <LogIn
-                                className={`h-3.5 w-3.5 ${
-                                  isExpired ? "text-destructive" : "text-primary"
-                                }`}
-                              />
+                              <LogIn className={`h-3.5 w-3.5 ${isExpired ? "text-destructive" : "text-primary"}`} />
                             ) : (
                               <LogOut className="h-3.5 w-3.5 text-muted-foreground" />
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="font-mono text-xs text-white">
-                              {dt.toLocaleDateString([], {
-                                weekday: "short",
-                                month: "short",
-                                day: "numeric",
-                              })}
+                              {dt.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}
                             </div>
                             <div className="font-mono text-[10px] text-muted-foreground">
-                              {dt.toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
+                              {dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                               {r.deviceName ? ` · ${r.deviceName}` : ""}
                             </div>
                           </div>
                           <div className="flex-shrink-0 flex items-center gap-1.5">
                             {isExpired && (
-                              <Badge
-                                variant="outline"
-                                className="text-[9px] border-destructive/50 text-destructive bg-destructive/10 px-1 py-0"
-                              >
+                              <Badge variant="outline" className="text-[9px] border-destructive/50 text-destructive bg-destructive/10 px-1 py-0">
                                 EXPIRED
                               </Badge>
                             )}
@@ -377,13 +592,12 @@ export function MemberHistorySheet({
             </div>
           )}
 
-          {/* ── RENEWALS TAB ── */}
+          {/* ══ RENEWALS TAB ════════════════════════════════════════════════ */}
           {tab === "renewals" && (
             <div className="p-6 space-y-4">
               <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                 Renewal History · {renewals.length} {renewals.length === 1 ? "entry" : "entries"}
               </div>
-
               {renewLoading ? (
                 <div className="space-y-3">
                   {Array.from({ length: 3 }).map((_, i) => (
@@ -410,7 +624,6 @@ export function MemberHistorySheet({
                         key={i}
                         className={`border rounded-sm p-4 space-y-3 ${isFirst ? "border-primary/30 bg-primary/5" : "border-border bg-black/20"}`}
                       >
-                        {/* Header row */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <div className={`w-7 h-7 rounded-sm flex items-center justify-center flex-shrink-0 ${isFirst ? "bg-primary/10 border border-primary/30" : "bg-border/50 border border-border"}`}>
@@ -431,31 +644,21 @@ export function MemberHistorySheet({
                             </span>
                           )}
                         </div>
-
-                        {/* Package row */}
                         <div className="flex items-center gap-2 text-xs font-mono">
                           <Package className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                           <span className="text-muted-foreground">Package:</span>
                           <span className="font-bold text-foreground">{r.packageName || "—"}</span>
                         </div>
-
-                        {/* Expiry transition */}
                         <div className="border border-border/60 rounded-sm bg-background/50 p-3 grid grid-cols-2 gap-3 text-[10px] font-mono">
                           <div>
                             <div className="text-muted-foreground uppercase tracking-wider mb-1">Previous Expiry</div>
-                            <div className="text-destructive/80 font-bold">
-                              {r.oldEndDate ? new Date(r.oldEndDate).toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" }) : "—"}
-                            </div>
+                            <div className="text-destructive/80 font-bold">{fmtDate(r.oldEndDate)}</div>
                           </div>
                           <div>
                             <div className="text-muted-foreground uppercase tracking-wider mb-1">New Expiry</div>
-                            <div className="text-primary font-bold">
-                              {r.newEndDate ? new Date(r.newEndDate).toLocaleDateString("en-GH", { day: "numeric", month: "short", year: "numeric" }) : "—"}
-                            </div>
+                            <div className="text-primary font-bold">{fmtDate(r.newEndDate)}</div>
                           </div>
                         </div>
-
-                        {/* Payment row */}
                         <div className="flex items-center gap-3 text-xs font-mono">
                           <Banknote className="h-3 w-3 text-muted-foreground flex-shrink-0" />
                           <span className={`font-bold ${isFirst ? "text-primary" : "text-foreground"}`}>
@@ -477,6 +680,460 @@ export function MemberHistorySheet({
               )}
             </div>
           )}
+
+          {/* ══ TRANSACTIONS TAB ════════════════════════════════════════════ */}
+          {tab === "transactions" && (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Payment Timeline · {txTotal} {txTotal === 1 ? "entry" : "entries"}
+                </div>
+                <span className="font-mono text-[10px] text-muted-foreground/50">newest first</span>
+              </div>
+
+              {txLoading ? (
+                <div className="space-y-3">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <Skeleton key={i} className="h-24 w-full rounded-sm" />
+                  ))}
+                </div>
+              ) : transactions.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-4 border border-dashed border-border rounded-sm bg-background/30">
+                  <CreditCard className="h-8 w-8 text-muted-foreground/20" />
+                  <div className="font-mono text-sm text-muted-foreground">No transactions found</div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {transactions.map((tx, i) => {
+                    const isEnrollment = tx.type === "enrollment";
+                    const isFirst = i === 0;
+                    return (
+                      <div
+                        key={tx.id}
+                        className={`border rounded-sm p-4 space-y-3 ${
+                          isFirst
+                            ? isEnrollment
+                              ? "border-emerald-500/30 bg-emerald-500/5"
+                              : "border-primary/30 bg-primary/5"
+                            : "border-border bg-black/20"
+                        }`}
+                      >
+                        {/* Header row */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`w-7 h-7 rounded-sm flex items-center justify-center flex-shrink-0 ${
+                                isEnrollment
+                                  ? "bg-emerald-500/10 border border-emerald-500/30"
+                                  : "bg-primary/10 border border-primary/30"
+                              }`}
+                            >
+                              {isEnrollment ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <RefreshCw className="h-3.5 w-3.5 text-primary" />
+                              )}
+                            </div>
+                            <div>
+                              <div className="font-mono text-xs font-bold text-foreground">
+                                {fmtDate(tx.date)}
+                              </div>
+                              <div className="font-mono text-[9px] text-muted-foreground">
+                                {new Date(tx.date).toLocaleTimeString("en-GH", {
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-sm ${
+                              isEnrollment
+                                ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
+                                : "bg-primary/10 border border-primary/30 text-primary"
+                            }`}
+                          >
+                            {isEnrollment ? "ENROLLMENT" : "RENEWAL"}
+                          </span>
+                        </div>
+
+                        {/* Package */}
+                        <div className="flex items-center gap-2 text-xs font-mono">
+                          <Package className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                          <span className="text-muted-foreground">Package:</span>
+                          <span className="font-bold text-foreground">{tx.packageName || "—"}</span>
+                        </div>
+
+                        {/* Validity span for renewals */}
+                        {!isEnrollment && (tx.oldEndDate || tx.newEndDate) && (
+                          <div className="border border-border/60 rounded-sm bg-background/50 p-3 grid grid-cols-2 gap-3 text-[10px] font-mono">
+                            <div>
+                              <div className="text-muted-foreground uppercase tracking-wider mb-1">Previous Expiry</div>
+                              <div className="text-destructive/80 font-bold">{fmtDate(tx.oldEndDate)}</div>
+                            </div>
+                            <div>
+                              <div className="text-muted-foreground uppercase tracking-wider mb-1">New Expiry</div>
+                              <div className="text-primary font-bold">{fmtDate(tx.newEndDate)}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Validity span for enrollment */}
+                        {isEnrollment && (tx.startDate || tx.endDate) && (
+                          <div className="border border-border/60 rounded-sm bg-background/50 p-3 grid grid-cols-2 gap-3 text-[10px] font-mono">
+                            <div>
+                              <div className="text-muted-foreground uppercase tracking-wider mb-1">Start Date</div>
+                              <div className="text-foreground font-bold">{fmtDate(tx.startDate)}</div>
+                            </div>
+                            <div>
+                              <div className="text-muted-foreground uppercase tracking-wider mb-1">Expiry</div>
+                              <div className="text-primary font-bold">{fmtDate(tx.endDate)}</div>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Payment row */}
+                        <div className="flex items-center gap-3 text-xs font-mono flex-wrap">
+                          <Banknote className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                          <span className={`font-bold ${isEnrollment ? "text-emerald-400" : "text-primary"}`}>
+                            GH₵{(tx.paymentAmount || 0).toLocaleString()}
+                          </span>
+                          {tx.registrationFeeCharged != null && tx.registrationFeeCharged > 0 && (
+                            <span className="text-muted-foreground text-[10px]">
+                              + GH₵{tx.registrationFeeCharged.toLocaleString()} reg
+                            </span>
+                          )}
+                          <span className="text-muted-foreground">·</span>
+                          <span className="text-muted-foreground">
+                            {PM_LABEL[tx.paymentMethod] ?? (tx.paymentMethod || "—")}
+                          </span>
+                          {tx.paymentRef && (
+                            <>
+                              <span className="text-muted-foreground">·</span>
+                              <span className="text-muted-foreground/70 truncate">{tx.paymentRef}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Load more */}
+                  {transactions.length < txTotal && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={loadMoreTransactions}
+                      disabled={txLoadingMore}
+                      className="w-full rounded-none font-mono text-xs border-border text-muted-foreground hover:text-primary hover:border-primary/50"
+                    >
+                      {txLoadingMore ? (
+                        <Loader2 className="h-3 w-3 mr-2 animate-spin" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3 mr-2" />
+                      )}
+                      Load more · {txTotal - transactions.length} remaining
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ══ APPROVALS TAB ═══════════════════════════════════════════════ */}
+          {tab === "approvals" && (
+            <div className="p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Application History · {approvals.length} {approvals.length === 1 ? "record" : "records"}
+                </div>
+                {pendingCount > 0 && (
+                  <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded-sm bg-amber-500/10 border border-amber-500/30 text-amber-400">
+                    {pendingCount} PENDING
+                  </span>
+                )}
+              </div>
+
+              {approvalsLoading ? (
+                <div className="space-y-3">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <Skeleton key={i} className="h-32 w-full rounded-sm" />
+                  ))}
+                </div>
+              ) : approvals.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 gap-4 border border-dashed border-border rounded-sm bg-background/30">
+                  <ClipboardList className="h-8 w-8 text-muted-foreground/20" />
+                  <div className="text-center">
+                    <div className="font-mono text-sm text-muted-foreground">No applications found</div>
+                    <div className="font-mono text-xs text-muted-foreground/50 mt-1">
+                      Applications linked to this member's phone will appear here
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {approvals.map((app) => {
+                    const isPending  = app.status === "pending";
+                    const isApproved = app.status === "approved";
+                    const isInline   = approvingId === app.id;
+
+                    const statusColor = isPending
+                      ? "border-amber-500/40 bg-amber-500/5"
+                      : isApproved
+                        ? "border-emerald-500/30 bg-emerald-500/5"
+                        : "border-border bg-black/20";
+
+                    const StatusIcon = isPending
+                      ? AlertCircle
+                      : isApproved
+                        ? CheckCircle2
+                        : XCircle;
+
+                    const statusIconColor = isPending
+                      ? "text-amber-400"
+                      : isApproved
+                        ? "text-emerald-400"
+                        : "text-muted-foreground";
+
+                    const statusBadgeClass = isPending
+                      ? "bg-amber-500/10 border-amber-500/40 text-amber-400"
+                      : isApproved
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                        : "bg-border/50 border-border text-muted-foreground";
+
+                    return (
+                      <div
+                        key={app.id}
+                        className={`border rounded-sm p-4 space-y-3 ${statusColor}`}
+                      >
+                        {/* Header */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <div
+                              className={`w-7 h-7 rounded-sm flex items-center justify-center flex-shrink-0 border ${
+                                isPending
+                                  ? "bg-amber-500/10 border-amber-500/30"
+                                  : isApproved
+                                    ? "bg-emerald-500/10 border-emerald-500/30"
+                                    : "bg-border/50 border-border"
+                              }`}
+                            >
+                              <StatusIcon className={`h-3.5 w-3.5 ${statusIconColor}`} />
+                            </div>
+                            <div>
+                              <div className="font-mono text-xs font-bold text-foreground">
+                                {fmtDate(app.submittedAt)}
+                              </div>
+                              <div className="font-mono text-[9px] text-muted-foreground">
+                                Submitted {fmtDateTime(app.submittedAt)}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-sm border ${statusBadgeClass}`}
+                          >
+                            {app.status.toUpperCase()}
+                          </span>
+                        </div>
+
+                        {/* Package preference */}
+                        <div className="flex items-center gap-2 text-xs font-mono">
+                          <Package className="h-3 w-3 text-muted-foreground flex-shrink-0" />
+                          <span className="text-muted-foreground">Package:</span>
+                          <span className="font-bold text-foreground">
+                            {app.packagePreference || "—"}
+                          </span>
+                        </div>
+
+                        {/* Approved: show membership details */}
+                        {isApproved && (app.startDate || app.endDate || app.employeeNo) && (
+                          <div className="border border-border/60 rounded-sm bg-background/50 p-3 text-[10px] font-mono space-y-1.5">
+                            {app.employeeNo && (
+                              <div className="flex items-center gap-2">
+                                <span className="text-muted-foreground uppercase tracking-wider w-20">Member No</span>
+                                <span className="font-bold text-emerald-400">{app.employeeNo}</span>
+                              </div>
+                            )}
+                            {(app.startDate || app.endDate) && (
+                              <div className="grid grid-cols-2 gap-3 pt-1 border-t border-border/40">
+                                <div>
+                                  <div className="text-muted-foreground uppercase tracking-wider mb-0.5">Start</div>
+                                  <div className="font-bold text-foreground">{fmtDate(app.startDate)}</div>
+                                </div>
+                                <div>
+                                  <div className="text-muted-foreground uppercase tracking-wider mb-0.5">Expiry</div>
+                                  <div className="font-bold text-primary">{fmtDate(app.endDate)}</div>
+                                </div>
+                              </div>
+                            )}
+                            {(app.paymentAmount != null || app.paymentMethod) && (
+                              <div className="flex items-center gap-2 pt-1 border-t border-border/40">
+                                <Banknote className="h-3 w-3 text-muted-foreground" />
+                                {app.paymentAmount != null && (
+                                  <span className="font-bold text-emerald-400">
+                                    GH₵{app.paymentAmount.toLocaleString()}
+                                  </span>
+                                )}
+                                {app.paymentMethod && (
+                                  <span className="text-muted-foreground">
+                                    · {PM_LABEL[app.paymentMethod] ?? app.paymentMethod}
+                                  </span>
+                                )}
+                                {app.paymentRef && (
+                                  <span className="text-muted-foreground/70 truncate">· {app.paymentRef}</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Pending: action buttons + inline approve form */}
+                        {isPending && (
+                          <div className="space-y-2 pt-1 border-t border-amber-500/20">
+                            {isInline ? (
+                              /* ── Inline approve form ──────────────────── */
+                              <div className="space-y-3 pt-1">
+                                <div className="font-mono text-[10px] uppercase tracking-wider text-amber-400">
+                                  Confirm Approval
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
+                                      Method
+                                    </label>
+                                    <select
+                                      value={approveForm.paymentMethod}
+                                      onChange={(e) =>
+                                        setApproveForm((f) => ({ ...f, paymentMethod: e.target.value }))
+                                      }
+                                      className="w-full bg-background border border-border rounded-sm px-2 py-1.5 font-mono text-xs text-foreground"
+                                    >
+                                      <option value="cash">Cash</option>
+                                      <option value="momo">Mobile Money</option>
+                                      <option value="card">Card</option>
+                                      <option value="bank">Bank Transfer</option>
+                                    </select>
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
+                                      Amount (GH₵)
+                                    </label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      placeholder="0"
+                                      value={approveForm.paymentAmount}
+                                      onChange={(e) =>
+                                        setApproveForm((f) => ({ ...f, paymentAmount: e.target.value }))
+                                      }
+                                      className="h-8 rounded-none font-mono text-xs border-border bg-background"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
+                                      Reference
+                                    </label>
+                                    <Input
+                                      placeholder="optional"
+                                      value={approveForm.paymentRef}
+                                      onChange={(e) =>
+                                        setApproveForm((f) => ({ ...f, paymentRef: e.target.value }))
+                                      }
+                                      className="h-8 rounded-none font-mono text-xs border-border bg-background"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
+                                      Reg Fee (GH₵)
+                                    </label>
+                                    <Input
+                                      type="number"
+                                      min="0"
+                                      placeholder="0"
+                                      value={approveForm.registrationFeeCharged}
+                                      onChange={(e) =>
+                                        setApproveForm((f) => ({
+                                          ...f,
+                                          registrationFeeCharged: e.target.value,
+                                        }))
+                                      }
+                                      className="h-8 rounded-none font-mono text-xs border-border bg-background"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex gap-2">
+                                  <Button
+                                    size="sm"
+                                    onClick={() => handleApprove(app)}
+                                    disabled={actionLoading === app.id}
+                                    className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-none font-mono text-xs uppercase tracking-wider"
+                                  >
+                                    {actionLoading === app.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                                    ) : (
+                                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                                    )}
+                                    Confirm Approve
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => { setApprovingId(null); setApproveForm({ ...EMPTY_APPROVE_FORM }); }}
+                                    disabled={actionLoading === app.id}
+                                    className="rounded-none font-mono text-xs border-border text-muted-foreground"
+                                  >
+                                    Cancel
+                                  </Button>
+                                </div>
+                              </div>
+                            ) : (
+                              /* ── Action buttons ───────────────────────── */
+                              <div className="flex gap-2 pt-1">
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setApprovingId(app.id);
+                                    setApproveForm({ ...EMPTY_APPROVE_FORM });
+                                  }}
+                                  disabled={!!actionLoading}
+                                  className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-none font-mono text-xs uppercase tracking-wider"
+                                >
+                                  <CheckCircle2 className="h-3 w-3 mr-1.5" />
+                                  Approve
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDecline(app.id)}
+                                  disabled={actionLoading === app.id}
+                                  className="flex-1 rounded-none font-mono text-xs uppercase tracking-wider border-destructive/40 text-destructive/80 hover:text-destructive hover:border-destructive hover:bg-destructive/5"
+                                >
+                                  {actionLoading === app.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin mr-1.5" />
+                                  ) : (
+                                    <XCircle className="h-3 w-3 mr-1.5" />
+                                  )}
+                                  Decline
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Declined: updatedAt timestamp */}
+                        {app.status === "declined" && app.updatedAt && (
+                          <div className="font-mono text-[9px] text-muted-foreground/60 pt-1 border-t border-border/40">
+                            Declined on {fmtDateTime(app.updatedAt)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
         </ScrollArea>
       </SheetContent>
     </Sheet>
