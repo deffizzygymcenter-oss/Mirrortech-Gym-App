@@ -6,7 +6,7 @@ import { fileURLToPath } from "url";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
-import { sendApprovalEmail } from "../lib/email.js";
+import { sendApprovalEmail, isEmailConfigured } from "../lib/email.js";
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
 
@@ -262,12 +262,14 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     const termsBuffer = readTermsImage();
 
-    if (app.email) {
+    if (app.email && isEmailConfigured()) {
       sendApprovalEmail({
         name: app.name, email: app.email, employeeNo,
         packageName: resolvedPackageName, startDate: start, endDate,
         termsImageBuffer: termsBuffer,
       }).catch((err) => logger.warn({ err }, "Failed to send approval email"));
+    } else if (!isEmailConfigured()) {
+      logger.warn("Approval email skipped — SMTP not configured");
     }
 
     // Fire-and-forget approval SMS via Arkesel
