@@ -87,6 +87,8 @@ async function runSchemaPatches(): Promise<void> {
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS schedule_config jsonb`,
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS birthday_config jsonb`,
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS payment_config jsonb`,
+    // 2026-07-18: self-service renewal requests
+    `ALTER TABLE applications ADD COLUMN IF NOT EXISTS renewal_member_id text`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

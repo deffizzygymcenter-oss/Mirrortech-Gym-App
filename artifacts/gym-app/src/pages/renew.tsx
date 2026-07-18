@@ -1,0 +1,487 @@
+import { useState } from "react";
+import {
+  CheckCircle, ChevronRight, ChevronLeft, Phone, AlertTriangle,
+  Loader2, ArrowRight, RefreshCw,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PACKAGES, usePackages, packageDesc, renewalPrice } from "@/lib/packages-store";
+import { DeffizzyLogo } from "@/components/deffizzy-logo";
+
+type Step = "lookup" | "package" | "confirm" | "done";
+
+interface MemberInfo {
+  id: string;
+  name: string;
+  employeeNo: string;
+  phone: string;
+  email: string;
+  packageName: string;
+  endDate: string;
+  status: "active" | "expired";
+}
+
+const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
+
+export default function RenewPage() {
+  usePackages();
+
+  const [step, setStep]           = useState<Step>("lookup");
+  const [phone, setPhone]         = useState("");
+  const [looking, setLooking]     = useState(false);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [member, setMember]       = useState<MemberInfo | null>(null);
+  const [selectedPkg, setSelectedPkg] = useState("");
+  const [submitting, setSubmitting]   = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const individualPkgs = PACKAGES.filter(
+    (p) => p.packageType !== "group" && p.packageType !== "walkin",
+  );
+  const selectedPkgDef = PACKAGES.find((p) => p.name === selectedPkg);
+  const renewPrice = selectedPkgDef ? renewalPrice(selectedPkgDef) : 0;
+
+  async function handleLookup() {
+    const val = phone.trim();
+    if (val.length < 9) { setLookupError("Please enter a valid phone number."); return; }
+    setLooking(true);
+    setLookupError(null);
+    try {
+      const res = await fetch(`${BASE}/api/member-lookup?phone=${encodeURIComponent(val)}`);
+      if (!res.ok) throw new Error("Lookup failed");
+      const data = (await res.json()) as { found: boolean; member?: MemberInfo };
+      if (!data.found || !data.member) {
+        setLookupError(
+          "No member found with that phone number. Please check the number or visit the front desk.",
+        );
+        return;
+      }
+      setMember(data.member);
+      // Pre-select current package if available, else first individual package
+      const match = PACKAGES.find((p) => p.name === data.member!.packageName && p.packageType !== "group");
+      setSelectedPkg(match?.name ?? individualPkgs[0]?.name ?? "");
+      setStep("package");
+    } catch {
+      setLookupError("Something went wrong. Please try again.");
+    } finally {
+      setLooking(false);
+    }
+  }
+
+  async function handleSubmit() {
+    if (!member || !selectedPkg) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch(`${BASE}/api/renewal-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ memberId: member.id, packagePreference: selectedPkg }),
+      });
+      if (!res.ok) {
+        const d = (await res.json()) as { error?: string };
+        throw new Error(d.error ?? "Submission failed");
+      }
+      setStep("done");
+    } catch (e) {
+      setSubmitError((e as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function reset() {
+    setStep("lookup");
+    setPhone("");
+    setMember(null);
+    setSelectedPkg("");
+    setLookupError(null);
+    setSubmitError(null);
+  }
+
+  const expFormatted = member?.endDate
+    ? new Date(member.endDate).toLocaleDateString("en-GH", {
+        day: "numeric", month: "long", year: "numeric",
+      })
+    : "—";
+  const statusColor =
+    member?.status === "active"
+      ? "text-primary border-primary/30 bg-primary/5"
+      : "text-destructive border-destructive/30 bg-destructive/5";
+
+  /* ── Done screen ── */
+  if (step === "done" && member) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md w-full space-y-8 text-center">
+          <div className="flex justify-center">
+            <div className="w-20 h-20 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
+              <CheckCircle className="h-10 w-10 text-primary" />
+            </div>
+          </div>
+          <div>
+            <h1 className="text-3xl font-display font-bold text-primary tracking-wide">
+              Request Submitted!
+            </h1>
+            <p className="mt-3 font-mono text-sm text-muted-foreground leading-relaxed">
+              Hi <span className="text-foreground font-bold">{member.name}</span>, your renewal
+              request has been received.
+            </p>
+          </div>
+
+          <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 text-left space-y-3">
+            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
+              What Happens Next
+            </div>
+            {[
+              "Visit the front desk to complete your payment",
+              `Pay GH₵${renewPrice.toLocaleString()} for the ${selectedPkg} package`,
+              "Staff will activate your renewal immediately",
+              "You'll receive a confirmation SMS once processed",
+            ].map((s, i) => (
+              <div key={i} className="flex items-start gap-2.5 text-xs font-mono text-muted-foreground">
+                <span className="flex-shrink-0 w-5 h-5 rounded-full border border-primary/40 bg-primary/10 text-primary text-[10px] flex items-center justify-center font-bold">
+                  {i + 1}
+                </span>
+                {s}
+              </div>
+            ))}
+          </div>
+
+          <div className="border border-border rounded-sm p-4 text-left space-y-2 text-xs font-mono divide-y divide-border/50">
+            {[
+              { label: "Member No.", value: member.employeeNo },
+              { label: "Package Requested", value: selectedPkg },
+              { label: "Renewal Price", value: `GH₵${renewPrice.toLocaleString()}` },
+            ].map(({ label, value }) => (
+              <div key={label} className="flex justify-between py-1.5 first:pt-0 last:pb-0">
+                <span className="text-muted-foreground">{label}</span>
+                <span className="text-foreground font-bold">{value}</span>
+              </div>
+            ))}
+          </div>
+
+          <button
+            onClick={reset}
+            className="text-xs font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+          >
+            Submit another renewal request
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Main flow ── */
+  const STEPS = [
+    { key: "lookup",  label: "Find Account" },
+    { key: "package", label: "Package" },
+    { key: "confirm", label: "Confirm" },
+  ] as const;
+  const stepIdx = STEPS.findIndex((s) => s.key === (step === "done" ? "confirm" : step));
+
+  return (
+    <div className="min-h-screen bg-background flex flex-col">
+      {/* ── Header ── */}
+      <div className="border-b border-border bg-card/80 px-6 py-4 flex items-center justify-between sticky top-0 z-10">
+        <div className="flex items-center gap-3">
+          <DeffizzyLogo size="sm" />
+          <div>
+            <div className="font-display font-bold text-foreground tracking-wide text-sm">DEFFIZZY GYM</div>
+            <div className="text-[10px] font-mono text-muted-foreground tracking-widest uppercase">
+              Membership Renewal
+            </div>
+          </div>
+        </div>
+        {/* Mode toggle */}
+        <div className="flex gap-0.5 border border-border rounded-sm p-0.5">
+          <a
+            href={`${BASE}/join`}
+            className="px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground rounded-sm transition-all"
+          >
+            New Member
+          </a>
+          <span className="px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider bg-primary/10 text-primary border border-primary/30 rounded-sm">
+            Renew
+          </span>
+        </div>
+      </div>
+
+      <div className="flex-1 flex items-start justify-center p-6 pt-10">
+        <div className="w-full max-w-lg space-y-6">
+
+          {/* ── Step indicators ── */}
+          <div className="flex items-center">
+            {STEPS.map((s, i) => {
+              const done = stepIdx > i;
+              const active = stepIdx === i;
+              return (
+                <div key={s.key} className="flex items-center flex-1">
+                  <div className="flex flex-col items-center flex-1">
+                    <div
+                      className={`w-7 h-7 rounded-full border-2 flex items-center justify-center text-[10px] font-mono font-bold transition-all ${
+                        done
+                          ? "border-primary bg-primary text-black"
+                          : active
+                          ? "border-primary text-primary bg-primary/10"
+                          : "border-border text-muted-foreground/40"
+                      }`}
+                    >
+                      {done ? <CheckCircle className="h-3.5 w-3.5" /> : i + 1}
+                    </div>
+                    <div
+                      className={`text-[8px] font-mono uppercase tracking-wider mt-1 text-center leading-tight ${
+                        active ? "text-primary" : "text-muted-foreground/40"
+                      }`}
+                    >
+                      {s.label}
+                    </div>
+                  </div>
+                  {i < STEPS.length - 1 && (
+                    <div
+                      className={`h-px flex-1 mx-1 mb-4 transition-all ${done ? "bg-primary" : "bg-border"}`}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* ── Form card ── */}
+          <div className="border border-border bg-card rounded-sm p-6 space-y-5">
+
+            {/* Step 1 — Find account */}
+            {step === "lookup" && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="font-display font-bold text-foreground text-lg">Find Your Account</h2>
+                  <p className="text-xs font-mono text-muted-foreground mt-1">
+                    Enter the phone number you registered with.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+                    <Phone className="h-3 w-3" /> Phone Number{" "}
+                    <span className="text-destructive">*</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") void handleLookup(); }}
+                      placeholder="024 123 4567"
+                      className="bg-card border-border font-mono text-sm focus-visible:border-primary flex-1"
+                    />
+                    <Button
+                      onClick={() => void handleLookup()}
+                      disabled={looking || phone.trim().length < 9}
+                      className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs px-4 disabled:opacity-40"
+                    >
+                      {looking
+                        ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : <ArrowRight className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+
+                {lookupError && (
+                  <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-start gap-2 text-xs font-mono text-destructive">
+                    <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                    {lookupError}
+                  </div>
+                )}
+
+                <div className="border border-border/50 rounded-sm p-3 text-xs font-mono text-muted-foreground/70 leading-relaxed">
+                  Already a member? Enter your phone number to look up your account and request a
+                  membership renewal. You'll still pay at the front desk.
+                </div>
+              </div>
+            )}
+
+            {/* Step 2 — Choose package */}
+            {step === "package" && member && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="font-display font-bold text-foreground text-lg">Choose Your Package</h2>
+                  <p className="text-xs font-mono text-muted-foreground mt-1">
+                    Select the membership you'd like to renew to.
+                  </p>
+                </div>
+
+                {/* Current membership card */}
+                <div className="border border-border bg-background/60 rounded-sm p-4 flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary">
+                    {member.name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-display font-bold text-foreground">{member.name}</div>
+                    <div className="text-[10px] font-mono text-muted-foreground mt-0.5">
+                      {member.employeeNo}
+                    </div>
+                    <div className="text-[10px] font-mono text-muted-foreground">
+                      {member.packageName} · expires {expFormatted}
+                    </div>
+                  </div>
+                  <div
+                    className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-sm border flex-shrink-0 ${statusColor}`}
+                  >
+                    {member.status.toUpperCase()}
+                  </div>
+                </div>
+
+                {/* Package grid */}
+                {individualPkgs.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                      Select Package
+                    </div>
+                    <div className="grid grid-cols-1 gap-3">
+                      {individualPkgs.map((pkg) => {
+                        const price = renewalPrice(pkg);
+                        const sel = selectedPkg === pkg.name;
+                        const isCurrent = pkg.name === member.packageName;
+                        return (
+                          <button
+                            key={pkg.name}
+                            onClick={() => setSelectedPkg(pkg.name)}
+                            className={`p-4 rounded-sm border text-left transition-all ${
+                              sel
+                                ? "bg-primary/5 border-primary/60"
+                                : "border-border hover:border-primary/30"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div
+                                  className={`font-display font-bold text-sm flex items-center gap-2 flex-wrap ${
+                                    sel ? "text-primary" : "text-foreground"
+                                  }`}
+                                >
+                                  {pkg.name}
+                                  {isCurrent && (
+                                    <span className="text-[9px] font-mono border border-primary/30 bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm">
+                                      Current
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs font-mono text-muted-foreground mt-0.5">
+                                  {packageDesc(pkg)}
+                                </div>
+                              </div>
+                              <div className="text-right flex-shrink-0 flex flex-col items-end gap-1">
+                                <div
+                                  className={`font-display font-bold text-xl ${sel ? "text-primary" : "text-foreground"}`}
+                                >
+                                  GH₵{price.toLocaleString()}
+                                </div>
+                                <div
+                                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                                    sel ? "border-primary bg-primary/20" : "border-border"
+                                  }`}
+                                >
+                                  {sel && <div className="w-2 h-2 rounded-full bg-primary" />}
+                                </div>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-6 text-xs font-mono text-muted-foreground">
+                    No packages available. Please visit the front desk.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Step 3 — Confirm */}
+            {step === "confirm" && member && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="font-display font-bold text-foreground text-lg">
+                    Confirm Renewal Request
+                  </h2>
+                  <p className="text-xs font-mono text-muted-foreground mt-1">
+                    Review your details before submitting.
+                  </p>
+                </div>
+
+                <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
+                  {[
+                    { label: "Member",           value: `${member.name} · ${member.employeeNo}` },
+                    { label: "Current Package",  value: `${member.packageName} (expires ${expFormatted})` },
+                    { label: "Renewing To",      value: selectedPkg },
+                    { label: "Renewal Price",    value: `GH₵${renewPrice.toLocaleString()}` },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="flex items-start gap-4 px-3 py-2.5">
+                      <span className="text-muted-foreground w-32 flex-shrink-0">{label}</span>
+                      <span className={`text-foreground ${label === "Renewal Price" ? "font-bold text-primary" : ""}`}>
+                        {value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="border border-primary/10 bg-primary/5 rounded-sm p-3 text-xs font-mono text-muted-foreground leading-relaxed">
+                  After submitting, please visit the front desk with{" "}
+                  <span className="text-foreground font-bold">GH₵{renewPrice.toLocaleString()}</span>.
+                  Staff will confirm your payment and activate the renewal right away.
+                </div>
+
+                {submitError && (
+                  <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-start gap-2 text-xs font-mono text-destructive">
+                    <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                    {submitError}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* ── Navigation buttons ── */}
+          <div className="flex gap-3">
+            {(step === "package" || step === "confirm") && (
+              <Button
+                variant="outline"
+                onClick={() => setStep(step === "package" ? "lookup" : "package")}
+                className="flex-1 rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs"
+              >
+                <ChevronLeft className="h-3.5 w-3.5 mr-1.5" /> Back
+              </Button>
+            )}
+            {step === "package" && (
+              <Button
+                onClick={() => setStep("confirm")}
+                disabled={!selectedPkg}
+                className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
+              >
+                Next <ChevronRight className="h-3.5 w-3.5 ml-1.5" />
+              </Button>
+            )}
+            {step === "confirm" && (
+              <Button
+                onClick={() => void handleSubmit()}
+                disabled={submitting}
+                className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-50"
+              >
+                {submitting ? (
+                  <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Submitting…</>
+                ) : (
+                  "Submit Renewal Request"
+                )}
+              </Button>
+            )}
+          </div>
+
+          <p className="text-center text-[10px] font-mono text-muted-foreground/40">
+            Deffizzy Gym &amp; Fitness Center · Accra, Ghana
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

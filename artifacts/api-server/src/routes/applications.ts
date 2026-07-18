@@ -6,9 +6,18 @@ import { fileURLToPath } from "url";
 import { db, applicationsTable, membersTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
-import { sendApprovalEmail, isEmailConfigured } from "../lib/email.js";
+import { sendApprovalEmail, sendRenewalEmail, sendPaymentReceiptEmail, isEmailConfigured } from "../lib/email.js";
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
+
+/** Normalise a Ghanaian phone to E.164-ish (strip leading 0, prepend 233). */
+function normalisePhone(raw: string): string[] {
+  const digits = raw.replace(/\D/g, "");
+  const variants: string[] = [digits];
+  if (digits.startsWith("0") && digits.length === 10) variants.push("233" + digits.slice(1));
+  if (digits.startsWith("233")) variants.push("0" + digits.slice(3));
+  return [...new Set(variants)];
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,6 +50,8 @@ export interface Application {
   // Group / family membership
   primaryPayerRole?: string;   // 'primary' | 'sub-member'
   primaryPayerRef?: string;    // phone or name of the primary payer (entered by sub-member)
+  // Self-service renewal requests
+  renewalMemberId?: string;    // set → this is a renewal request for an existing member
 }
 
 type DBApp = typeof applicationsTable.$inferSelect;
@@ -69,6 +80,7 @@ function serialize(row: DBApp): Application {
     registrationFeeCharged: row.registrationFeeCharged != null ? Number(row.registrationFeeCharged) : undefined,
     primaryPayerRole: row.primaryPayerRole ?? undefined,
     primaryPayerRef: row.primaryPayerRef ?? undefined,
+    renewalMemberId: row.renewalMemberId ?? undefined,
   };
 }
 
@@ -95,6 +107,66 @@ function requireStaff(req: Request, res: Response, next: NextFunction): void {
 }
 
 const router: IRouter = Router();
+
+/* ── GET /member-lookup (public) — safe info for self-service renewal ─────── */
+router.get("/member-lookup", async (req: Request, res: Response) => {
+  const raw = String(req.query.phone ?? "").trim();
+  if (!raw) return void res.status(400).json({ error: "phone is required" });
+  const variants = normalisePhone(raw);
+  // Try each phone variant
+  let row: (typeof membersTable.$inferSelect) | undefined;
+  for (const v of variants) {
+    const rows = await db.select().from(membersTable).where(eq(membersTable.phone, v)).limit(1);
+    if (rows.length) { row = rows[0]; break; }
+  }
+  if (!row) return void res.json({ found: false });
+  const status = row.endDate && new Date(row.endDate) >= new Date() ? "active" : "expired";
+  res.json({
+    found: true,
+    member: {
+      id: row.id,
+      name: row.name,
+      employeeNo: row.employeeNo,
+      phone: row.phone,
+      email: row.email,
+      packageName: row.packageName,
+      endDate: row.endDate,
+      status,
+    },
+  });
+});
+
+/* ── POST /renewal-requests (public) — member self-service renewal request ── */
+router.post("/renewal-requests", async (req: Request, res: Response) => {
+  const { memberId, packagePreference } = req.body as { memberId?: string; packagePreference?: string };
+  if (!memberId || !packagePreference)
+    return void res.status(400).json({ error: "memberId and packagePreference are required" });
+
+  const memberRows = await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1);
+  if (!memberRows.length) return void res.status(404).json({ error: "Member not found" });
+  const m = memberRows[0];
+
+  const id = crypto.randomUUID();
+  await db.insert(applicationsTable).values({
+    id,
+    name: m.name,
+    phone: m.phone,
+    email: m.email ?? "",
+    packagePreference: packagePreference.trim(),
+    preferredStartDate: "",
+    emergencyName: "", emergencyPhone: "", emergencyRelationship: "",
+    medicalConditions: "", currentMedication: "", allergies: "",
+    bloodPressureHistory: "", heartCondition: "",
+    doctorName: "", doctorPhone: "",
+    fitnessGoals: [], preferredWorkoutTime: "",
+    termsAcceptedAt: new Date(),
+    termsSignatureName: m.name,
+    renewalMemberId: memberId,
+  });
+
+  logger.info({ memberId, packagePreference, appId: id }, "Self-service renewal request submitted");
+  res.json({ success: true, requestId: id });
+});
 
 /* ── POST /applications (public) ─────────────────────────────────────────── */
 router.post("/applications", async (req: Request, res: Response) => {
@@ -192,10 +264,88 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     } = req.body as Partial<Application> & { primaryMemberId?: string; packageName?: string };
 
     const resolvedPackageName = overridePackageName?.trim() || app.packagePreference;
-    const employeeNo = reqEmployeeNo || generateMemberNo(max);
     const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
     const months = PACKAGE_MONTHS[resolvedPackageName] ?? 1;
     const endDate = reqEndDate || addMonths(start, months);
+
+    const approveAuth = req.headers.authorization!;
+    const approveStaff = decodeToken(approveAuth.slice(7));
+    const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
+
+    /* ── RENEWAL PATH: update existing member ────────────────────────────── */
+    if (app.renewalMemberId) {
+      const existingRows = await db.select().from(membersTable)
+        .where(eq(membersTable.id, app.renewalMemberId)).limit(1);
+      if (!existingRows.length)
+        return void res.status(404).json({ error: "Member not found for renewal" });
+
+      const existing = existingRows[0];
+      const entry = {
+        date: new Date().toISOString(), oldEndDate: existing.endDate, newEndDate: endDate,
+        packageName: resolvedPackageName,
+        paymentAmount: Number(paymentAmount ?? 0),
+        paymentMethod: paymentMethod ?? "cash", paymentRef: paymentRef ?? "",
+        ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
+      };
+      const history = [...((existing.renewalHistory as typeof entry[]) ?? []), entry];
+
+      await db.update(membersTable).set({
+        packageName: resolvedPackageName, startDate: start, endDate,
+        paymentAmount: String(paymentAmount ?? 0),
+        paymentMethod: paymentMethod ?? "cash", paymentRef: paymentRef ?? "",
+        paymentDate: new Date().toISOString().slice(0, 10),
+        renewalHistory: history, updatedAt: new Date(),
+      }).where(eq(membersTable.id, app.renewalMemberId));
+
+      await db.update(applicationsTable).set({
+        status: "approved", updatedAt: new Date(),
+        startDate: start, endDate,
+        paymentMethod: paymentMethod ?? "cash",
+        paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef ?? "",
+        ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
+      }).where(eq(applicationsTable.id, String(req.params.id)));
+
+      const updatedRows = await db.select().from(membersTable).where(eq(membersTable.id, app.renewalMemberId)).limit(1);
+      const updated = updatedRows[0];
+
+      // Notifications — same as /members/:id/renew
+      let emailOk: boolean | undefined; let emailError: string | undefined;
+      let smsOk: boolean | undefined; let smsError: string | undefined;
+      if (isEmailConfigured() && updated.email) {
+        sendRenewalEmail({ name: updated.name, email: updated.email, packageName: resolvedPackageName, endDate })
+          .catch((e) => logger.warn({ err: e }, "Renewal email failed"));
+        if (paymentAmount && Number(paymentAmount) > 0) {
+          sendPaymentReceiptEmail({
+            name: updated.name, email: updated.email, packageName: resolvedPackageName,
+            paymentAmount: Number(paymentAmount), paymentMethod: paymentMethod ?? "cash",
+            paymentRef: paymentRef ?? "", paymentDate: new Date().toISOString().slice(0, 10), endDate,
+          }).catch((e) => logger.warn({ err: e }, "Payment receipt email failed"));
+        }
+        emailOk = true;
+      }
+      if (isSmsConfigured() && updated.phone) {
+        const expDate = endDate ? new Date(endDate).toLocaleDateString("en-GH", { year: "numeric", month: "long", day: "numeric" }) : "—";
+        const renewMsg = `Hi ${updated.name}, your ${resolvedPackageName} at Deffizzy Gym has been renewed and is valid until ${expDate}. Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). Keep it up! - Deffizzy Gym`;
+        const smsResult = await sendSms(updated.phone, renewMsg);
+        smsOk = smsResult.ok; smsError = smsResult.error;
+      }
+
+      logger.info({ memberId: app.renewalMemberId, packageName: resolvedPackageName }, "Renewal request approved");
+      return void res.json({
+        success: true,
+        renewedMember: true,
+        member: {
+          id: updated.id, employeeNo: updated.employeeNo, name: updated.name,
+          phone: updated.phone, email: updated.email,
+          packageName: resolvedPackageName, startDate: start, endDate,
+          credentialType: updated.credentialType,
+        },
+        notifications: { emailOk, emailError, smsOk, smsError },
+      });
+    }
+
+    /* ── NEW MEMBER PATH ─────────────────────────────────────────────────── */
+    const employeeNo = reqEmployeeNo || generateMemberNo(max);
 
     // Resolve group linkage
     let groupId: string | null = null;
@@ -244,9 +394,6 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
     });
 
-    const approveAuth = req.headers.authorization!;
-    const approveStaff = decodeToken(approveAuth.slice(7));
-
     await db.update(applicationsTable).set({
       status: "approved", updatedAt: new Date(),
       employeeNo, credentialType: credentialType || "qr",
@@ -256,8 +403,6 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
       ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
     }).where(eq(applicationsTable.id, String(req.params.id)));
-
-    const pmLabel = (paymentMethod || "cash").charAt(0).toUpperCase() + (paymentMethod || "cash").slice(1);
 
     let emailOk: boolean | undefined;
     let emailError: string | undefined;

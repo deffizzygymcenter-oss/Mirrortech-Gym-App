@@ -50,6 +50,7 @@ interface Application {
   facePhotoUrl?: string;
   primaryPayerRole?: string;   // 'primary' | 'sub-member'
   primaryPayerRef?: string;    // phone or name typed by sub-member
+  renewalMemberId?: string;    // set → this is a self-service renewal request
 }
 
 const PAYMENT_METHODS = [
@@ -925,7 +926,14 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
           <div className="flex-1 min-w-0">
             <div className="flex items-start gap-2">
               <div className="flex-1 min-w-0">
-                <div className="font-display font-bold text-foreground text-sm truncate">{app.name}</div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <div className="font-display font-bold text-foreground text-sm truncate">{app.name}</div>
+                  {app.renewalMemberId && (
+                    <span className="text-[8px] font-mono font-bold px-1.5 py-0.5 rounded-sm border border-amber-400/40 bg-amber-400/10 text-amber-400 flex-shrink-0 uppercase tracking-wider">
+                      Renewal
+                    </span>
+                  )}
+                </div>
                 <div className="text-[10px] font-mono text-muted-foreground">{app.phone}</div>
               </div>
               <button onClick={() => setExpanded((v) => !v)} className="text-muted-foreground hover:text-foreground flex-shrink-0">
@@ -1546,6 +1554,51 @@ export default function QrStudioTab() {
               {["Prospect scans QR with their phone", "Fills in personal info + package preference", "Submission appears in the queue →", "Front desk approves + confirms payment + prints receipt"].map((s, i) => (
                 <div key={i} className="flex items-start gap-2 text-[11px] font-mono text-muted-foreground">
                   <span className="w-4 h-4 rounded-full bg-primary/20 border border-primary/30 text-primary text-[9px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+                  {s}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* ── Renewal QR card ── */}
+          <div className="border border-amber-400/20 bg-card rounded-sm p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-amber-400" />
+              <span className="font-display font-bold text-amber-400 tracking-wider uppercase text-sm">Renewal QR</span>
+            </div>
+            <div className="flex flex-col items-center gap-4">
+              <div className="rounded-sm p-4 border border-amber-400/20 bg-[#0A0A0F]">
+                <QRCodeSVG
+                  value={`${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/renew`}
+                  size={Math.min(qrSize, 180)}
+                  level="M"
+                  fgColor="#FBBF24"
+                  bgColor="#0A0A0F"
+                />
+              </div>
+              <div className="w-full space-y-2 text-center">
+                <p className="text-xs font-mono text-muted-foreground">
+                  Existing members scan to request a membership renewal from their phone.
+                </p>
+                <div className="flex items-center justify-center gap-1">
+                  <span className="text-[10px] font-mono text-muted-foreground/50 truncate max-w-[220px]">
+                    {`${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/renew`}
+                  </span>
+                  <button
+                    onClick={() => window.open(`${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/renew`, "_blank")}
+                    title="Open in new tab"
+                    className="text-muted-foreground/40 hover:text-amber-400 flex-shrink-0"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="border border-amber-400/10 bg-amber-400/5 rounded-sm p-3 space-y-1.5">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">How It Works</div>
+              {["Member scans QR on their phone", "Enters phone number → account found automatically", "Selects desired package", "Submits request → appears here as a Renewal application", "Front desk processes payment and approves"].map((s, i) => (
+                <div key={i} className="flex items-start gap-2 text-[11px] font-mono text-muted-foreground">
+                  <span className="w-4 h-4 rounded-full bg-amber-400/20 border border-amber-400/30 text-amber-400 text-[9px] font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
                   {s}
                 </div>
               ))}
