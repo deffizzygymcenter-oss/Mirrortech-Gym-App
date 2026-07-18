@@ -998,412 +998,6 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
   );
 }
 
-// ─── Renewal Helpers ─────────────────────────────────────────────────────────
-
-function printRenewalReceipt(
-  member: { name: string; employeeNo: string; phone?: string },
-  renewal: { packageName: string; startDate: string; endDate: string; paymentMethod: string; paymentAmount: number; paymentRef: string },
-  rno: string,
-) {
-  const pkg = PACKAGES.find((p) => p.name === renewal.packageName);
-  const pmLabel = PAYMENT_METHODS.find((p) => p.key === renewal.paymentMethod)?.label ?? renewal.paymentMethod;
-  const paid = renewal.paymentAmount;
-  const balance = paid - (pkg?.price ?? 0);
-  const now = new Date();
-  printHtml(`<!DOCTYPE html><html><head><title>Renewal ${rno}</title>
-<style>
-  *{margin:0;padding:0;box-sizing:border-box}
-  body{font-family:monospace;font-size:12px;width:300px;margin:0 auto;padding:10px;background:#fff;color:#000}
-  .center{text-align:center}
-  .logo{font-size:18px;font-weight:900;letter-spacing:.3em;margin-bottom:2px}
-  .tagline{font-size:9px;letter-spacing:.1em;color:#555}
-  hr{border:none;border-top:1px dashed #999;margin:8px 0}
-  .row{display:flex;justify-content:space-between;margin:3px 0}
-  .label{color:#555}
-  .bold{font-weight:bold}
-  .total-box{border:1px solid #000;padding:6px;margin:8px 0;text-align:center}
-  .total-label{font-size:10px;letter-spacing:.1em}
-  .total-value{font-size:22px;font-weight:900;letter-spacing:.05em}
-  .footer{font-size:9px;text-align:center;color:#777;margin-top:8px}
-  .status{background:#000;color:#fff;text-align:center;padding:4px;font-weight:bold;letter-spacing:.1em;margin:6px 0}
-  @media print{
-    -webkit-print-color-adjust:exact !important;
-    print-color-adjust:exact !important;
-    body{width:100%;color:#000000 !important;font-weight:600 !important;text-shadow:none !important}
-    *,body,p,span,div,td,th,table{color:#000000 !important;text-shadow:none !important;font-weight:600 !important}
-    .label,.tagline,.footer{color:#000000 !important;font-weight:600 !important}
-    .bold,.logo{font-weight:900 !important}
-  }
-</style></head><body>
-<div class="center">
-  <div class="logo">DEFFIZZY</div>
-  <div class="tagline">GYM AND FITNESS CENTER</div>
-  <div style="font-size:9px;margin-top:2px;color:#777">MEMBERSHIP RENEWAL RECEIPT</div>
-</div>
-<hr>
-<div class="row"><span class="label">Receipt No</span><span class="bold">${rno}</span></div>
-<div class="row"><span class="label">Date</span><span>${now.toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"})}</span></div>
-<div class="row"><span class="label">Time</span><span>${now.toLocaleTimeString("en-GH",{hour:"2-digit",minute:"2-digit"})}</span></div>
-<hr>
-<div class="row"><span class="label">Member</span><span class="bold">${member.name}</span></div>
-<div class="row"><span class="label">Member No.</span><span>${member.employeeNo}</span></div>
-${member.phone ? `<div class="row"><span class="label">Phone</span><span>${member.phone}</span></div>` : ""}
-<hr>
-<div class="row"><span class="label">Package</span><span class="bold">${renewal.packageName}</span></div>
-<div class="row"><span class="label">Valid From</span><span>${renewal.startDate ? new Date(renewal.startDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
-<div class="row"><span class="label">New Expiry</span><span>${renewal.endDate ? new Date(renewal.endDate).toLocaleDateString("en-GH",{day:"numeric",month:"short",year:"numeric"}) : "—"}</span></div>
-<div class="row"><span class="label">Package Price</span><span>GH₵${(pkg?.price ?? 0).toLocaleString()}</span></div>
-<hr>
-<div class="row"><span class="label">Payment Method</span><span class="bold">${pmLabel}</span></div>
-${renewal.paymentRef ? `<div class="row"><span class="label">Reference</span><span>${renewal.paymentRef}</span></div>` : ""}
-<div class="total-box">
-  <div class="total-label">AMOUNT PAID</div>
-  <div class="total-value">GH₵${paid.toLocaleString()}</div>
-</div>
-${balance > 0 ? `<div class="row"><span class="label">Change</span><span class="bold">GH₵${balance.toLocaleString()}</span></div>` : ""}
-${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance Due</span><span class="bold" style="color:red">GH₵${Math.abs(balance).toLocaleString()}</span></div>` : ""}
-<div class="status">RENEWAL CONFIRMED</div>
-<div class="footer">
-  Thank you for renewing with Deffizzy Gym &amp; Fitness Center!<br>
-  Keep this receipt as proof of payment.<br>
-  ─────────────────────<br>
-  Authorised Signature: _________________
-</div>
-</body></html>`);
-}
-
-// ─── Renew Dialog ─────────────────────────────────────────────────────────────
-
-interface RenewDialogProps {
-  member: MemberRecord;
-  onClose: () => void;
-  onRenewed: () => void;
-}
-
-function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
-  const today = new Date().toISOString().slice(0, 10);
-  const [packageName, setPackageName] = useState(member.packageName || "");
-  const [startDate, setStartDate] = useState(today);
-  const [endDate, setEndDate] = useState(today);
-  const [paymentMethod, setPaymentMethod] = useState("cash");
-  const [paymentAmount, setPaymentAmount] = useState("");
-  const [paymentRef, setPaymentRef] = useState("");
-  const [cashReceived, setCashReceived] = useState("");
-  const [renewing, setRenewing] = useState(false);
-  const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const rnoRef = useRef(receiptNo());
-
-  const pkg = PACKAGES.find((p) => p.name === packageName);
-
-  const handlePackage = (p: typeof PACKAGES[number]) => {
-    setPackageName(p.name);
-    setStartDate(today);
-    setEndDate(addDuration(today, p));
-    setPaymentAmount(String(p.price));
-  };
-
-  const handleRenew = async () => {
-    setRenewing(true);
-    setError(null);
-    try {
-      const token = localStorage.getItem("deffizzy_token");
-      const res = await fetch(`/api/members/${member.id}/renew`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        body: JSON.stringify({ packageName, startDate, endDate, paymentAmount: Number(paymentAmount), paymentMethod, paymentRef }),
-      });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error || "Renewal failed"); }
-      setDone(true);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setRenewing(false);
-    }
-  };
-
-  const pkgPrice = pkg?.price ?? 0;
-  const feeCharged = Number(paymentAmount) || 0;
-  const cashIn = Number(cashReceived) || 0;
-  const change = cashIn - feeCharged;
-  const canRenew = !!(packageName && startDate && endDate && paymentMethod && feeCharged > 0);
-
-  if (done) {
-    return (
-      <DialogContent className="max-w-md bg-card border-primary/20">
-        <DialogHeader>
-          <DialogTitle className="font-display text-primary tracking-wide">Membership Renewed!</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 py-2">
-          <div className="flex flex-col items-center gap-3 text-center py-4">
-            <div className="w-16 h-16 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
-              <CheckCircle className="h-8 w-8 text-primary" />
-            </div>
-            <div>
-              <div className="font-display font-bold text-foreground text-lg">{member.name}</div>
-              <div className="font-mono text-xs text-primary/70">{member.employeeNo}</div>
-            </div>
-          </div>
-          <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
-            {[
-              { label: "Package", value: packageName },
-              { label: "Valid From", value: startDate ? new Date(startDate).toLocaleDateString("en-GH") : "—" },
-              { label: "New Expiry", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
-              { label: "Payment", value: `GH₵${feeCharged.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between px-3 py-2">
-                <span className="text-muted-foreground">{label}</span>
-                <span className="text-foreground font-bold">{value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <DialogFooter className="gap-2 flex-col sm:flex-row">
-          <Button variant="outline" className="flex-1 rounded-none border-border font-mono text-xs"
-            onClick={() => printRenewalReceipt(member, { packageName, startDate, endDate, paymentMethod, paymentAmount: feeCharged, paymentRef }, rnoRef.current)}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Print Receipt
-          </Button>
-          <Button className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs" onClick={() => { onRenewed(); onClose(); }}>
-            Done
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    );
-  }
-
-  return (
-    <DialogContent className="max-w-lg bg-card border-border max-h-[90vh] overflow-y-auto">
-      <DialogHeader>
-        <DialogTitle className="font-display text-primary tracking-wide">Renew Membership</DialogTitle>
-      </DialogHeader>
-      <div className="space-y-5 py-2">
-        <div className="border border-border bg-background/50 rounded-sm p-4 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary">
-            {member.name.slice(0, 2).toUpperCase()}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="font-display font-bold text-foreground">{member.name}</div>
-            <div className="text-xs font-mono text-muted-foreground">{member.employeeNo}{member.phone ? ` · ${member.phone}` : ""}</div>
-          </div>
-          <div className={`text-[10px] font-mono font-bold px-2 py-1 rounded-sm border flex-shrink-0 ${member.computedStatus === "active" ? "border-primary/30 text-primary bg-primary/5" : "border-destructive/30 text-destructive bg-destructive/5"}`}>
-            {(member.computedStatus ?? "").toUpperCase()}
-          </div>
-        </div>
-
-        <div className="space-y-3">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Package className="h-3 w-3" /> Package *
-          </label>
-
-          {/* Individual plans */}
-          {PACKAGES.filter((p) => p.packageType !== "group").length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60 flex items-center gap-1">
-                <Package className="h-2.5 w-2.5" /> Individual
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType !== "group").map((p) => (
-                  <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
-                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
-                    <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-primary" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Group & Family plans */}
-          {PACKAGES.filter((p) => p.packageType === "group").length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70 flex items-center gap-1">
-                <Package className="h-2.5 w-2.5" /> Group &amp; Family
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
-                  <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
-                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>{p.name}</div>
-                    <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Start Date *</label>
-            <Input type="date" value={startDate} min={today}
-              onChange={(e) => { setStartDate(e.target.value); if (pkg) setEndDate(addDuration(e.target.value, pkg)); }}
-              className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Expiry Date *</label>
-            <Input type="date" value={endDate} min={startDate || today} onChange={(e) => setEndDate(e.target.value)}
-              className="bg-background border-border font-mono text-sm [color-scheme:dark] focus-visible:border-primary" />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Payment Method *</label>
-          <div className="grid grid-cols-4 gap-2">
-            {PAYMENT_METHODS.map(({ key, label, Icon }) => (
-              <button key={key} onClick={() => setPaymentMethod(key)}
-                className={`p-2.5 rounded-sm border text-center transition-all ${paymentMethod === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
-                <Icon className={`h-3.5 w-3.5 mx-auto mb-1 ${paymentMethod === key ? "text-primary" : "text-muted-foreground"}`} />
-                <div className="font-mono text-[10px] font-bold">{label}</div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-              <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
-            </label>
-            <Input type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)}
-              placeholder={String(pkgPrice)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
-          </div>
-          <div className="space-y-1.5">
-            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-              <Hash className="h-3 w-3" /> Reference
-            </label>
-            <Input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)}
-              placeholder="Optional" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
-          </div>
-        </div>
-
-        {paymentMethod === "cash" && (
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-                <Banknote className="h-3 w-3" /> Cash Received from Client (GH₵)
-              </label>
-              <Input type="number" value={cashReceived} onChange={(e) => setCashReceived(e.target.value)}
-                placeholder="Enter amount handed by client" className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
-            </div>
-            {cashReceived !== "" && (
-              <div className={`rounded-sm border p-3 flex items-center justify-between ${change >= 0 ? "border-primary/20 bg-primary/5" : "border-destructive/20 bg-destructive/5"}`}>
-                <span className="font-mono text-xs text-muted-foreground">{change >= 0 ? "Change to return to client:" : "Balance still owed:"}</span>
-                <span className={`font-display font-bold text-lg ${change >= 0 ? "text-primary" : "text-destructive"}`}>GH₵{Math.abs(change).toLocaleString("en-GH")}</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {error && (
-          <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
-            <AlertTriangle className="h-4 w-4 flex-shrink-0" /> {error}
-          </div>
-        )}
-      </div>
-
-      <DialogFooter className="gap-2 flex-col sm:flex-row">
-        <Button variant="outline" onClick={onClose} className="flex-1 rounded-none border-border text-muted-foreground font-mono text-xs">
-          Cancel
-        </Button>
-        <Button onClick={handleRenew} disabled={renewing || !canRenew}
-          className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40">
-          {renewing ? "Renewing…" : "Confirm Renewal"}
-        </Button>
-      </DialogFooter>
-    </DialogContent>
-  );
-}
-
-// ─── Renew Panel ──────────────────────────────────────────────────────────────
-
-function RenewPanel({ onRenewed }: { onRenewed: () => void }) {
-  const [search, setSearch] = useState("");
-  const [renewTarget, setRenewTarget] = useState<MemberRecord | null>(null);
-  const [renewOpen, setRenewOpen] = useState(false);
-
-  const { data, isLoading, refetch } = useQuery<{ members: MemberRecord[]; total: number }>({
-    queryKey: ["members-renew"],
-    queryFn: async () => {
-      const token = localStorage.getItem("deffizzy_token");
-      const res = await fetch("/api/members", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      if (!res.ok) throw new Error("fetch failed");
-      return res.json();
-    },
-  });
-
-  const members = data?.members ?? [];
-  const filtered = search.trim()
-    ? members.filter((m) =>
-        m.name.toLowerCase().includes(search.toLowerCase()) ||
-        m.employeeNo.toLowerCase().includes(search.toLowerCase()) ||
-        (m.phone || "").includes(search),
-      )
-    : members;
-
-  return (
-    <div className="space-y-4">
-      <div className="relative">
-        <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/40 pointer-events-none" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by name, member no, or phone…"
-          className="pl-9 bg-background border-border font-mono text-sm focus-visible:border-primary" />
-      </div>
-
-      {isLoading ? (
-        <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
-          <RefreshCw className="h-4 w-4 animate-spin" /> Loading members…
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center h-40 gap-3 border border-dashed border-border rounded-sm bg-background/30">
-          <Users className="h-10 w-10 text-muted-foreground/20" />
-          <div className="text-sm font-mono text-muted-foreground">{search ? "No members match your search" : "No members found"}</div>
-        </div>
-      ) : (
-        <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
-          {filtered.map((m) => (
-            <div key={m.id} className="border border-border bg-card/50 rounded-sm p-3 flex items-center gap-3 hover:border-primary/30 transition-colors">
-              <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary text-sm">
-                {m.name.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-display font-bold text-foreground text-sm truncate">{m.name}</span>
-                  {m.primaryPayerId
-                    ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80 flex-shrink-0">Joiner</span>
-                    : m.groupId
-                      ? <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">Primary Payer</span>
-                      : null
-                  }
-                </div>
-                <div className="text-[10px] font-mono text-muted-foreground">
-                  {m.employeeNo} · expires {m.endDate ? new Date(m.endDate).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" }) : "—"}
-                </div>
-              </div>
-              <div className={`text-[9px] font-mono font-bold px-2 py-0.5 rounded-sm border flex-shrink-0 ${m.computedStatus === "active" ? "border-primary/30 text-primary bg-primary/5" : "border-destructive/30 text-destructive bg-destructive/5"}`}>
-                {(m.computedStatus ?? "").toUpperCase()}
-              </div>
-              <Button size="sm" onClick={() => { setRenewTarget(m); setRenewOpen(true); }}
-                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs flex-shrink-0 h-7 px-3">
-                Renew
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) setRenewOpen(false); }}>
-        {renewTarget && renewOpen && (
-          <RenewDialog
-            member={renewTarget}
-            onClose={() => setRenewOpen(false)}
-            onRenewed={() => { refetch(); onRenewed(); setRenewOpen(false); }}
-          />
-        )}
-      </Dialog>
-    </div>
-  );
-}
-
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
 export default function QrStudioTab() {
@@ -1414,8 +1008,6 @@ export default function QrStudioTab() {
   const [qrSize, setQrSize] = useState(220);
   const [showSettings, setShowSettings] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [rightTab, setRightTab] = useState<"applications" | "renew">("applications");
-
   const { data: appsData, isLoading, dataUpdatedAt, refetch } = useQuery<{ applications: Application[]; total: number }>({
     queryKey: ["applications", showAll ? "all" : "pending"],
     queryFn: async () => {
@@ -1606,73 +1198,61 @@ export default function QrStudioTab() {
           </div>
         </div>
 
-        {/* ── Right: Applications / Renewal ── */}
+        {/* ── Right: Applications ── */}
         <div className="lg:col-span-3 space-y-4">
           <div className="border border-border bg-card rounded-sm p-5 space-y-4">
-            {/* Tab switcher */}
-            <div className="flex items-center gap-1 border-b border-border/60 pb-4">
-              <button onClick={() => setRightTab("applications")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-mono text-xs font-bold transition-all ${rightTab === "applications" ? "bg-primary/10 border border-primary/30 text-primary" : "text-muted-foreground hover:text-foreground"}`}>
+            <div className="flex items-center justify-between border-b border-border/60 pb-4">
+              <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-primary">
                 <Users className="h-3.5 w-3.5" /> Pending Applications
                 {pending.length > 0 && (
-                  <span className={`min-w-[18px] h-[18px] px-1 rounded-sm text-[9px] font-mono font-bold flex items-center justify-center ${rightTab === "applications" ? "bg-primary/20 border border-primary/40 text-primary" : "bg-primary text-black"}`}>
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-sm text-[9px] font-mono font-bold flex items-center justify-center bg-primary/20 border border-primary/40 text-primary">
                     {pending.length}
                   </span>
                 )}
-              </button>
-              <button onClick={() => setRightTab("renew")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-sm font-mono text-xs font-bold transition-all ${rightTab === "renew" ? "bg-primary/10 border border-primary/30 text-primary" : "text-muted-foreground hover:text-foreground"}`}>
-                <RefreshCw className="h-3.5 w-3.5" /> Renew Membership
+              </div>
+              <button onClick={() => setShowAll((v) => !v)}
+                className="text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors">
+                {showAll ? "Show pending only" : "Show all"}
               </button>
             </div>
 
-            {rightTab === "applications" ? (
-              <>
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
-                    {pending.length} pending · {applications.length} total
-                  </div>
-                  <button onClick={() => setShowAll((v) => !v)}
-                    className="text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors">
-                    {showAll ? "Show pending only" : "Show all"}
-                  </button>
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+                {pending.length} pending · {applications.length} total
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
+                <RefreshCw className="h-4 w-4 animate-spin" /> Loading…
+              </div>
+            ) : pending.length === 0 && !showAll ? (
+              <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
+                <Users className="h-10 w-10 text-muted-foreground/20" />
+                <div className="text-center space-y-1">
+                  <div className="text-sm font-mono text-muted-foreground">No pending applications</div>
+                  <div className="text-[11px] font-mono text-muted-foreground/50">Share the QR code and applications will appear here</div>
                 </div>
-
-                {isLoading ? (
-                  <div className="flex items-center justify-center h-40 gap-2 text-xs font-mono text-muted-foreground">
-                    <RefreshCw className="h-4 w-4 animate-spin" /> Loading…
-                  </div>
-                ) : pending.length === 0 && !showAll ? (
-                  <div className="flex flex-col items-center justify-center h-48 gap-3 border border-dashed border-border rounded-sm bg-background/30">
-                    <Users className="h-10 w-10 text-muted-foreground/20" />
-                    <div className="text-center space-y-1">
-                      <div className="text-sm font-mono text-muted-foreground">No pending applications</div>
-                      <div className="text-[11px] font-mono text-muted-foreground/50">Share the QR code and applications will appear here</div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-                    {(showAll ? applications : pending).map((app) => (
-                      <AppCard key={app.id} app={app} onRefresh={() => refetch()} />
-                    ))}
-                  </div>
-                )}
-
-                {!isLoading && applications.filter((a) => a.status !== "pending").length > 0 && !showAll && (
-                  <button onClick={() => setShowAll(true)}
-                    className="w-full text-[10px] font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors py-1">
-                    + {applications.filter((a) => a.status !== "pending").length} reviewed (approved/declined)
-                  </button>
-                )}
-
-                {lastUpdated && (
-                  <div className="text-[9px] font-mono text-muted-foreground/30 text-center pt-1">
-                    Auto-refreshes every 15s · last updated {lastUpdated}
-                  </div>
-                )}
-              </>
+              </div>
             ) : (
-              <RenewPanel onRenewed={() => {}} />
+              <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+                {(showAll ? applications : pending).map((app) => (
+                  <AppCard key={app.id} app={app} onRefresh={() => refetch()} />
+                ))}
+              </div>
+            )}
+
+            {!isLoading && applications.filter((a) => a.status !== "pending").length > 0 && !showAll && (
+              <button onClick={() => setShowAll(true)}
+                className="w-full text-[10px] font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors py-1">
+                + {applications.filter((a) => a.status !== "pending").length} reviewed (approved/declined)
+              </button>
+            )}
+
+            {lastUpdated && (
+              <div className="text-[9px] font-mono text-muted-foreground/30 text-center pt-1">
+                Auto-refreshes every 15s · last updated {lastUpdated}
+              </div>
             )}
           </div>
         </div>
