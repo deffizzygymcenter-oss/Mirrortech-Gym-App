@@ -123,9 +123,9 @@ const STEPS = [
   { num: 7, label: "Review" },
 ];
 
-function Field({ label, value, onChange, type = "text", placeholder = "", icon, required }: {
+function Field({ label, value, onChange, type = "text", placeholder = "", icon, required, error }: {
   label: string; value: string; onChange: (v: string) => void;
-  type?: string; placeholder?: string; icon?: React.ReactNode; required?: boolean;
+  type?: string; placeholder?: string; icon?: React.ReactNode; required?: boolean; error?: string;
 }) {
   return (
     <div className="space-y-1.5">
@@ -133,7 +133,8 @@ function Field({ label, value, onChange, type = "text", placeholder = "", icon, 
         {icon}{label}{required && <span className="text-destructive">*</span>}
       </label>
       <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-        className="bg-card border-border font-mono text-sm focus-visible:border-primary" />
+        className={`bg-card font-mono text-sm focus-visible:border-primary ${error ? "border-destructive focus-visible:border-destructive" : "border-border"}`} />
+      {error && <p className="text-[10px] font-mono text-destructive">{error}</p>}
     </div>
   );
 }
@@ -163,8 +164,14 @@ export default function JoinPage() {
   // Only individual packages shown on the join form
   const individualPkgs = PACKAGES.filter((p) => p.packageType !== "group");
 
+  /** Accept 0XXXXXXXXX (10 digits) or 233XXXXXXXXX / +233XXXXXXXXX (12 digits). */
+  function isValidGhanaPhone(raw: string): boolean {
+    const d = raw.replace(/\D/g, "");
+    return (d.length === 10 && d.startsWith("0")) || (d.length === 12 && d.startsWith("233"));
+  }
+
   const canNext = () => {
-    if (step === 1) return form.name.trim().length >= 2 && form.phone.trim().length >= 9;
+    if (step === 1) return form.name.trim().length >= 2 && isValidGhanaPhone(form.phone);
     if (step === 2) return !!form.packagePreference;
     if (step === 5) return !!facePhoto;
     if (step === 6) return form.termsAgreed && form.termsSignatureName.trim().length >= 2;
@@ -279,7 +286,8 @@ export default function JoinPage() {
               <div className="space-y-4">
                 <h2 className="font-display font-bold text-foreground text-lg">Personal Information</h2>
                 <Field label="Full Name" value={form.name} onChange={(v) => set("name", v)} placeholder="Kwame Mensah" icon={<User className="h-3 w-3" />} required />
-                <Field label="Phone Number" value={form.phone} onChange={(v) => set("phone", v)} type="tel" placeholder="024 123 4567" icon={<Phone className="h-3 w-3" />} required />
+                <Field label="Phone Number" value={form.phone} onChange={(v) => set("phone", v)} type="tel" placeholder="0241234567" icon={<Phone className="h-3 w-3" />} required
+                  error={form.phone && !isValidGhanaPhone(form.phone) ? "Format: 0241234567 or 233241234567" : undefined} />
                 <Field label="Email Address" value={form.email} onChange={(v) => set("email", v)} type="email" placeholder="kwame@email.com (optional)" icon={<Mail className="h-3 w-3" />} />
               </div>
             )}

@@ -194,16 +194,23 @@ ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance 
   win.document.close();
 }
 
+/** Accept 0XXXXXXXXX (10 digits) or 233XXXXXXXXX / +233XXXXXXXXX (12 digits). */
+function isValidGhanaPhone(raw: string): boolean {
+  const d = raw.replace(/\D/g, "");
+  return (d.length === 10 && d.startsWith("0")) || (d.length === 12 && d.startsWith("233"));
+}
+
 /* ── Field helper ── */
-function Field({ label, value, onChange, type = "text", placeholder = "", icon, disabled }: {
+function Field({ label, value, onChange, type = "text", placeholder = "", icon, disabled, error }: {
   label: string; value: string; onChange: (v: string) => void;
-  type?: string; placeholder?: string; icon?: React.ReactNode; disabled?: boolean;
+  type?: string; placeholder?: string; icon?: React.ReactNode; disabled?: boolean; error?: string;
 }) {
   return (
     <div className="space-y-1.5">
       <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">{icon}{label}</label>
       <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} disabled={disabled}
-        className="bg-background border-border font-mono text-sm focus-visible:border-primary disabled:opacity-50" />
+        className={`bg-background font-mono text-sm focus-visible:border-primary disabled:opacity-50 ${error ? "border-destructive focus-visible:border-destructive" : "border-border"}`} />
+      {error && <p className="text-[10px] font-mono text-destructive">{error}</p>}
     </div>
   );
 }
@@ -216,7 +223,8 @@ function Step1({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
         <div className="md:col-span-2">
           <Field label="Full Name *" value={f.name} onChange={(v) => set("name", v)} placeholder="Kwame Mensah" icon={<User className="h-3 w-3" />} />
         </div>
-        <Field label="Phone *" value={f.phone} onChange={(v) => set("phone", v)} type="tel" placeholder="024 123 4567" icon={<Phone className="h-3 w-3" />} />
+        <Field label="Phone *" value={f.phone} onChange={(v) => set("phone", v)} type="tel" placeholder="0241234567" icon={<Phone className="h-3 w-3" />}
+          error={f.phone && !isValidGhanaPhone(f.phone) ? "Format: 0241234567 or 233241234567" : undefined} />
         <Field label="Email" value={f.email} onChange={(v) => set("email", v)} type="email" placeholder="kwame@email.com" icon={<Mail className="h-3 w-3" />} />
       </div>
       <div className="pt-3 border-t border-border space-y-3">
@@ -726,7 +734,7 @@ export default function OnboardingTab() {
   }, [settings]);
 
   const canNext = useMemo(() => {
-    if (step === 1) return !!(form.name.trim() && form.phone.trim());
+    if (step === 1) return !!(form.name.trim() && isValidGhanaPhone(form.phone));
     if (step === 2) return !!(form.employeeNo.trim() && !existingNos.includes(form.employeeNo));
     if (step === 3) return !!(form.packageName && form.startDate && form.endDate);
     if (step === 4) return !!(form.paymentMethod && Number(form.paymentAmount) > 0);

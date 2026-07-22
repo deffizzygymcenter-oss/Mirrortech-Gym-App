@@ -41,9 +41,15 @@ export default function RenewPage() {
   const selectedPkgDef = PACKAGES.find((p) => p.name === selectedPkg);
   const renewPrice = selectedPkgDef ? renewalPrice(selectedPkgDef) : 0;
 
+  /** Accept 0XXXXXXXXX (10 digits) or 233XXXXXXXXX / +233XXXXXXXXX (12 digits). */
+  function isValidGhanaPhone(raw: string): boolean {
+    const d = raw.replace(/\D/g, "");
+    return (d.length === 10 && d.startsWith("0")) || (d.length === 12 && d.startsWith("233"));
+  }
+
   async function handleLookup() {
     const val = phone.trim();
-    if (val.length < 9) { setLookupError("Please enter a valid phone number."); return; }
+    if (!isValidGhanaPhone(val)) { setLookupError("Enter a valid Ghana number — e.g. 0241234567 or 233241234567."); return; }
     setLooking(true);
     setLookupError(null);
     try {
@@ -276,7 +282,7 @@ export default function RenewPage() {
                     />
                     <Button
                       onClick={() => void handleLookup()}
-                      disabled={looking || phone.trim().length < 9}
+                      disabled={looking || !isValidGhanaPhone(phone.trim())}
                       className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs px-4 disabled:opacity-40"
                     >
                       {looking
