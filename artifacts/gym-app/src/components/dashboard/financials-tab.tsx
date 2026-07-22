@@ -42,6 +42,7 @@ function getLast30Days(): { key: string; label: string }[] {
 /* ── Types ─────────────────────────────────────────────────────────────────── */
 type DatePreset = "today" | "week" | "month" | "quarter" | "year" | "all" | "custom";
 type StatusFilter = "all" | "active" | "expired";
+type MemberTypeFilter = "all" | "new" | "renewed";
 
 interface Member {
   employeeNo: string; name: string;
@@ -115,6 +116,7 @@ export default function FinancialsTab() {
   const [customTo, setCustomTo] = useState("");
   const [packageFilter, setPackageFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [memberTypeFilter, setMemberTypeFilter] = useState<MemberTypeFilter>("all");
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: membersData, isLoading: membersLoading, refetch: refetchMembers } = useListMembers({
@@ -151,19 +153,27 @@ export default function FinancialsTab() {
       if (packageFilter && m.packageName !== packageFilter) return false;
       // Status filter
       if (statusFilter !== "all" && m.computedStatus !== statusFilter) return false;
+      // Member type filter
+      if (memberTypeFilter !== "all") {
+        const isRenewed = Array.isArray((m as unknown as { renewalHistory?: unknown[] }).renewalHistory)
+          && ((m as unknown as { renewalHistory?: unknown[] }).renewalHistory?.length ?? 0) > 0;
+        if (memberTypeFilter === "renewed" && !isRenewed) return false;
+        if (memberTypeFilter === "new" && isRenewed) return false;
+      }
       return true;
     });
-  }, [allMembers, activeDateRange, packageFilter, statusFilter]);
+  }, [allMembers, activeDateRange, packageFilter, statusFilter, memberTypeFilter]);
 
   const activeFilterCount = [
     datePreset !== "all" ? 1 : 0,
     packageFilter ? 1 : 0,
     statusFilter !== "all" ? 1 : 0,
+    memberTypeFilter !== "all" ? 1 : 0,
   ].reduce((a, b) => a + b, 0);
 
   const clearFilters = () => {
     setDatePreset("all"); setCustomFrom(""); setCustomTo("");
-    setPackageFilter(""); setStatusFilter("all");
+    setPackageFilter(""); setStatusFilter("all"); setMemberTypeFilter("all");
   };
 
   const months = getLast12Months();
@@ -236,6 +246,7 @@ export default function FinancialsTab() {
       createdAt?: string; paymentMethod?: string; paymentRef?: string;
       paymentAmount?: number; registrationFeeCharged?: number | null;
       primaryPayerId?: string | null; groupId?: string | null;
+      renewalHistory?: unknown[];
     }
     const rows = (members as unknown as MemberRow[]).filter((m) => m.startDate);
 
@@ -265,6 +276,7 @@ export default function FinancialsTab() {
         regFee: m.registrationFeeCharged ?? 0,
         isGroupPrimary: !!(m.groupId && !m.primaryPayerId),
         joiners: joinersMap.get(m.id) ?? [],
+        memberType: (Array.isArray(m.renewalHistory) && m.renewalHistory.length > 0) ? "renewed" : "new" as "new" | "renewed",
       }));
   }, [members]);
 
@@ -416,8 +428,8 @@ export default function FinancialsTab() {
             )}
           </div>
 
-          {/* Package + Status in a row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Package + Status + Member Type */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
               <div className="relative">
@@ -445,6 +457,26 @@ export default function FinancialsTab() {
                 ))}
               </div>
             </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Member Type</label>
+              <div className="flex gap-1.5">
+                {([
+                  { key: "all",     label: "All" },
+                  { key: "new",     label: "New" },
+                  { key: "renewed", label: "Renewed" },
+                ] as { key: MemberTypeFilter; label: string }[]).map(({ key, label }) => (
+                  <button key={key} onClick={() => setMemberTypeFilter(key)}
+                    className={`flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${memberTypeFilter === key
+                      ? key === "renewed" ? "bg-amber-400/15 text-amber-400 border-amber-400/50"
+                        : key === "new" ? "bg-primary/15 text-primary border-primary/50"
+                          : "bg-muted text-foreground border-border"
+                      : "border-border text-muted-foreground hover:border-primary/40"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Active filter summary */}
@@ -467,6 +499,12 @@ export default function FinancialsTab() {
                 <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${statusFilter === "active" ? "bg-primary/10 border-primary/20 text-primary" : "bg-destructive/10 border-destructive/20 text-destructive"}`}>
                   {statusFilter}
                   <button type="button" onClick={() => setStatusFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
+                </span>
+              )}
+              {memberTypeFilter !== "all" && (
+                <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${memberTypeFilter === "renewed" ? "bg-amber-400/10 border-amber-400/20 text-amber-400" : "bg-primary/10 border-primary/20 text-primary"}`}>
+                  {memberTypeFilter === "renewed" ? "Renewed" : "New Member"}
+                  <button type="button" onClick={() => setMemberTypeFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
                 </span>
               )}
               <span className="font-mono text-[10px] text-muted-foreground self-center">
@@ -626,9 +664,18 @@ export default function FinancialsTab() {
                 <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">
                   <td className="p-4 font-mono text-xs text-primary align-top">{t.id}</td>
                   <td className="p-4 text-sm text-foreground font-medium align-top">
-                    {/* Primary payer name + badge */}
+                    {/* Primary payer name + badges */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span>{t.member}</span>
+                      {t.memberType === "renewed" ? (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400 flex-shrink-0">
+                          Renewed
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary flex-shrink-0">
+                          New Member
+                        </span>
+                      )}
                       {t.isGroupPrimary && (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">
                           Primary Payer
