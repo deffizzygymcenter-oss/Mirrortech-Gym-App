@@ -910,8 +910,158 @@ router.post("/paystack/webhook", async (req: Request, res: Response) => {
         reference: string; status: string; amount: number; channel: string;
         customer: { id: number; email: string; customer_code: string };
         metadata?: Record<string, unknown>;
+        /** Present on subscription renewal charges — absent on one-time payments */
+        subscription?: { subscription_code: string; plan?: { plan_code?: string } };
+        plan?: { plan_code?: string; name?: string };
       };
 
+      // ── Subscription auto-renewal path ────────────────────────────────────
+      // When Paystack auto-charges a recurring subscription, it fires
+      // charge.success with data.subscription.subscription_code set.
+      // These charges have brand-new references (never in /initialize) — we
+      // must find the member by their stored subscriptionCode and extend their
+      // endDate directly, bypassing the order-lookup path below.
+      //
+      // Uses the same atomic pending → processing claim as processSuccessfulPayment
+      // so that duplicate/concurrent webhook deliveries for the same reference
+      // can never double-extend the membership.
+      if (data.subscription?.subscription_code) {
+        const subCode = data.subscription.subscription_code;
+
+        // ── Step 1: ensure exactly one order row exists for this reference ──
+        // INSERT ... ON CONFLICT DO NOTHING pattern: try to insert a pending
+        // order; if the reference already exists, skip insertion.  Either way,
+        // we read back the row so we have its id.
+        const existing = await db
+          .select({ id: paystackOrdersTable.id, status: paystackOrdersTable.status })
+          .from(paystackOrdersTable)
+          .where(eq(paystackOrdersTable.reference, data.reference))
+          .limit(1);
+
+        let orderId: string;
+        if (!existing.length) {
+          // Find member first so we can stamp the order with memberId
+          let memberRows = await db.select().from(membersTable)
+            .where(eq(membersTable.paystackSubscriptionCode, subCode)).limit(1);
+          if (!memberRows.length) {
+            memberRows = await db.select().from(membersTable)
+              .where(eq(membersTable.email, data.customer.email)).limit(1);
+          }
+          if (!memberRows.length) {
+            logger.warn(
+              { subCode, email: data.customer.email },
+              "Webhook: subscription renewal: no member found — cannot extend membership",
+            );
+            return;
+          }
+          const m = memberRows[0];
+          orderId = crypto.randomUUID();
+          await db.insert(paystackOrdersTable).values({
+            id: orderId,
+            reference: data.reference,
+            type: "subscription",
+            memberId: m.id,
+            customerEmail: data.customer.email,
+            customerPhone: m.phone,
+            amount: String(data.amount / 100),
+            currency: "GHS",
+            channel: data.channel,
+            status: "pending",
+            paystackEventId: eventId,
+            metadata: {
+              itemType: "subscription",
+              itemName: m.packageName,
+              packageName: m.packageName,
+              subscriptionCode: subCode,
+            },
+          });
+        } else {
+          orderId = existing[0].id;
+          if (existing[0].status === "success") {
+            logger.info({ reference: data.reference, subCode }, "Webhook: subscription renewal already processed — skip");
+            return;
+          }
+        }
+
+        // ── Step 2: atomic claim — pending → processing ────────────────────
+        // Only the process that wins this UPDATE is allowed to call
+        // activateMembership.  Concurrent webhook deliveries lose the race
+        // and exit here, so the membership is extended exactly once.
+        const claimed = await db
+          .update(paystackOrdersTable)
+          .set({ status: "processing", channel: data.channel, updatedAt: new Date() })
+          .where(and(
+            eq(paystackOrdersTable.id, orderId),
+            eq(paystackOrdersTable.status, "pending"),
+          ))
+          .returning({ id: paystackOrdersTable.id });
+
+        if (!claimed.length) {
+          logger.info({ reference: data.reference, subCode }, "Webhook: subscription renewal claimed by concurrent process — skip");
+          return;
+        }
+
+        // ── Step 3: fetch member & activate ───────────────────────────────
+        try {
+          // Re-read the order to get memberId (needed if we skipped the insert)
+          const orderRow = await db.select({ memberId: paystackOrdersTable.memberId })
+            .from(paystackOrdersTable).where(eq(paystackOrdersTable.id, orderId)).limit(1);
+          const memberId = orderRow[0]?.memberId;
+          if (!memberId) throw new Error("Renewal order has no memberId after claim");
+
+          const memberRows = await db.select().from(membersTable)
+            .where(eq(membersTable.id, memberId)).limit(1);
+          if (!memberRows.length) throw new Error(`Member ${memberId} not found`);
+          const member = memberRows[0];
+
+          const today = new Date().toISOString().slice(0, 10);
+          const baseDate =
+            member.endDate && new Date(member.endDate) > new Date() ? member.endDate : today;
+          const months = await getPackageMonths(member.packageName);
+          const newEndDate = addMonths(baseDate, months);
+          const amountGhs = data.amount / 100;
+
+          const expFmt = new Date(newEndDate).toLocaleDateString("en-GH", {
+            day: "numeric", month: "long", year: "numeric",
+          });
+          const renewalSms =
+            `Hi ${member.name}, your ${member.packageName} membership has been automatically renewed. ` +
+            `Your plan is now active until ${expFmt}. Thank you — keep training strong!`;
+
+          await activateMembership(member.id, {
+            packageName: member.packageName,
+            startDate: baseDate,
+            endDate: newEndDate,
+            paymentMethod: "paystack",
+            paymentAmount: amountGhs,
+            paymentRef: data.reference,
+            channel: data.channel,
+            paystackSubscriptionCode: subCode,
+            paystackCustomerCode: data.customer.customer_code,
+            smsMessage: renewalSms,
+          });
+
+          // ── Step 4: commit ──────────────────────────────────────────────
+          await db.update(paystackOrdersTable)
+            .set({ status: "success", smsSent: "yes", updatedAt: new Date() })
+            .where(eq(paystackOrdersTable.id, orderId));
+
+          logger.info(
+            { memberId: member.id, subCode, reference: data.reference, newEndDate },
+            "Subscription auto-renewal processed — membership extended",
+          );
+        } catch (renewalErr) {
+          // Revert to pending so the next webhook delivery can retry
+          logger.error({ err: renewalErr, reference: data.reference, subCode }, "Subscription renewal activation failed — reverting to pending");
+          await db.update(paystackOrdersTable)
+            .set({ status: "pending", updatedAt: new Date(),
+              metadata: { subscriptionCode: subCode, lastError: String(renewalErr) } })
+            .where(and(eq(paystackOrdersTable.id, orderId), eq(paystackOrdersTable.status, "processing")));
+        }
+        return;
+      }
+
+      // ── Regular (non-subscription) charge.success path ────────────────────
       // Idempotency check: skip if this event was already processed
       const existing = await db.select({ id: paystackOrdersTable.id, status: paystackOrdersTable.status, smsSent: paystackOrdersTable.smsSent })
         .from(paystackOrdersTable)

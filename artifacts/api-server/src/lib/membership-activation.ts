@@ -28,6 +28,13 @@ export interface ActivationParams {
   paystackCustomerCode?: string;
   paystackPlanCode?: string;
   approvedBy?: string;
+  /**
+   * Custom SMS to send after activation.
+   *  - undefined (default) → send the standard "proceed to front desk" message
+   *  - null                → skip SMS entirely (caller sends its own)
+   *  - string              → send this message instead of the default
+   */
+  smsMessage?: string | null;
 }
 
 /**
@@ -100,10 +107,13 @@ export async function activateMembership(
     await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1)
   )[0];
 
-  // ── Paystack payment confirmation SMS ────────────────────────────────────
-  // Sent immediately after Paystack confirms the transaction, before any staff action.
-  if (isSmsConfigured() && updated.phone) {
+  // ── Post-activation SMS ──────────────────────────────────────────────────
+  // null  → skip (caller handles its own SMS)
+  // str   → send that string
+  // undef → default "proceed to front desk" message
+  if (params.smsMessage !== null && isSmsConfigured() && updated.phone) {
     const msg =
+      params.smsMessage ??
       "Payment received! Please proceed to the front desk to print your receipt and activate your face access.";
     sendSms(updated.phone, msg)
       .then((r) => {
