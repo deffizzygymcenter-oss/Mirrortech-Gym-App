@@ -55,6 +55,7 @@ interface IntentPayload {
   packageName: string;
   amountPesewas: number;
   exp: number;
+  planCode?: string;       // recurring billing: Paystack plan_code; when set, initialize includes plan
 }
 
 /**
@@ -447,10 +448,16 @@ router.get("/paystack/orders", requireStaff, async (req: Request, res: Response)
  * identity and package price, preventing the public initialize flow from
  * trusting client-supplied memberId or amount.
  *
+ * Optional `recurring: true` — also looks up (or creates) a Paystack plan for
+ * the package and embeds the plan_code in the token.  When /initialize sees a
+ * planCode in the token it passes `plan` to Paystack, which automatically
+ * creates a subscription after the first successful charge.
+ *
  * The token expires in 30 minutes and is verified in /initialize.
  */
 router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
-  const { phone, packageName } = req.body as { phone?: string; packageName?: string };
+  const { phone, packageName, recurring } =
+    req.body as { phone?: string; packageName?: string; recurring?: boolean };
   if (!phone || !packageName) {
     return void res.status(400).json({ error: "phone and packageName are required" });
   }
@@ -465,7 +472,11 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
   const member = rows[0];
 
   // Look up package and determine the correct renewal price
-  const pkgRows = await db.select({ price: packagesTable.price, renewalPrice: packagesTable.renewalPrice })
+  const pkgRows = await db.select({
+    price: packagesTable.price,
+    renewalPrice: packagesTable.renewalPrice,
+    months: packagesTable.months,
+  })
     .from(packagesTable)
     .where(eq(packagesTable.name, packageName))
     .limit(1);
@@ -476,13 +487,53 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
   const amountGhs = Number(pkg.renewalPrice ?? pkg.price);
   const amountPesewas = ghsToPesewas(amountGhs);
 
-  const intentToken = createIntentToken({ memberId: member.id, packageName, amountPesewas });
+  // ── Recurring billing: look up or create a Paystack plan ─────────────────
+  let planCode: string | undefined;
+  if (recurring) {
+    if (!isPaystackConfigured()) {
+      return void res.status(503).json({
+        error: "Recurring billing is not available — Paystack is not configured.",
+      });
+    }
+    try {
+      // Determine billing interval from package duration
+      const months = pkg.months ?? 1;
+      const interval: "monthly" | "quarterly" | "annually" =
+        months >= 12 ? "annually" : months >= 3 ? "quarterly" : "monthly";
+
+      // Use plan cache first to avoid extra API calls
+      if (planCache.has(packageName)) {
+        planCode = planCache.get(packageName)!;
+      } else {
+        const plan = await createOrFetchPlan({
+          name: `Deffizzy Gym — ${packageName}`,
+          interval,
+          amount: amountPesewas,
+        });
+        planCode = plan.plan_code;
+        planCache.set(packageName, planCode);
+      }
+    } catch (err) {
+      logger.error({ err, packageName }, "Failed to look up/create Paystack plan for recurring intent");
+      return void res.status(502).json({
+        error: "Could not set up recurring billing plan. Please try paying once instead.",
+      });
+    }
+  }
+
+  const intentToken = createIntentToken({
+    memberId: member.id,
+    packageName,
+    amountPesewas,
+    ...(planCode ? { planCode } : {}),
+  });
 
   res.json({
     intentToken,
     memberName: member.name,
     amountGhs,
     amountPesewas,
+    planCode,
   });
 });
 
@@ -619,8 +670,12 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
     resolvedPackageName = intent.packageName;
     resolvedAmountPesewas = intent.amountPesewas;
     resolvedAmountGhs = resolvedAmountPesewas / 100;
-    itemType = "membership";
+    itemType = intent.planCode ? "subscription" : "membership";
     itemName = intent.packageName;
+    // Carry the planCode forward so we pass it to Paystack below
+    if (intent.planCode) {
+      (body as Record<string, unknown>)._resolvedPlanCode = intent.planCode;
+    }
 
   // ── Path A: authenticated staff ────────────────────────────────────────────
   } else if (isStaffRequest(req)) {
@@ -694,6 +749,9 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
     },
   });
 
+  // Extract planCode if it was embedded by Path B (recurring renewal)
+  const resolvedPlanCode = (body as Record<string, unknown>)._resolvedPlanCode as string | undefined;
+
   try {
     const tx = await initializeTransaction({
       email: customerEmail,
@@ -707,6 +765,7 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
         applicationId: resolvedApplicationId,
         customerPhone,
       },
+      ...(resolvedPlanCode ? { plan: resolvedPlanCode } : {}),
     });
 
     logger.info(
@@ -716,6 +775,7 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
         itemName,
         memberId: resolvedMemberId,
         applicationId: resolvedApplicationId,
+        planCode: resolvedPlanCode,
       },
       "Paystack transaction initialized",
     );

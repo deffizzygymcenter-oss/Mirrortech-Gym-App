@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   CheckCircle, ChevronRight, ChevronLeft, Phone, AlertTriangle,
-  Loader2, ArrowRight, RefreshCw, CreditCard,
+  Loader2, ArrowRight, RefreshCw, CreditCard, Repeat,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,7 @@ export default function RenewPage() {
   const [submitting, setSubmitting]   = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [paystackDone, setPaystackDone] = useState(false);
+  const [billingMode, setBillingMode] = useState<"once" | "recurring">("once");
 
   const { checkout: paystackCheckout, loading: paystackLoading, error: paystackError, clearError: clearPaystackError } = usePaystackCheckout();
 
@@ -108,6 +109,7 @@ export default function RenewPage() {
     setLookupError(null);
     setSubmitError(null);
     setPaystackDone(false);
+    setBillingMode("once");
     clearPaystackError();
   }
 
@@ -123,7 +125,16 @@ export default function RenewPage() {
 
   /* ── Done screen ── */
   if (step === "done" && member) {
-    /* Two distinct paths: (A) paid online via Paystack, (B) manual "pay at desk" request */
+    const isRecurringDone = paystackDone && billingMode === "recurring";
+
+    /* Three distinct paths */
+    const nextStepsRecurring = [
+      "Your first payment has been received and confirmed",
+      "Auto-renewal is now active — you'll be charged each period automatically",
+      "Visit the front desk to activate your face access",
+      "A confirmation SMS has been sent to your phone",
+      "You can cancel auto-renewal anytime at the front desk",
+    ];
     const nextStepsPaid = [
       "Your payment has been received and confirmed",
       "Visit the front desk to print your receipt",
@@ -137,23 +148,41 @@ export default function RenewPage() {
       "You'll receive a confirmation SMS once processed",
     ];
 
+    const nextSteps = isRecurringDone
+      ? nextStepsRecurring
+      : paystackDone
+      ? nextStepsPaid
+      : nextStepsManual;
+
+    const headline = isRecurringDone
+      ? "Auto-Renew Active!"
+      : paystackDone
+      ? "Payment Received!"
+      : "Request Submitted!";
+
+    const subtitle = isRecurringDone
+      ? "your recurring billing is set up. You'll be charged automatically each period."
+      : paystackDone
+      ? "your payment has been confirmed. Please visit the front desk to activate your access."
+      : "your renewal request has been received.";
+
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-md w-full space-y-8 text-center">
           <div className="flex justify-center">
             <div className="w-20 h-20 rounded-full bg-primary/10 border-2 border-primary/40 flex items-center justify-center">
-              <CheckCircle className="h-10 w-10 text-primary" />
+              {isRecurringDone
+                ? <Repeat className="h-10 w-10 text-primary" />
+                : <CheckCircle className="h-10 w-10 text-primary" />}
             </div>
           </div>
           <div>
             <h1 className="text-3xl font-display font-bold text-primary tracking-wide">
-              {paystackDone ? "Payment Received!" : "Request Submitted!"}
+              {headline}
             </h1>
             <p className="mt-3 font-mono text-sm text-muted-foreground leading-relaxed">
               Hi <span className="text-foreground font-bold">{member.name}</span>,{" "}
-              {paystackDone
-                ? "your payment has been confirmed. Please visit the front desk to activate your access."
-                : "your renewal request has been received."}
+              {subtitle}
             </p>
           </div>
 
@@ -161,7 +190,7 @@ export default function RenewPage() {
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
               What Happens Next
             </div>
-            {(paystackDone ? nextStepsPaid : nextStepsManual).map((s, i) => (
+            {nextSteps.map((s, i) => (
               <div key={i} className="flex items-start gap-2.5 text-xs font-mono text-muted-foreground">
                 <span className="flex-shrink-0 w-5 h-5 rounded-full border border-primary/40 bg-primary/10 text-primary text-[10px] flex items-center justify-center font-bold">
                   {i + 1}
@@ -176,7 +205,11 @@ export default function RenewPage() {
               { label: "Member No.", value: member.employeeNo },
               { label: "Package",    value: selectedPkg },
               { label: paystackDone ? "Amount Paid" : "Renewal Price", value: `GH₵${renewPrice.toLocaleString()}` },
-              ...(paystackDone ? [{ label: "Payment", value: "Paystack — confirmed ✓" }] : []),
+              ...(isRecurringDone
+                ? [{ label: "Billing", value: "Recurring — auto-renew ✓" }]
+                : paystackDone
+                ? [{ label: "Payment", value: "Paystack — confirmed ✓" }]
+                : []),
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between py-1.5 first:pt-0 last:pb-0">
                 <span className="text-muted-foreground">{label}</span>
@@ -427,10 +460,10 @@ export default function RenewPage() {
               <div className="space-y-5">
                 <div>
                   <h2 className="font-display font-bold text-foreground text-lg">
-                    Confirm Renewal Request
+                    Confirm Renewal
                   </h2>
                   <p className="text-xs font-mono text-muted-foreground mt-1">
-                    Review your details before submitting.
+                    Review your details and choose how to pay.
                   </p>
                 </div>
 
@@ -450,10 +483,63 @@ export default function RenewPage() {
                   ))}
                 </div>
 
-                <div className="border border-primary/10 bg-primary/5 rounded-sm p-3 text-xs font-mono text-muted-foreground leading-relaxed">
-                  After submitting, please visit the front desk with{" "}
-                  <span className="text-foreground font-bold">GH₵{renewPrice.toLocaleString()}</span>.
-                  Staff will confirm your payment and activate the renewal right away.
+                {/* Billing mode toggle */}
+                <div className="space-y-2">
+                  <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+                    Billing Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() => setBillingMode("once")}
+                      className={`p-3 rounded-sm border text-left transition-all ${
+                        billingMode === "once"
+                          ? "bg-primary/5 border-primary/60"
+                          : "border-border hover:border-primary/30"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <CreditCard className={`h-3.5 w-3.5 flex-shrink-0 ${billingMode === "once" ? "text-primary" : "text-muted-foreground"}`} />
+                        <div>
+                          <div className={`text-xs font-mono font-bold ${billingMode === "once" ? "text-primary" : "text-foreground"}`}>
+                            Pay once
+                          </div>
+                          <div className="text-[10px] font-mono text-muted-foreground leading-tight mt-0.5">
+                            Single payment now
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      onClick={() => setBillingMode("recurring")}
+                      className={`p-3 rounded-sm border text-left transition-all ${
+                        billingMode === "recurring"
+                          ? "bg-primary/5 border-primary/60"
+                          : "border-border hover:border-primary/30"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Repeat className={`h-3.5 w-3.5 flex-shrink-0 ${billingMode === "recurring" ? "text-primary" : "text-muted-foreground"}`} />
+                        <div>
+                          <div className={`text-xs font-mono font-bold ${billingMode === "recurring" ? "text-primary" : "text-foreground"}`}>
+                            Auto-renew
+                          </div>
+                          <div className="text-[10px] font-mono text-muted-foreground leading-tight mt-0.5">
+                            Recurring billing
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                  {billingMode === "recurring" && (
+                    <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 text-[11px] font-mono text-muted-foreground leading-relaxed">
+                      Your card will be charged <span className="text-foreground font-bold">GH₵{renewPrice.toLocaleString()}</span> now and automatically each renewal period. You can cancel anytime at the front desk.
+                    </div>
+                  )}
+                  {billingMode === "once" && (
+                    <div className="border border-primary/10 bg-primary/5 rounded-sm p-3 text-[11px] font-mono text-muted-foreground leading-relaxed">
+                      After paying, please visit the front desk to activate your access.
+                    </div>
+                  )}
                 </div>
 
                 {submitError && (
@@ -517,10 +603,16 @@ export default function RenewPage() {
                       // Step A: obtain a server-signed renewal intent token.
                       // This binds memberId and package price server-side so the
                       // client cannot supply a different memberId or lower amount.
+                      // When recurring is selected the token also embeds a plan_code
+                      // so Paystack creates the subscription automatically on charge.
                       const intentRes = await fetch(`${BASE}/api/paystack/renewal-intent`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ phone: member.phone, packageName: selectedPkg }),
+                        body: JSON.stringify({
+                          phone: member.phone,
+                          packageName: selectedPkg,
+                          recurring: billingMode === "recurring",
+                        }),
                       });
                       if (!intentRes.ok) {
                         const d = (await intentRes.json()) as { error?: string };
@@ -530,7 +622,7 @@ export default function RenewPage() {
 
                       // Step B: open Paystack popup using the token (no direct memberId/amount)
                       await paystackCheckout({
-                        itemType: "membership",
+                        itemType: billingMode === "recurring" ? "subscription" : "membership",
                         itemName: selectedPkg,
                         customerEmail: member.email || `${member.phone.replace(/^0/, "233")}@deffizzygym.com`,
                         customerPhone: member.phone,
@@ -545,6 +637,8 @@ export default function RenewPage() {
                 >
                   {paystackLoading ? (
                     <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Opening payment…</>
+                  ) : billingMode === "recurring" ? (
+                    <><Repeat className="h-3.5 w-3.5" /> Set Up Auto-Renew — GH₵{renewPrice.toLocaleString()}</>
                   ) : (
                     <><CreditCard className="h-3.5 w-3.5" /> Pay GH₵{renewPrice.toLocaleString()} Online (Paystack)</>
                   )}

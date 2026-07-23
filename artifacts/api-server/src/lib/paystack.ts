@@ -59,6 +59,7 @@ export async function initializeTransaction(params: {
   reference: string;
   metadata?: Record<string, unknown>;
   channels?: string[];  // e.g. ["card","mobile_money","bank"]
+  plan?: string;        // plan_code — when supplied Paystack auto-creates a subscription after the first charge
 }): Promise<InitTxResult> {
   return paystackFetch<InitTxResult>("/transaction/initialize", {
     method: "POST",
@@ -69,6 +70,7 @@ export async function initializeTransaction(params: {
       ...(params.metadata ? { metadata: params.metadata } : {}),
       channels: params.channels ?? ["card", "mobile_money", "bank", "ussd"],
       currency: "GHS",
+      ...(params.plan ? { plan: params.plan } : {}),
     }),
   });
 }
