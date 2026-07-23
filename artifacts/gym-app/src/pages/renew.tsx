@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
   CheckCircle, ChevronRight, ChevronLeft, Phone, AlertTriangle,
-  Loader2, ArrowRight, RefreshCw, CreditCard, Repeat,
+  Loader2, ArrowRight, RefreshCw, CreditCard, Repeat, XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ interface MemberInfo {
   packageName: string;
   endDate: string;
   status: "active" | "expired";
+  paystackSubscriptionCode?: string | null;
 }
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
@@ -37,6 +38,13 @@ export default function RenewPage() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [paystackDone, setPaystackDone] = useState(false);
   const [billingMode, setBillingMode] = useState<"once" | "recurring">("once");
+
+  // Subscription self-cancel flow (OTP-based)
+  const [subOtpRequestId, setSubOtpRequestId] = useState<string | null>(null);
+  const [subOtp, setSubOtp]                   = useState("");
+  const [subCancelling, setSubCancelling]     = useState(false);
+  const [subCancelled, setSubCancelled]       = useState(false);
+  const [subCancelError, setSubCancelError]   = useState<string | null>(null);
 
   const { checkout: paystackCheckout, loading: paystackLoading, error: paystackError, clearError: clearPaystackError } = usePaystackCheckout();
 
@@ -111,6 +119,54 @@ export default function RenewPage() {
     setPaystackDone(false);
     setBillingMode("once");
     clearPaystackError();
+    setSubOtpRequestId(null);
+    setSubOtp("");
+    setSubCancelled(false);
+    setSubCancelError(null);
+  }
+
+  /** Step 1: request an OTP — server sends a 6-digit code to the member's phone. */
+  async function handleGetCancelIntent() {
+    if (!member) return;
+    setSubCancelling(true);
+    setSubCancelError(null);
+    try {
+      const res = await fetch(`${BASE}/api/paystack/subscription-cancel-intent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: member.phone }),
+      });
+      const data = (await res.json()) as { otpRequestId?: string; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Could not send verification code. Please try again.");
+      setSubOtpRequestId(data.otpRequestId ?? null);
+      setSubOtp("");
+    } catch (e) {
+      setSubCancelError((e as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setSubCancelling(false);
+    }
+  }
+
+  /** Step 2: verify OTP and execute the cancellation. */
+  async function handleConfirmCancel() {
+    if (!subOtpRequestId || !subOtp.trim()) return;
+    setSubCancelling(true);
+    setSubCancelError(null);
+    try {
+      const res = await fetch(`${BASE}/api/paystack/subscription-cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otpRequestId: subOtpRequestId, otp: subOtp.trim() }),
+      });
+      const data = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Cancellation failed. Please try again.");
+      setSubCancelled(true);
+      setSubOtpRequestId(null);
+    } catch (e) {
+      setSubCancelError((e as Error).message || "Something went wrong. Please try again.");
+    } finally {
+      setSubCancelling(false);
+    }
   }
 
   const expFormatted = member?.endDate
@@ -388,6 +444,94 @@ export default function RenewPage() {
                   </div>
                 </div>
 
+                {/* ── Subscription management card ── */}
+                {/* Shown only when the member has an active recurring subscription */}
+                {member.paystackSubscriptionCode && !subCancelled && (
+                  <div className="border border-primary/40 bg-primary/5 rounded-sm p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Repeat className="h-4 w-4 text-primary flex-shrink-0" />
+                        <span className="font-mono text-sm font-bold text-primary">Auto-renew is active</span>
+                      </div>
+                      <span className="text-[9px] font-mono border border-primary/30 bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm flex-shrink-0">
+                        RECURRING
+                      </span>
+                    </div>
+                    <p className="text-xs font-mono text-muted-foreground leading-relaxed">
+                      Your <span className="text-foreground font-bold">{member.packageName}</span> plan
+                      is set to renew automatically. Your card will be charged each billing period — no action needed.
+                    </p>
+
+                    {/* Step 1 — trigger OTP */}
+                    {!subOtpRequestId && (
+                      <button
+                        onClick={() => void handleGetCancelIntent()}
+                        disabled={subCancelling}
+                        className="flex items-center gap-1.5 text-xs font-mono text-destructive/80 hover:text-destructive transition-colors disabled:opacity-50"
+                      >
+                        {subCancelling
+                          ? <Loader2 className="h-3 w-3 animate-spin" />
+                          : <XCircle className="h-3 w-3" />}
+                        Cancel auto-renew
+                      </button>
+                    )}
+
+                    {/* Step 2 — OTP entry */}
+                    {subOtpRequestId && (
+                      <div className="space-y-2.5">
+                        <p className="text-xs font-mono text-muted-foreground border-l-2 border-primary/40 pl-2 leading-relaxed">
+                          A 6-digit code has been sent to your phone. Enter it below to confirm
+                          cancellation. Your membership stays active until{" "}
+                          <span className="text-foreground">{expFormatted}</span>.
+                        </p>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            placeholder="000000"
+                            value={subOtp}
+                            onChange={(e) => setSubOtp(e.target.value.replace(/\D/g, ""))}
+                            onKeyDown={(e) => { if (e.key === "Enter" && subOtp.length === 6) void handleConfirmCancel(); }}
+                            className="flex-1 bg-background border border-border rounded-sm px-3 py-1.5 text-sm font-mono text-center tracking-widest focus:outline-none focus:border-primary"
+                          />
+                          <button
+                            onClick={() => void handleConfirmCancel()}
+                            disabled={subCancelling || subOtp.length !== 6}
+                            className="px-3 py-1.5 border border-destructive/50 bg-destructive/10 rounded-sm text-xs font-mono text-destructive hover:bg-destructive/20 transition-colors disabled:opacity-40 flex items-center gap-1.5 flex-shrink-0"
+                          >
+                            {subCancelling && <Loader2 className="h-3 w-3 animate-spin" />}
+                            Confirm
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => { setSubOtpRequestId(null); setSubOtp(""); setSubCancelError(null); }}
+                          className="text-[10px] font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors"
+                        >
+                          ← Back / resend code
+                        </button>
+                      </div>
+                    )}
+
+                    {subCancelError && (
+                      <div className="flex items-start gap-1.5 text-xs font-mono text-destructive">
+                        <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+                        {subCancelError}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {subCancelled && (
+                  <div className="border border-green-500/30 bg-green-500/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-green-400">
+                    <CheckCircle className="h-4 w-4 flex-shrink-0" />
+                    <span>
+                      Auto-renew cancelled. Your membership stays active until{" "}
+                      <span className="font-bold">{expFormatted}</span>.
+                    </span>
+                  </div>
+                )}
+
                 {/* Package grid */}
                 {individualPkgs.length > 0 ? (
                   <div className="space-y-2">
@@ -532,7 +676,7 @@ export default function RenewPage() {
                   </div>
                   {billingMode === "recurring" && (
                     <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 text-[11px] font-mono text-muted-foreground leading-relaxed">
-                      Your card will be charged <span className="text-foreground font-bold">GH₵{renewPrice.toLocaleString()}</span> now and automatically each renewal period. You can cancel anytime at the front desk.
+                      Your card will be charged <span className="text-foreground font-bold">GH₵{renewPrice.toLocaleString()}</span> now and automatically each renewal period. You can cancel anytime from this portal or at the front desk.
                     </div>
                   )}
                   {billingMode === "once" && (

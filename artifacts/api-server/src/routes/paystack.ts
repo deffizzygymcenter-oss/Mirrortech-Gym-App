@@ -22,6 +22,7 @@ import {
   createOrFetchPlan,
   listPlans,
   fetchSubscription,
+  cancelSubscription,
   verifyWebhookSignature,
   type PaystackTransaction,
 } from "../lib/paystack.js";
@@ -100,6 +101,51 @@ function verifyIntentToken(token: string): IntentPayload | null {
   } catch {
     return null;
   }
+}
+
+/* ── Subscription cancel OTP store ───────────────────────────────────────── */
+/**
+ * Server-side store for pending subscription-cancel OTPs.
+ *
+ * Flow:
+ *   POST /paystack/subscription-cancel-intent
+ *     → generates a 6-digit OTP, stores it hashed here, sends SMS to member
+ *     → returns an opaque otpRequestId (UUID) to the client
+ *
+ *   POST /paystack/subscription-cancel
+ *     → accepts { otpRequestId, otp }
+ *     → verifies OTP hash + TTL + not-used
+ *     → marks entry used (single-use; replay → 401)
+ *     → cancels subscription with conditional DB update
+ *
+ * This ensures:
+ *   1. OTPs are proof-of-phone-possession, not just phone knowledge.
+ *   2. Each OTP is usable exactly once (replay-safe).
+ *   3. memberId/subscriptionCode are bound server-side; client supplies neither.
+ */
+interface PendingCancelOtp {
+  memberId: string;
+  subscriptionCode: string;
+  otpHash: string;    // SHA-256 hex of the 6-digit OTP
+  expiresAt: number;  // Date.now() + 10 min
+  used: boolean;
+}
+const cancelOtpStore = new Map<string, PendingCancelOtp>();
+
+function pruneOtpStore(): void {
+  const now = Date.now();
+  for (const [id, entry] of cancelOtpStore) {
+    if (now > entry.expiresAt) cancelOtpStore.delete(id);
+  }
+}
+
+function generateOtp(): string {
+  // 6-digit numeric OTP; crypto.randomInt for uniform distribution
+  return String(crypto.randomInt(100_000, 1_000_000));
+}
+
+function hashOtp(otp: string): string {
+  return crypto.createHash("sha256").update(otp).digest("hex");
 }
 
 /* ── Helpers ──────────────────────────────────────────────────────────────── */
@@ -1195,6 +1241,183 @@ router.get("/paystack/subscriptions/:code", requireStaff, async (req: Request, r
   }
 });
 
+/* ── POST /paystack/subscription-cancel-intent ───────────────────────────── */
+/**
+ * PUBLIC — no staff auth.  Looks up the member by phone, verifies an active
+ * subscription exists, then:
+ *   1. Generates a single-use 6-digit OTP.
+ *   2. Stores a hashed copy server-side (cancelOtpStore) with a 10-minute TTL.
+ *   3. Sends the OTP to the member's registered phone via SMS.
+ *   4. Returns an opaque otpRequestId (UUID) — the client supplies this back
+ *      alongside the OTP to complete cancellation.
+ *
+ * The memberId and subscriptionCode are never sent to the client — they live
+ * only in the server-side store, keyed by otpRequestId.
+ */
+router.post("/paystack/subscription-cancel-intent", async (req: Request, res: Response) => {
+  const { phone } = req.body as { phone?: string };
+  if (!phone) return void res.status(400).json({ error: "phone is required" });
+
+  pruneOtpStore();
+
+  const rows = await db
+    .select({
+      id: membersTable.id,
+      name: membersTable.name,
+      phone: membersTable.phone,
+      packageName: membersTable.packageName,
+      paystackSubscriptionCode: membersTable.paystackSubscriptionCode,
+    })
+    .from(membersTable)
+    .where(eq(membersTable.phone, phone))
+    .limit(1);
+
+  if (!rows.length) return void res.status(404).json({ error: "Member not found" });
+  const member = rows[0];
+
+  if (!member.paystackSubscriptionCode) {
+    return void res.status(404).json({ error: "No active subscription found for this account" });
+  }
+
+  if (!isSmsConfigured()) {
+    return void res.status(503).json({
+      error: "SMS is not configured — please visit the front desk to cancel your subscription.",
+    });
+  }
+
+  const otp = generateOtp();
+  const otpRequestId = crypto.randomUUID();
+  cancelOtpStore.set(otpRequestId, {
+    memberId: member.id,
+    subscriptionCode: member.paystackSubscriptionCode,
+    otpHash: hashOtp(otp),
+    expiresAt: Date.now() + 10 * 60 * 1000,
+    used: false,
+  });
+
+  // Send OTP SMS (best-effort — if SMS fails, we still return the requestId so
+  // the UI can retry; the OTP store entry will be cleaned up after TTL)
+  sendSms(
+    member.phone,
+    `Your Deffizzy Gym auto-renew cancellation code is: ${otp}. Valid for 10 minutes. Do not share this code.`,
+  )
+    .then((r) => {
+      if (!r.ok) logger.warn({ arkeselError: r.error }, "Cancel OTP SMS rejected by Arkesel");
+      else logger.info("Cancel OTP SMS sent");
+    })
+    .catch((err) => logger.warn({ err }, "Cancel OTP SMS failed"));
+
+  logger.info({ memberId: member.id, otpRequestId }, "Subscription cancel OTP issued");
+  res.json({ otpRequestId, memberName: member.name, packageName: member.packageName });
+});
+
+/* ── POST /paystack/subscription-cancel ──────────────────────────────────── */
+/**
+ * PUBLIC — verifies the OTP issued by the endpoint above, then:
+ * 1. Marks the OTP entry used (single-use; any replay → 401).
+ * 2. Re-checks that the member's DB subscription code still matches the stored
+ *    code (stale-token safety: conditional UPDATE).
+ * 3. Fetches the live Paystack subscription to get its email_token, cancels it.
+ * 4. Clears paystackSubscriptionCode from the member row (conditional WHERE).
+ * 5. Sends the member a confirmation SMS.
+ */
+router.post("/paystack/subscription-cancel", async (req: Request, res: Response) => {
+  const { otpRequestId, otp } = req.body as { otpRequestId?: string; otp?: string };
+  if (!otpRequestId || !otp) {
+    return void res.status(400).json({ error: "otpRequestId and otp are required" });
+  }
+
+  pruneOtpStore();
+
+  const entry = cancelOtpStore.get(otpRequestId);
+  if (!entry) {
+    return void res.status(401).json({ error: "Verification code expired or not found. Please start over." });
+  }
+  if (entry.used) {
+    return void res.status(401).json({ error: "This verification code has already been used. Please start over." });
+  }
+  if (Date.now() > entry.expiresAt) {
+    cancelOtpStore.delete(otpRequestId);
+    return void res.status(401).json({ error: "Verification code has expired. Please start over." });
+  }
+  if (hashOtp(otp.trim()) !== entry.otpHash) {
+    return void res.status(401).json({ error: "Incorrect verification code. Please check and try again." });
+  }
+
+  // Mark used immediately — any concurrent / replay request gets 401 above
+  entry.used = true;
+
+  if (!isPaystackConfigured()) {
+    return void res.status(503).json({ error: "Paystack is not configured — please contact the front desk." });
+  }
+
+  try {
+    const { memberId, subscriptionCode } = entry;
+
+    // Fetch live subscription to get email_token required by Paystack cancel API
+    let emailToken: string | undefined;
+    try {
+      const sub = await fetchSubscription(subscriptionCode);
+      emailToken = sub.email_token;
+    } catch (fetchErr) {
+      // Subscription may already be cancelled on Paystack — proceed to DB cleanup
+      logger.warn({ err: fetchErr, subscriptionCode }, "Could not fetch subscription — assuming already cancelled on Paystack");
+    }
+
+    if (emailToken) {
+      await cancelSubscription(subscriptionCode, emailToken);
+    }
+
+    // ── Conditional UPDATE: only clear if subscriptionCode still matches ──
+    // If the member was re-subscribed after the OTP was issued, the code in DB
+    // will differ and we refuse to null out the new subscription.
+    const updated = await db
+      .update(membersTable)
+      .set({ paystackSubscriptionCode: null, updatedAt: new Date() })
+      .where(and(
+        eq(membersTable.id, memberId),
+        eq(membersTable.paystackSubscriptionCode, subscriptionCode),
+      ))
+      .returning({ id: membersTable.id });
+
+    if (!updated.length) {
+      // DB state changed after OTP was issued (e.g. new subscription set up)
+      logger.warn({ memberId, subscriptionCode }, "Subscription cancel: DB state changed after OTP issue — refusing to clear new subscription");
+      return void res.status(409).json({
+        error: "Your subscription details changed since the code was sent. Please start the cancellation again.",
+      });
+    }
+
+    // Confirmation SMS (best-effort)
+    const memberRows = await db
+      .select({ phone: membersTable.phone, name: membersTable.name })
+      .from(membersTable)
+      .where(eq(membersTable.id, memberId))
+      .limit(1);
+
+    if (memberRows.length && memberRows[0].phone && isSmsConfigured()) {
+      const { name, phone } = memberRows[0];
+      sendSms(
+        phone,
+        `Hi ${name}, your Deffizzy Gym auto-renew subscription has been cancelled. ` +
+        `Your current membership stays active until its expiry date. ` +
+        `Visit the front desk or the renewal portal anytime to set up a new subscription.`,
+      )
+        .then((r) => {
+          if (!r.ok) logger.warn({ arkeselError: r.error }, "Subscription cancel confirm SMS rejected");
+        })
+        .catch((err) => logger.warn({ err }, "Subscription cancel confirm SMS failed"));
+    }
+
+    cancelOtpStore.delete(otpRequestId);
+    logger.info({ memberId, subscriptionCode }, "Member self-cancelled subscription via OTP");
+    res.json({ success: true });
+  } catch (err) {
+    logger.error({ err, otpRequestId }, "Subscription self-cancel failed");
+    res.status(502).json({ error: (err as Error).message ?? "Cancellation failed. Please try again or contact the front desk." });
+  }
+});
+
 /* ── DELETE /paystack/subscriptions/:code ────────────────────────────────── */
 // Cancels a Paystack subscription. Automatically fetches the email_token from
 // Paystack's subscription object — no manual token entry needed by staff.
@@ -1212,7 +1435,6 @@ router.delete("/paystack/subscriptions/:code", requireStaff, async (req: Request
       return void res.status(502).json({ error: "Paystack did not return an email_token for this subscription. Cannot cancel." });
     }
 
-    const { cancelSubscription } = await import("../lib/paystack.js");
     await cancelSubscription(subCode, sub.email_token);
 
     // Clear subscription code from member record

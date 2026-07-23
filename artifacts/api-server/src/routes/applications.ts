@@ -132,6 +132,10 @@ router.get("/member-lookup", async (req: Request, res: Response) => {
       packageName: row.packageName,
       endDate: row.endDate,
       status,
+      // Included so the /renew portal can show a "manage auto-renew" card.
+      // The code itself is opaque (not a secret) — it can only be acted on
+      // via a signed cancel-intent token issued by the server.
+      paystackSubscriptionCode: row.paystackSubscriptionCode ?? null,
     },
   });
 });
