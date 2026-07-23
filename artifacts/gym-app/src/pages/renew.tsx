@@ -68,9 +68,6 @@ export default function RenewPage() {
       .finally(() => setNextBillingLoading(false));
   }, [member?.paystackSubscriptionCode, subCancelled]);
 
-  const individualPkgs = PACKAGES.filter(
-    (p) => p.packageType !== "group" && p.packageType !== "walkin",
-  );
   const selectedPkgDef = PACKAGES.find((p) => p.name === selectedPkg);
   const renewPrice = selectedPkgDef ? renewalPrice(selectedPkgDef) : 0;
 
@@ -98,7 +95,7 @@ export default function RenewPage() {
       setMember(data.member);
       // Pre-select current package if available, else first individual package
       const match = PACKAGES.find((p) => p.name === data.member!.packageName && p.packageType !== "group");
-      setSelectedPkg(match?.name ?? individualPkgs[0]?.name ?? "");
+      setSelectedPkg(match?.name ?? PACKAGES[0]?.name ?? "");
       setStep("package");
     } catch {
       setLookupError("Something went wrong. Please try again.");
@@ -576,13 +573,13 @@ export default function RenewPage() {
                 )}
 
                 {/* Package grid */}
-                {individualPkgs.length > 0 ? (
+                {PACKAGES.length > 0 ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
                       Select Package
                     </div>
                     <div className="grid grid-cols-1 gap-3">
-                      {individualPkgs.map((pkg) => {
+                      {PACKAGES.map((pkg) => {
                         const price = renewalPrice(pkg);
                         const sel = selectedPkg === pkg.name;
                         const isCurrent = pkg.name === member.packageName;
