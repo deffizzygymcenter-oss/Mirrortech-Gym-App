@@ -1,7 +1,7 @@
 import { useState } from "react";
 import {
-  CheckCircle, ChevronRight, ChevronLeft, User, Users, Phone, Mail, Heart, Package, Calendar,
-  AlertTriangle, Camera, RotateCcw, FileText, Stethoscope, Pill, ShieldAlert, Target,
+  CheckCircle, ChevronRight, ChevronLeft, User, Users, Phone, Mail, Heart, Calendar,
+  AlertTriangle, Camera, RotateCcw, FileText, Stethoscope, Pill, ShieldAlert, Target, CreditCard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { WebcamCapture } from "@/components/webcam-capture";
 import { PACKAGES, usePackages, packageDesc } from "@/lib/packages-store";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
+import { usePaystackCheckout } from "@/hooks/use-paystack-checkout";
+
+const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
 const FITNESS_GOALS = ["Weight Loss", "Muscle Gain", "General Fitness", "Bodybuilding", "Rehabilitation"];
 
@@ -146,8 +149,18 @@ export default function JoinPage() {
   const [facePhoto, setFacePhoto] = useState<string | null>(null);
   const [showCamera, setShowCamera] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [paidOnline, setPaidOnline] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Stores the applicationId after first submission so Paystack retries reuse the same record */
+  const [pendingAppId, setPendingAppId] = useState<string | null>(null);
+
+  const {
+    checkout: paystackCheckout,
+    loading: paystackLoading,
+    error: paystackError,
+    clearError: clearPaystackError,
+  } = usePaystackCheckout();
 
   const set = <K extends keyof FormData>(k: K, v: FormData[K]) => setForm((f) => ({ ...f, [k]: v }));
   const today = new Date().toISOString().slice(0, 10);
@@ -178,16 +191,28 @@ export default function JoinPage() {
     return true;
   };
 
+  /** Submit the application form and return the applicationId */
+  async function submitApplication(): Promise<string> {
+    const res = await fetch(`${BASE}/api/applications`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...form, facePhoto }),
+    });
+    if (!res.ok) {
+      const d = (await res.json()) as { error?: string };
+      throw new Error(d.error ?? "Submission failed");
+    }
+    const { application } = (await res.json()) as { application: { id: string } };
+    return application.id;
+  }
+
+  /** Pay-at-desk path: submit application, show normal confirmation */
   const handleSubmit = async () => {
     setSubmitting(true);
     setError(null);
     try {
-      const res = await fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, facePhoto }),
-      });
-      if (!res.ok) throw new Error("Submission failed");
+      await submitApplication();
+      setPaidOnline(false);
       setSubmitted(true);
     } catch (e) {
       setError((e as Error).message || "Something went wrong. Please try again.");
@@ -196,7 +221,66 @@ export default function JoinPage() {
     }
   };
 
+  /** Pay-online path: submit app → registration-intent token → Paystack popup → auto-approve */
+  const handlePayOnline = async () => {
+    setSubmitting(true);
+    setError(null);
+    clearPaystackError();
+    try {
+      // Re-use a previously submitted applicationId on retry (e.g. after popup cancel)
+      let appId = pendingAppId;
+      if (!appId) {
+        appId = await submitApplication();
+        setPendingAppId(appId);
+      }
+
+      // Obtain a server-signed registration intent token (binds appId + price)
+      const intentRes = await fetch(`${BASE}/api/paystack/registration-intent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ applicationId: appId, packageName: form.packagePreference }),
+      });
+      if (!intentRes.ok) {
+        const d = (await intentRes.json()) as { error?: string };
+        throw new Error(d.error ?? "Could not start payment. Please try again.");
+      }
+      const { intentToken } = (await intentRes.json()) as { intentToken: string };
+
+      // Open Paystack popup — price comes from the server-signed token
+      await paystackCheckout({
+        itemType: "membership",
+        itemName: form.packagePreference,
+        customerEmail:
+          form.email || `${form.phone.replace(/^0/, "233")}@deffizzygym.com`,
+        customerPhone: form.phone,
+        registrationIntentToken: intentToken,
+      });
+
+      setPaidOnline(true);
+      setSubmitted(true);
+    } catch (e) {
+      const msg = (e as Error).message || "Something went wrong. Please try again.";
+      // Don't show errors thrown by the hook (it already sets its own error state)
+      if (!paystackError) setError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (submitted) {
+    const nextStepsPaid = [
+      "Your payment is confirmed — you're now a member",
+      "Visit the front desk to collect your access credential (QR / card)",
+      "Staff will activate your face recognition access on arrival",
+      "Start training!",
+    ];
+    const nextStepsDesk = [
+      "Front desk reviews your application",
+      "Your membership package is confirmed and payment processed",
+      "You receive your access credential (QR / card / biometric)",
+      "Start training!",
+    ];
+
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-md w-full space-y-8 text-center">
@@ -206,35 +290,59 @@ export default function JoinPage() {
             </div>
           </div>
           <div>
-            <h1 className="text-3xl font-display font-bold text-primary tracking-wide">We'll See You Soon!</h1>
+            <h1 className="text-3xl font-display font-bold text-primary tracking-wide">
+              {paidOnline ? "Welcome to Deffizzy!" : "We'll See You Soon!"}
+            </h1>
             <p className="mt-3 font-mono text-sm text-muted-foreground leading-relaxed">
-              Your registration has been received, <span className="text-foreground font-bold">{form.name}</span>.<br />
-              Our front desk team will review your details and get you set up shortly.
+              {paidOnline ? (
+                <>
+                  Your payment is confirmed, <span className="text-foreground font-bold">{form.name}</span>.<br />
+                  A welcome SMS has been sent to <span className="text-foreground font-bold">{form.phone}</span> with your member number.
+                </>
+              ) : (
+                <>
+                  Your registration has been received, <span className="text-foreground font-bold">{form.name}</span>.<br />
+                  Our front desk team will review your details and get you set up shortly.
+                </>
+              )}
             </p>
           </div>
           <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 text-left space-y-2">
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-3">What Happens Next</div>
-            {["Front desk reviews your application", "Your membership package is confirmed and payment processed", "You receive your access credential (QR/card/biometric)", "Start training!"].map((s, i) => (
+            {(paidOnline ? nextStepsPaid : nextStepsDesk).map((s, i) => (
               <div key={i} className="flex items-start gap-2.5 text-xs font-mono text-muted-foreground">
                 <span className="flex-shrink-0 w-5 h-5 rounded-full border border-primary/40 bg-primary/10 text-primary text-[10px] flex items-center justify-center font-bold">{i + 1}</span>
                 {s}
               </div>
             ))}
           </div>
-          <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-3">
-            <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Gym Rules &amp; Regulations</div>
-            <p className="text-xs font-mono text-muted-foreground leading-relaxed">
-              Download and keep a copy of the Deffizzy Gym Rules &amp; Regulations.
-              Your email and WhatsApp will also receive them once your membership is approved.
-            </p>
-            <a
-              href="/api/terms-and-conditions.png"
-              download="Deffizzy-Gym-Rules-and-Regulations.png"
-              className="inline-flex items-center gap-2 bg-primary text-black font-mono text-xs font-bold px-4 py-2 rounded-sm hover:bg-primary/90 transition-colors"
-            >
-              <FileText className="h-3.5 w-3.5" /> Download Rules &amp; Regulations
-            </a>
-          </div>
+          {paidOnline ? (
+            <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 text-left space-y-2 text-xs font-mono divide-y divide-border/50">
+              {[
+                { label: "Package", value: form.packagePreference },
+                { label: "Payment", value: "Paystack — confirmed ✓" },
+              ].map(({ label, value }) => (
+                <div key={label} className="flex justify-between py-1.5 first:pt-0 last:pb-0">
+                  <span className="text-muted-foreground">{label}</span>
+                  <span className="text-foreground font-bold">{value}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-3">
+              <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Gym Rules &amp; Regulations</div>
+              <p className="text-xs font-mono text-muted-foreground leading-relaxed">
+                Download and keep a copy of the Deffizzy Gym Rules &amp; Regulations.
+              </p>
+              <a
+                href={`${BASE}/api/terms-and-conditions.png`}
+                download="Deffizzy-Gym-Rules-and-Regulations.png"
+                className="inline-flex items-center gap-2 bg-primary text-black font-mono text-xs font-bold px-4 py-2 rounded-sm hover:bg-primary/90 transition-colors"
+              >
+                <FileText className="h-3.5 w-3.5" /> Download Rules &amp; Regulations
+              </a>
+            </div>
+          )}
           <p className="text-xs font-mono text-muted-foreground/50">You may now close this tab.</p>
         </div>
       </div>
@@ -543,15 +651,11 @@ export default function JoinPage() {
                   ))}
                 </div>
 
-                {error && (
+                {(error || paystackError) && (
                   <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
-                    <AlertTriangle className="h-4 w-4 flex-shrink-0" /> {error}
+                    <AlertTriangle className="h-4 w-4 flex-shrink-0" /> {error || paystackError}
                   </div>
                 )}
-
-                <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
-                  By submitting, our front desk team will review your application and contact you shortly to complete payment and set up your access. A copy of your signed Terms & Conditions will be downloaded, emailed, and sent to your WhatsApp.
-                </div>
               </div>
             )}
           </div>
@@ -560,7 +664,8 @@ export default function JoinPage() {
           <div className="flex gap-3">
             {step > 1 && (
               <Button variant="outline" onClick={() => setStep((s) => s - 1)}
-                className="flex-1 rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs">
+                disabled={submitting || paystackLoading}
+                className="rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs px-4">
                 <ChevronLeft className="h-3.5 w-3.5 mr-1.5" /> Back
               </Button>
             )}
@@ -570,10 +675,26 @@ export default function JoinPage() {
                 Next <ChevronRight className="h-3.5 w-3.5 ml-1.5" />
               </Button>
             ) : (
-              <Button onClick={handleSubmit} disabled={submitting || !form.termsAgreed}
-                className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-50">
-                {submitting ? "Submitting…" : "Submit Registration"}
-              </Button>
+              /* Step 7 — two payment paths */
+              <div className="flex-1 flex flex-col gap-2">
+                <Button
+                  onClick={handlePayOnline}
+                  disabled={submitting || paystackLoading || !form.termsAgreed}
+                  className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-50">
+                  <CreditCard className="h-3.5 w-3.5 mr-1.5" />
+                  {submitting || paystackLoading ? "Processing…" : "Pay Online (Paystack)"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={handleSubmit}
+                  disabled={submitting || paystackLoading || !form.termsAgreed}
+                  className="w-full rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs disabled:opacity-50">
+                  {submitting ? "Submitting…" : "Submit Registration (pay at desk)"}
+                </Button>
+                <p className="text-[10px] font-mono text-muted-foreground/60 text-center leading-relaxed pt-1">
+                  Pay online for instant confirmation, or submit now and pay at the front desk.
+                </p>
+              </div>
             )}
           </div>
 

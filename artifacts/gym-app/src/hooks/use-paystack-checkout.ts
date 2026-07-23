@@ -49,6 +49,9 @@ export interface CheckoutParams {
   /** Public renewal flow: server-signed token from POST /paystack/renewal-intent.
    *  When present, memberId/packageName/amount are derived from the token instead. */
   renewalIntentToken?: string;
+  /** New-member registration flow: server-signed token from POST /paystack/registration-intent.
+   *  When present, applicationId/packageName/amount are derived from the token instead. */
+  registrationIntentToken?: string;
 }
 
 export interface CheckoutResult {
@@ -101,7 +104,10 @@ export function usePaystackCheckout() {
         customerEmail: params.customerEmail,
         customerPhone: params.customerPhone ?? "",
       };
-      if (params.renewalIntentToken) {
+      if (params.registrationIntentToken) {
+        // New-registration path — server derives applicationId/amount from the signed token
+        initBody.registrationIntentToken = params.registrationIntentToken;
+      } else if (params.renewalIntentToken) {
         // Public renewal path — server derives memberId/amount from the signed token
         initBody.renewalIntentToken = params.renewalIntentToken;
       } else {

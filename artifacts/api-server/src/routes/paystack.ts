@@ -10,7 +10,7 @@
 
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
-import { db, membersTable, paystackOrdersTable, packagesTable, eq, and } from "@workspace/db";
+import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, eq, and } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
@@ -50,7 +50,8 @@ const planCache = new Map<string, string>(); // packageName → plan_code
  * SESSION_SECRET prevents forgery; exp (30 min TTL) prevents replay.
  */
 interface IntentPayload {
-  memberId: string;
+  memberId?: string;       // renewal flow: ID of existing member
+  applicationId?: string; // new-registration flow: ID of pending application
   packageName: string;
   amountPesewas: number;
   exp: number;
@@ -255,6 +256,165 @@ async function processSuccessfulPayment(
     return "activated";
   }
 
+  // ── New-registration auto-approval path ─────────────────────────────────
+  // When the order was created from a registration intent token, there is no
+  // member yet.  We atomically claim the application by transitioning it from
+  // "pending" → "approved" with a guarded UPDATE RETURNING — exactly as
+  // activateMembership claims a renewal order.  If another payment beat us to
+  // it (concurrent webhook + verify), the UPDATE returns 0 rows and we skip
+  // member creation, linking this order to the already-created member instead.
+  const applicationId = (meta.applicationId as string) ?? "";
+  if (!order.memberId && applicationId && packageName) {
+    const expectedPesewas = meta.expectedAmountPesewas as number | undefined;
+    if (expectedPesewas !== undefined && tx.amount !== expectedPesewas) {
+      logger.warn(
+        { reference: order.reference, txAmount: tx.amount, expected: expectedPesewas },
+        "Paystack registration: amount mismatch — blocking auto-approval",
+      );
+      await db.update(paystackOrdersTable).set({
+        status: "failed", updatedAt: new Date(),
+        metadata: { ...meta, activationSkipped: "amount_mismatch" },
+      }).where(eq(paystackOrdersTable.id, order.id));
+      return "failed";
+    }
+
+    // Fetch application data upfront (name, phone, email, etc.)
+    const appRows = await db.select().from(applicationsTable)
+      .where(eq(applicationsTable.id, applicationId)).limit(1);
+    if (!appRows.length) throw new Error(`Application ${applicationId} not found`);
+    const app = appRows[0];
+
+    // ── Atomic claim — only the first successful payment creates a member ──
+    // Conditional UPDATE: transitions pending → approved iff status is still
+    // "pending".  Returns the row if claimed; empty array if already approved.
+    const claimed = await db
+      .update(applicationsTable)
+      .set({ status: "approved", updatedAt: new Date() })
+      .where(and(
+        eq(applicationsTable.id, applicationId),
+        eq(applicationsTable.status, "pending"),
+      ))
+      .returning({ id: applicationsTable.id });
+
+    if (!claimed.length) {
+      // Another payment already created the member — link this order to it
+      // and mark success without creating a duplicate.
+      logger.warn(
+        { applicationId, reference: order.reference },
+        "Registration: application already approved by an earlier payment — skipping duplicate member creation",
+      );
+      let existingMemberId: string | null = null;
+      if (app.employeeNo) {
+        const memRows = await db
+          .select({ id: membersTable.id })
+          .from(membersTable)
+          .where(eq(membersTable.employeeNo, app.employeeNo))
+          .limit(1);
+        existingMemberId = memRows[0]?.id ?? null;
+      }
+      await db.update(paystackOrdersTable)
+        .set({
+          memberId: existingMemberId,
+          status: "success",
+          smsSent: "skip",
+          updatedAt: new Date(),
+          metadata: { ...meta, duplicateRegistration: true },
+        })
+        .where(eq(paystackOrdersTable.id, order.id));
+      return "activated";
+    }
+
+    // ── Exclusive claim held — create the member ───────────────────────────
+    try {
+      // Generate member number
+      const allMembers = await db
+        .select({ employeeNo: membersTable.employeeNo })
+        .from(membersTable);
+      const nums = allMembers
+        .map((r) => parseInt(r.employeeNo.replace(/\D/g, ""), 10))
+        .filter(Boolean);
+      const max = nums.length ? Math.max(...nums) : 0;
+      const employeeNo = `MBR${String(max + 1).padStart(4, "0")}`;
+
+      const start = app.preferredStartDate || new Date().toISOString().slice(0, 10);
+      const months = await getPackageMonths(packageName);
+      const endDate = addMonths(start, months);
+      const newMemberId = crypto.randomUUID();
+
+      await db.insert(membersTable).values({
+        id: newMemberId,
+        employeeNo,
+        name: app.name,
+        phone: app.phone,
+        email: app.email,
+        emergencyName: app.emergencyName,
+        emergencyPhone: app.emergencyPhone,
+        packageName,
+        startDate: start,
+        endDate,
+        credentialType: "qr",
+        paymentMethod: "paystack",
+        paymentAmount: String(amountGhs),
+        paymentRef: order.reference,
+        paymentDate: new Date().toISOString().slice(0, 10),
+        dateOfBirth: "",
+        renewalHistory: [],
+        groupId: null,
+        primaryPayerId: null,
+        ...(app.facePhotoUrl ? { photoUrl: app.facePhotoUrl, hasFaceEnrolled: false } : {}),
+      });
+
+      // Stamp the application with the new member details (employeeNo, dates, etc.)
+      await db.update(applicationsTable).set({
+        employeeNo, credentialType: "qr",
+        startDate: start, endDate,
+        paymentMethod: "paystack",
+        paymentAmount: String(amountGhs),
+        paymentRef: order.reference,
+      }).where(eq(applicationsTable.id, applicationId));
+
+      // Link order → newly created member for future lookups
+      await db.update(paystackOrdersTable)
+        .set({ memberId: newMemberId })
+        .where(eq(paystackOrdersTable.id, order.id));
+
+      // Send welcome SMS
+      if (app.phone && isSmsConfigured()) {
+        const expFmt = new Date(endDate).toLocaleDateString("en-GH", {
+          year: "numeric", month: "long", day: "numeric",
+        });
+        const msg =
+          `Welcome to Deffizzy Gym, ${app.name}! ` +
+          `Member No: ${employeeNo}. ` +
+          `${packageName} plan confirmed — valid to ${expFmt}. ` +
+          `Payment received via Paystack. ` +
+          `Please visit the front desk to activate your face access. Welcome aboard!`;
+        sendSms(app.phone, msg).catch((e) =>
+          logger.warn({ err: e }, "Registration welcome SMS failed"),
+        );
+      }
+    } catch (approvalErr) {
+      // Revert the application claim so a retry can attempt activation again
+      logger.error({ err: approvalErr, applicationId }, "Registration auto-approval failed — reverting application to pending");
+      await db.update(applicationsTable)
+        .set({ status: "pending", updatedAt: new Date() })
+        .where(eq(applicationsTable.id, applicationId));
+      await db.update(paystackOrdersTable)
+        .set({
+          status: "pending", updatedAt: new Date(),
+          metadata: { ...meta, lastActivationError: String(approvalErr) },
+        })
+        .where(and(eq(paystackOrdersTable.id, order.id), eq(paystackOrdersTable.status, "processing")));
+      throw approvalErr;
+    }
+
+    // Commit order success
+    await db.update(paystackOrdersTable)
+      .set({ status: "success", smsSent: "yes", updatedAt: new Date() })
+      .where(eq(paystackOrdersTable.id, order.id));
+    return "activated";
+  }
+
   // No membership link — send SMS then commit
   let smsSent: "yes" | "no" | "skip" = "skip";
   if (order.smsSent === "no") {
@@ -326,9 +486,61 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
   });
 });
 
+/* ── POST /paystack/registration-intent ──────────────────────────────────── */
+/**
+ * PUBLIC endpoint — issues a short-lived signed token for a new-member
+ * registration payment.  Looks up the package price from the DB (using the
+ * standard first-time `price`, not `renewalPrice`) and binds it together with
+ * the pending applicationId so the client cannot supply a different package or
+ * under-pay.
+ *
+ * The token expires in 30 minutes and is consumed by POST /paystack/initialize.
+ */
+router.post("/paystack/registration-intent", async (req: Request, res: Response) => {
+  const { applicationId, packageName } =
+    req.body as { applicationId?: string; packageName?: string };
+  if (!applicationId || !packageName) {
+    return void res
+      .status(400)
+      .json({ error: "applicationId and packageName are required" });
+  }
+
+  // Verify application exists and is still awaiting payment
+  const appRows = await db
+    .select({ id: applicationsTable.id, status: applicationsTable.status })
+    .from(applicationsTable)
+    .where(eq(applicationsTable.id, applicationId))
+    .limit(1);
+  if (!appRows.length) {
+    return void res.status(404).json({ error: "Application not found" });
+  }
+  if (appRows[0].status !== "pending") {
+    return void res
+      .status(409)
+      .json({ error: "This application has already been processed" });
+  }
+
+  // Look up package — new registrations use the standard price (not renewalPrice)
+  const pkgRows = await db
+    .select({ price: packagesTable.price })
+    .from(packagesTable)
+    .where(eq(packagesTable.name, packageName))
+    .limit(1);
+  if (!pkgRows.length) {
+    return void res.status(404).json({ error: "Package not found" });
+  }
+
+  const amountGhs = Number(pkgRows[0].price);
+  const amountPesewas = ghsToPesewas(amountGhs);
+
+  const intentToken = createIntentToken({ applicationId, packageName, amountPesewas });
+
+  res.json({ intentToken, amountGhs, amountPesewas });
+});
+
 /* ── POST /paystack/initialize ────────────────────────────────────────────── */
 /**
- * Three distinct authorization paths — only one applies per request:
+ * Four distinct authorization paths — only one applies per request:
  *
  *  A) Staff mode  — valid Bearer JWT in Authorization header.
  *     Staff may link any memberId.  If a packageName is supplied, the server
@@ -344,6 +556,10 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
  *  C) Anonymous POS sale — no memberId, no packageName, no intent token.
  *     Customer pays an arbitrary amount for walk-in goods/services.
  *     No membership record is touched by the subsequent verify/webhook.
+ *
+ *  D) New-member registration — `registrationIntentToken` present.
+ *     applicationId, packageName, and amountPesewas come from the token.
+ *     On success, processSuccessfulPayment auto-creates the member record.
  */
 router.post("/paystack/initialize", async (req: Request, res: Response) => {
   if (!isPaystackConfigured()) {
@@ -361,8 +577,10 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
     // Staff path
     memberId?: string;
     packageName?: string;
-    // Public renewal path
+    // Public renewal path (existing member)
     renewalIntentToken?: string;
+    // New-member registration path
+    registrationIntentToken?: string;
   };
 
   const { customerEmail, customerPhone = "" } = body;
@@ -371,16 +589,30 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
   }
 
   let resolvedMemberId: string | null = null;
+  let resolvedApplicationId: string | null = null;
   let resolvedPackageName = "";
   let resolvedAmountGhs: number;
   let resolvedAmountPesewas: number;
   let itemType = body.itemType ?? "one_time";
   let itemName = body.itemName ?? "Gym Payment";
 
+  // ── Path D: new-member registration via server-signed intent token ─────────
+  if (body.registrationIntentToken) {
+    const intent = verifyIntentToken(body.registrationIntentToken);
+    if (!intent || !intent.applicationId) {
+      return void res.status(401).json({ error: "Registration token is invalid or has expired. Please restart the process." });
+    }
+    resolvedApplicationId = intent.applicationId;
+    resolvedPackageName = intent.packageName;
+    resolvedAmountPesewas = intent.amountPesewas;
+    resolvedAmountGhs = resolvedAmountPesewas / 100;
+    itemType = "membership";
+    itemName = intent.packageName;
+
   // ── Path B: public renewal via server-signed intent token ─────────────────
-  if (body.renewalIntentToken) {
+  } else if (body.renewalIntentToken) {
     const intent = verifyIntentToken(body.renewalIntentToken);
-    if (!intent) {
+    if (!intent || !intent.memberId) {
       return void res.status(401).json({ error: "Renewal token is invalid or has expired. Please restart the renewal process." });
     }
     resolvedMemberId = intent.memberId;
@@ -441,7 +673,7 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
     id,
     reference,
     type: orderType,
-    memberId: resolvedMemberId,
+    memberId: resolvedMemberId, // null for new-registration path (member created on payment success)
     customerEmail,
     customerPhone,
     amount: String(resolvedAmountGhs),
@@ -452,8 +684,13 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
       itemName,
       packageName: resolvedPackageName || undefined,
       customerPhone,
-      // Store server-computed expected amount for verification in processSuccessfulPayment
-      expectedAmountPesewas: resolvedMemberId && resolvedPackageName ? resolvedAmountPesewas : undefined,
+      // applicationId links this order to a pending registration (Path D)
+      applicationId: resolvedApplicationId ?? undefined,
+      // Server-computed expected amount — verified in processSuccessfulPayment before activation
+      expectedAmountPesewas:
+        (resolvedMemberId || resolvedApplicationId) && resolvedPackageName
+          ? resolvedAmountPesewas
+          : undefined,
     },
   });
 
@@ -467,12 +704,19 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
         itemName,
         packageName: resolvedPackageName,
         memberId: resolvedMemberId,
+        applicationId: resolvedApplicationId,
         customerPhone,
       },
     });
 
     logger.info(
-      { reference, amountGhs: resolvedAmountGhs, itemName, memberId: resolvedMemberId },
+      {
+        reference,
+        amountGhs: resolvedAmountGhs,
+        itemName,
+        memberId: resolvedMemberId,
+        applicationId: resolvedApplicationId,
+      },
       "Paystack transaction initialized",
     );
 
