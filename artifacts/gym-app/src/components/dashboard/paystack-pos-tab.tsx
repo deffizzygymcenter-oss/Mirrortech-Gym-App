@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { usePaystackCheckout, type CheckoutResult } from "@/hooks/use-paystack-checkout";
 import { loadPackages, PACKAGES, type PackageDef } from "@/lib/packages-store";
+import PaystackSubscriptionsPanel from "@/components/dashboard/paystack-subscriptions-panel";
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
@@ -407,6 +408,9 @@ export default function PaystackPosTab() {
           </div>
         )}
       </div>
+
+      {/* ── Recurring Subscriptions ───────────────────────────────────────── */}
+      <PaystackSubscriptionsPanel />
 
       {/* Supported channels info */}
       <div className="flex flex-wrap gap-3 text-[10px] font-mono text-muted-foreground/50">

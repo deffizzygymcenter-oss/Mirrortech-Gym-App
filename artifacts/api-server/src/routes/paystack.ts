@@ -986,27 +986,89 @@ router.get("/paystack/subscriptions/:code", requireStaff, async (req: Request, r
 });
 
 /* ── DELETE /paystack/subscriptions/:code ────────────────────────────────── */
-// Note: Paystack requires an email token to cancel — this is the unsubscribe link token,
-// not the auth token. Frontend should obtain it from the Paystack subscription management link.
+// Cancels a Paystack subscription. Automatically fetches the email_token from
+// Paystack's subscription object — no manual token entry needed by staff.
 router.delete("/paystack/subscriptions/:code", requireStaff, async (req: Request, res: Response) => {
-  const { token } = req.body as { token?: string };
-  if (!token) {
-    return void res.status(400).json({ error: "Cancellation token is required. Send the member a Paystack subscription management link to obtain it." });
+  if (!isPaystackConfigured()) {
+    return void res.status(503).json({ error: "Paystack not configured" });
   }
 
   try {
+    const subCode = String(req.params.code);
+
+    // Fetch the subscription to obtain its email_token (Paystack embeds this)
+    const sub = await fetchSubscription(subCode);
+    if (!sub.email_token) {
+      return void res.status(502).json({ error: "Paystack did not return an email_token for this subscription. Cannot cancel." });
+    }
+
     const { cancelSubscription } = await import("../lib/paystack.js");
-    await cancelSubscription(String(req.params.code), token);
+    await cancelSubscription(subCode, sub.email_token);
 
     // Clear subscription code from member record
     await db.update(membersTable).set({
       paystackSubscriptionCode: null,
       updatedAt: new Date(),
-    }).where(eq(membersTable.paystackSubscriptionCode, String(req.params.code)));
+    }).where(eq(membersTable.paystackSubscriptionCode, subCode));
 
-    res.json({ success: true });
+    res.json({ success: true, message: "Subscription cancelled successfully." });
   } catch (err) {
+    logger.error({ err }, "Failed to cancel Paystack subscription");
     res.status(502).json({ error: (err as Error).message });
+  }
+});
+
+/* ── GET /paystack/members/subscriptions ─────────────────────────────────── */
+// Returns all members that have an active Paystack subscription code stored,
+// enriched with live Paystack subscription details where available.
+router.get("/paystack/members/subscriptions", requireStaff, async (_req: Request, res: Response) => {
+  try {
+    // Fetch members with a subscription code
+    const members = await db
+      .select({
+        id: membersTable.id,
+        employeeNo: membersTable.employeeNo,
+        name: membersTable.name,
+        email: membersTable.email,
+        phone: membersTable.phone,
+        packageName: membersTable.packageName,
+        paystackSubscriptionCode: membersTable.paystackSubscriptionCode,
+        paystackPlanCode: membersTable.paystackPlanCode,
+        paystackCustomerCode: membersTable.paystackCustomerCode,
+      })
+      .from(membersTable);
+
+    // Filter to those with a subscription code
+    const withSubs = members.filter((m) => m.paystackSubscriptionCode);
+
+    // Optionally enrich with live Paystack data (non-fatal if Paystack is down)
+    const enriched: Array<typeof withSubs[0] & { subscriptionStatus?: string; nextPaymentDate?: string; planName?: string; amount?: number }> = [];
+
+    if (isPaystackConfigured()) {
+      for (const m of withSubs) {
+        try {
+          const sub = await fetchSubscription(m.paystackSubscriptionCode!);
+          enriched.push({
+            ...m,
+            subscriptionStatus: sub.status,
+            nextPaymentDate: sub.next_payment_date,
+            planName: sub.plan?.name,
+            amount: sub.amount != null ? sub.amount / 100 : undefined,
+          });
+        } catch {
+          // If subscription fetch fails, return member without live data
+          enriched.push({ ...m, subscriptionStatus: "unknown" });
+        }
+      }
+    } else {
+      // Paystack not configured — return members without live enrichment
+      enriched.push(...withSubs.map((m) => ({ ...m, subscriptionStatus: "unknown" })));
+    }
+
+    res.json({ subscriptions: enriched });
+  } catch (err) {
+    logger.error({ err }, "Failed to list member subscriptions");
+    res.status(500).json({ error: (err as Error).message });
   }
 });
 

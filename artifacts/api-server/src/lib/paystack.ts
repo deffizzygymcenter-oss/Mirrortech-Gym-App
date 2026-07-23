@@ -128,9 +128,12 @@ export interface PaystackSubscription {
   id: number;
   subscription_code: string;
   status: string;
-  plan: { plan_code: string; name: string };
-  customer: { email: string };
+  email_token: string;          // used to cancel via /subscription/disable
+  plan: { plan_code: string; name: string; amount: number; interval: string };
+  customer: { email: string; customer_code: string };
   next_payment_date?: string;
+  createdAt?: string;
+  amount?: number;
 }
 
 export async function createSubscription(params: {
