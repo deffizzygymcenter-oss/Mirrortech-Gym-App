@@ -107,6 +107,8 @@ export default function RenewPage() {
     setSelectedPkg("");
     setLookupError(null);
     setSubmitError(null);
+    setPaystackDone(false);
+    clearPaystackError();
   }
 
   const expFormatted = member?.endDate
@@ -121,6 +123,20 @@ export default function RenewPage() {
 
   /* ── Done screen ── */
   if (step === "done" && member) {
+    /* Two distinct paths: (A) paid online via Paystack, (B) manual "pay at desk" request */
+    const nextStepsPaid = [
+      "Your payment has been received and confirmed",
+      "Visit the front desk to print your receipt",
+      "Staff will activate your face access immediately",
+      "A confirmation SMS has been sent to your phone",
+    ];
+    const nextStepsManual = [
+      "Visit the front desk to complete your payment",
+      `Pay GH₵${renewPrice.toLocaleString()} for the ${selectedPkg} package`,
+      "Staff will activate your renewal immediately",
+      "You'll receive a confirmation SMS once processed",
+    ];
+
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="max-w-md w-full space-y-8 text-center">
@@ -131,11 +147,13 @@ export default function RenewPage() {
           </div>
           <div>
             <h1 className="text-3xl font-display font-bold text-primary tracking-wide">
-              Request Submitted!
+              {paystackDone ? "Payment Received!" : "Request Submitted!"}
             </h1>
             <p className="mt-3 font-mono text-sm text-muted-foreground leading-relaxed">
-              Hi <span className="text-foreground font-bold">{member.name}</span>, your renewal
-              request has been received.
+              Hi <span className="text-foreground font-bold">{member.name}</span>,{" "}
+              {paystackDone
+                ? "your payment has been confirmed. Please visit the front desk to activate your access."
+                : "your renewal request has been received."}
             </p>
           </div>
 
@@ -143,12 +161,7 @@ export default function RenewPage() {
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground mb-1">
               What Happens Next
             </div>
-            {[
-              "Visit the front desk to complete your payment",
-              `Pay GH₵${renewPrice.toLocaleString()} for the ${selectedPkg} package`,
-              "Staff will activate your renewal immediately",
-              "You'll receive a confirmation SMS once processed",
-            ].map((s, i) => (
+            {(paystackDone ? nextStepsPaid : nextStepsManual).map((s, i) => (
               <div key={i} className="flex items-start gap-2.5 text-xs font-mono text-muted-foreground">
                 <span className="flex-shrink-0 w-5 h-5 rounded-full border border-primary/40 bg-primary/10 text-primary text-[10px] flex items-center justify-center font-bold">
                   {i + 1}
@@ -161,8 +174,9 @@ export default function RenewPage() {
           <div className="border border-border rounded-sm p-4 text-left space-y-2 text-xs font-mono divide-y divide-border/50">
             {[
               { label: "Member No.", value: member.employeeNo },
-              { label: "Package Requested", value: selectedPkg },
-              { label: "Renewal Price", value: `GH₵${renewPrice.toLocaleString()}` },
+              { label: "Package",    value: selectedPkg },
+              { label: paystackDone ? "Amount Paid" : "Renewal Price", value: `GH₵${renewPrice.toLocaleString()}` },
+              ...(paystackDone ? [{ label: "Payment", value: "Paystack — confirmed ✓" }] : []),
             ].map(({ label, value }) => (
               <div key={label} className="flex justify-between py-1.5 first:pt-0 last:pb-0">
                 <span className="text-muted-foreground">{label}</span>
@@ -175,7 +189,7 @@ export default function RenewPage() {
             onClick={reset}
             className="text-xs font-mono text-muted-foreground/50 hover:text-muted-foreground transition-colors"
           >
-            Submit another renewal request
+            {paystackDone ? "Start a new renewal" : "Submit another renewal request"}
           </button>
         </div>
       </div>
@@ -500,14 +514,27 @@ export default function RenewPage() {
                     if (!member) return;
                     clearPaystackError();
                     try {
+                      // Step A: obtain a server-signed renewal intent token.
+                      // This binds memberId and package price server-side so the
+                      // client cannot supply a different memberId or lower amount.
+                      const intentRes = await fetch(`${BASE}/api/paystack/renewal-intent`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ phone: member.phone, packageName: selectedPkg }),
+                      });
+                      if (!intentRes.ok) {
+                        const d = (await intentRes.json()) as { error?: string };
+                        throw new Error(d.error ?? "Could not start payment. Please try again.");
+                      }
+                      const { intentToken } = (await intentRes.json()) as { intentToken: string };
+
+                      // Step B: open Paystack popup using the token (no direct memberId/amount)
                       await paystackCheckout({
                         itemType: "membership",
                         itemName: selectedPkg,
-                        amount: renewPrice,
-                        customerEmail: member.email || `${member.phone}@deffizzygym.com`,
+                        customerEmail: member.email || `${member.phone.replace(/^0/, "233")}@deffizzygym.com`,
                         customerPhone: member.phone,
-                        memberId: member.id,
-                        packageName: selectedPkg,
+                        renewalIntentToken: intentToken,
                       });
                       setPaystackDone(true);
                       setStep("done");

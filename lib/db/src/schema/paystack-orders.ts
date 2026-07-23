@@ -16,7 +16,7 @@ export const paystackOrdersTable = pgTable("paystack_orders", {
   currency:         text("currency").notNull().default("GHS"),
   channel:          text("channel"),             // card | mobile_money | bank | ussd
   metadata:         jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
-  status:           text("status").$type<"pending" | "success" | "failed">().notNull().default("pending"),
+  status:           text("status").$type<"pending" | "processing" | "success" | "failed">().notNull().default("pending"),
   paystackEventId:  text("paystack_event_id"),   // idempotency: prevents double-processing webhook retries
   smsSent:          text("sms_sent").$type<"yes" | "no" | "skip">().notNull().default("no"),
   createdAt:        timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -133,7 +133,7 @@ export default function PaystackPosTab() {
     try {
       const result = await checkout({
         itemType,
-        itemName: itemName || ITEM_TYPES.find((t) => t.value === itemType)?.label ?? itemType,
+        itemName: itemName || (ITEM_TYPES.find((t) => t.value === itemType)?.label ?? itemType),
         amount: Number(amount),
         customerEmail,
         customerPhone,
