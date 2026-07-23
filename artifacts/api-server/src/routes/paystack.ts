@@ -1160,22 +1160,43 @@ router.post("/paystack/webhook", async (req: Request, res: Response) => {
 
       if (rows.length) {
         const member = rows[0];
-        await db.update(membersTable).set({
-          paystackSubscriptionCode: data.subscription_code,
-          paystackCustomerCode: data.customer.customer_code,
-          paystackPlanCode: data.plan.plan_code,
-          updatedAt: new Date(),
-        }).where(eq(membersTable.id, member.id));
 
-        // Send payment confirmation SMS
-        if (isSmsConfigured() && member.phone) {
-          const msg = "Payment received! Please proceed to the front desk to print your receipt and activate your face access.";
-          sendSms(member.phone, msg)
-            .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Subscription create SMS rejected"); })
-            .catch((err) => logger.warn({ err }, "Subscription create SMS failed"));
+        // Guard: if the member already has an active subscription code that differs
+        // from the one in this event, a duplicate subscription was created.  Log a
+        // warning and do NOT overwrite the existing code — staff must cancel the
+        // duplicate manually in the Paystack dashboard.
+        if (
+          member.paystackSubscriptionCode &&
+          member.paystackSubscriptionCode !== data.subscription_code
+        ) {
+          logger.warn(
+            {
+              memberId: member.id,
+              existingCode: member.paystackSubscriptionCode,
+              newCode: data.subscription_code,
+              email: data.customer.email,
+            },
+            "Webhook subscription.create: member already has an active subscription — duplicate detected; NOT overwriting existing code. Staff must cancel the duplicate in Paystack.",
+          );
+          // Do not update the DB or send SMS — the old subscription remains authoritative.
+        } else {
+          await db.update(membersTable).set({
+            paystackSubscriptionCode: data.subscription_code,
+            paystackCustomerCode: data.customer.customer_code,
+            paystackPlanCode: data.plan.plan_code,
+            updatedAt: new Date(),
+          }).where(eq(membersTable.id, member.id));
+
+          // Send payment confirmation SMS
+          if (isSmsConfigured() && member.phone) {
+            const msg = "Payment received! Please proceed to the front desk to print your receipt and activate your face access.";
+            sendSms(member.phone, msg)
+              .then((r) => { if (!r.ok) logger.warn({ arkeselError: r.error }, "Subscription create SMS rejected"); })
+              .catch((err) => logger.warn({ err }, "Subscription create SMS failed"));
+          }
+
+          logger.info({ memberId: member.id, subscriptionCode: data.subscription_code }, "Subscription created for member");
         }
-
-        logger.info({ memberId: member.id, subscriptionCode: data.subscription_code }, "Subscription created for member");
       } else {
         logger.warn({ email: data.customer.email }, "Webhook subscription.create: no member found for email");
       }

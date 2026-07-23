@@ -696,26 +696,43 @@ export default function RenewPage() {
                         </div>
                       </div>
                     </button>
-                    <button
-                      onClick={() => setBillingMode("recurring")}
-                      className={`p-3 rounded-sm border text-left transition-all ${
-                        billingMode === "recurring"
-                          ? "bg-primary/5 border-primary/60"
-                          : "border-border hover:border-primary/30"
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Repeat className={`h-3.5 w-3.5 flex-shrink-0 ${billingMode === "recurring" ? "text-primary" : "text-muted-foreground"}`} />
-                        <div>
-                          <div className={`text-xs font-mono font-bold ${billingMode === "recurring" ? "text-primary" : "text-foreground"}`}>
-                            Auto-renew
-                          </div>
-                          <div className="text-[10px] font-mono text-muted-foreground leading-tight mt-0.5">
-                            Recurring billing
-                          </div>
+                    {(() => {
+                      const hasActiveSub = !!(member?.paystackSubscriptionCode && !subCancelled);
+                      return (
+                        <div
+                          title={
+                            hasActiveSub
+                              ? "You already have auto-renew active — cancel it first on the previous screen to set up a new one"
+                              : undefined
+                          }
+                          className={hasActiveSub ? "cursor-not-allowed" : undefined}
+                        >
+                          <button
+                            onClick={() => { if (!hasActiveSub) setBillingMode("recurring"); }}
+                            disabled={hasActiveSub}
+                            className={`w-full p-3 rounded-sm border text-left transition-all ${
+                              hasActiveSub
+                                ? "border-border opacity-40 cursor-not-allowed"
+                                : billingMode === "recurring"
+                                ? "bg-primary/5 border-primary/60"
+                                : "border-border hover:border-primary/30"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Repeat className={`h-3.5 w-3.5 flex-shrink-0 ${!hasActiveSub && billingMode === "recurring" ? "text-primary" : "text-muted-foreground"}`} />
+                              <div>
+                                <div className={`text-xs font-mono font-bold ${!hasActiveSub && billingMode === "recurring" ? "text-primary" : "text-foreground"}`}>
+                                  Auto-renew
+                                </div>
+                                <div className="text-[10px] font-mono text-muted-foreground leading-tight mt-0.5">
+                                  {hasActiveSub ? "Already active — cancel first" : "Recurring billing"}
+                                </div>
+                              </div>
+                            </div>
+                          </button>
                         </div>
-                      </div>
-                    </button>
+                      );
+                    })()}
                   </div>
                   {billingMode === "recurring" && (
                     <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 text-[11px] font-mono text-muted-foreground leading-relaxed">
