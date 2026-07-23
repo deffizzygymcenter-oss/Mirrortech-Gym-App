@@ -8,3 +8,4 @@ export * from "./applications.js";
 export * from "./notification_logs.js";
 export * from "./settings.js";
 export * from "./paystack-orders.js";
+export * from "./staff-alerts.js";

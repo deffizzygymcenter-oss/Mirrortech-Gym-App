@@ -111,6 +111,20 @@ async function runSchemaPatches(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz
     )`,
+    // 2026-07-23: Staff alerts — surfaces actionable issues (e.g. duplicate Paystack subscriptions)
+    `CREATE TABLE IF NOT EXISTS staff_alerts (
+      id text PRIMARY KEY,
+      type text NOT NULL DEFAULT 'duplicate_subscription',
+      member_id text NOT NULL,
+      member_name text NOT NULL,
+      member_email text NOT NULL DEFAULT '',
+      existing_code text NOT NULL,
+      duplicate_code text NOT NULL,
+      dismissed boolean NOT NULL DEFAULT false,
+      dismissed_by text,
+      dismissed_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

@@ -10,7 +10,7 @@
 
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
-import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, eq, and, desc } from "@workspace/db";
+import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, staffAlertsTable, eq, and, desc } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
@@ -1178,6 +1178,21 @@ router.post("/paystack/webhook", async (req: Request, res: Response) => {
             },
             "Webhook subscription.create: member already has an active subscription — duplicate detected; NOT overwriting existing code. Staff must cancel the duplicate in Paystack.",
           );
+          // Write a staff alert so the dashboard can surface this to staff.
+          try {
+            await db.insert(staffAlertsTable).values({
+              id: crypto.randomUUID(),
+              type: "duplicate_subscription",
+              memberId: member.id,
+              memberName: member.name,
+              memberEmail: member.email,
+              existingCode: member.paystackSubscriptionCode!,
+              duplicateCode: data.subscription_code,
+              dismissed: false,
+            });
+          } catch (alertErr) {
+            logger.warn({ alertErr }, "Failed to write duplicate-subscription staff alert");
+          }
           // Do not update the DB or send SMS — the old subscription remains authoritative.
         } else {
           await db.update(membersTable).set({
@@ -1616,6 +1631,36 @@ router.get("/paystack/orders/ledger", requireStaff, async (req: Request, res: Re
     res.json({ orders: rows, total: rows.length });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── GET /staff-alerts ────────────────────────────────────────────────────── */
+router.get("/staff-alerts", requireStaff, async (_req: Request, res: Response) => {
+  try {
+    const alerts = await db
+      .select()
+      .from(staffAlertsTable)
+      .where(eq(staffAlertsTable.dismissed, false))
+      .orderBy(desc(staffAlertsTable.createdAt));
+    res.json({ alerts });
+  } catch (err) {
+    logger.error({ err }, "Failed to fetch staff alerts");
+    res.status(500).json({ error: "Failed to fetch staff alerts" });
+  }
+});
+
+/* ── POST /staff-alerts/:id/dismiss ──────────────────────────────────────── */
+router.post("/staff-alerts/:id/dismiss", requireStaff, async (req: Request, res: Response) => {
+  const { id } = req.params;
+  try {
+    await db
+      .update(staffAlertsTable)
+      .set({ dismissed: true, dismissedAt: new Date() })
+      .where(eq(staffAlertsTable.id, String(id)));
+    res.json({ ok: true });
+  } catch (err) {
+    logger.error({ err, id }, "Failed to dismiss staff alert");
+    res.status(500).json({ error: "Failed to dismiss staff alert" });
   }
 });
 

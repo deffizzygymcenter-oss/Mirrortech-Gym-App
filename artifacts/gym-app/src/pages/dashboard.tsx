@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { useAttendanceNotifications } from "@/hooks/use-attendance-notifications";
 import ExpiryAlertBanner, { useExpiringMembers } from "@/components/dashboard/expiry-alert-banner";
+import DuplicateSubscriptionAlertBanner from "@/components/dashboard/duplicate-subscription-alert-banner";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
 import OverviewTab from "@/components/dashboard/overview-tab";
 import MembersTab from "@/components/dashboard/members-tab";
@@ -370,6 +371,7 @@ export default function Dashboard() {
             style={{ background: "radial-gradient(ellipse at top right, rgba(245,158,11,0.04) 0%, transparent 70%)" }}
           />
 
+          <DuplicateSubscriptionAlertBanner />
           <ExpiryAlertBanner onNavigateToMembers={() => setActiveTab("members")} />
 
           <div className="p-4 md:p-6 lg:p-8 relative z-10">
