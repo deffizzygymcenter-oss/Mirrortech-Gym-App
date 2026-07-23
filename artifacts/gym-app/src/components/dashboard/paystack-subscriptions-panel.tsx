@@ -114,6 +114,12 @@ export default function PaystackSubscriptionsPanel() {
       toast.success(`Subscription cancelled for ${sub.name}`);
       // Remove from local state immediately
       setSubs((prev) => prev.filter((s) => s.paystackSubscriptionCode !== sub.paystackSubscriptionCode));
+      // Notify any open member-history-sheet so its Renewals tab refreshes without a manual reload
+      window.dispatchEvent(
+        new CustomEvent("deffizzy:subscription-cancelled", {
+          detail: { memberId: sub.id, subscriptionCode: sub.paystackSubscriptionCode },
+        }),
+      );
     } catch (err) {
       toast.error(`Cancel failed: ${(err as Error).message}`);
     } finally {

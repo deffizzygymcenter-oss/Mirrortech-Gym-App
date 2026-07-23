@@ -162,6 +162,8 @@ export function MemberHistorySheet({
   /* ── Renewals state */
   const [renewals, setRenewals] = useState<RenewalEntry[]>([]);
   const [renewLoading, setRenewLoading] = useState(false);
+  /** Bumped whenever a subscription cancel fires nearby — forces the renewals fetch to re-run */
+  const [renewRefreshKey, setRenewRefreshKey] = useState(0);
   const [memberPaystackInfo, setMemberPaystackInfo] = useState<{
     paystackSubscriptionCode?: string | null;
     paystackPlanCode?: string | null;
@@ -194,7 +196,24 @@ export function MemberHistorySheet({
       .finally(() => setLoading(false));
   }, [open, target?.employeeNo]);
 
-  /* ── Fetch: renewals (lazy — only when tab selected) */
+  /* ── Listen for subscription cancellations fired by the subscriptions panel */
+  useEffect(() => {
+    if (!open || !target) return;
+    const handler = (e: Event) => {
+      const { memberId } = (e as CustomEvent<{ memberId: string }>).detail;
+      if (memberId !== (target.id ?? target.employeeNo)) return;
+      // Clear the subscription badge immediately so the UI responds at once
+      setMemberPaystackInfo((prev) =>
+        prev ? { ...prev, paystackSubscriptionCode: null } : prev,
+      );
+      // Bump the key so the renewals effect re-runs and fetches fresh data
+      setRenewRefreshKey((k) => k + 1);
+    };
+    window.addEventListener("deffizzy:subscription-cancelled", handler);
+    return () => window.removeEventListener("deffizzy:subscription-cancelled", handler);
+  }, [open, target]);
+
+  /* ── Fetch: renewals (lazy — only when tab selected, or refreshed by cancel event) */
   useEffect(() => {
     if (!open || !target || tab !== "renewals") return;
     const id = target.id ?? target.employeeNo;
@@ -214,7 +233,9 @@ export function MemberHistorySheet({
       })
       .catch(() => {})
       .finally(() => setRenewLoading(false));
-  }, [open, target?.id, target?.employeeNo, tab]);
+  // renewRefreshKey is intentionally included: bumped by the cancel event listener above
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, target?.id, target?.employeeNo, tab, renewRefreshKey]);
 
   /* ── Fetch: transactions (lazy) */
   useEffect(() => {
