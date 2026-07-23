@@ -1635,12 +1635,14 @@ router.get("/paystack/orders/ledger", requireStaff, async (req: Request, res: Re
 });
 
 /* ── GET /staff-alerts ────────────────────────────────────────────────────── */
-router.get("/staff-alerts", requireStaff, async (_req: Request, res: Response) => {
+// ?includeResolved=true returns dismissed alerts too (for audit view in Financials)
+router.get("/staff-alerts", requireStaff, async (req: Request, res: Response) => {
   try {
+    const includeResolved = req.query["includeResolved"] === "true";
     const alerts = await db
       .select()
       .from(staffAlertsTable)
-      .where(eq(staffAlertsTable.dismissed, false))
+      .where(includeResolved ? undefined : eq(staffAlertsTable.dismissed, false))
       .orderBy(desc(staffAlertsTable.createdAt));
     res.json({ alerts });
   } catch (err) {
@@ -1652,10 +1654,13 @@ router.get("/staff-alerts", requireStaff, async (_req: Request, res: Response) =
 /* ── POST /staff-alerts/:id/dismiss ──────────────────────────────────────── */
 router.post("/staff-alerts/:id/dismiss", requireStaff, async (req: Request, res: Response) => {
   const { id } = req.params;
+  const auth = req.headers.authorization;
+  const payload = auth?.startsWith("Bearer ") ? decodeToken(auth.slice(7)) : null;
+  const dismissedBy = payload?.name ?? payload?.username ?? "Staff";
   try {
     await db
       .update(staffAlertsTable)
-      .set({ dismissed: true, dismissedAt: new Date() })
+      .set({ dismissed: true, dismissedAt: new Date(), dismissedBy })
       .where(eq(staffAlertsTable.id, String(id)));
     res.json({ ok: true });
   } catch (err) {

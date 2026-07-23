@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
@@ -7,7 +7,7 @@ import {
 import {
   Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw,
   Users, Activity, Filter, X, Calendar, ChevronDown, Printer, Download,
-  CreditCard,
+  CreditCard, AlertOctagon, CheckCircle2, Loader2, ExternalLink,
 } from "lucide-react";
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,20 @@ function getLast30Days(): { key: string; label: string }[] {
 }
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
+interface StaffAlert {
+  id: string;
+  type: string;
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  existingCode: string;
+  duplicateCode: string;
+  dismissed: boolean;
+  dismissedBy: string | null;
+  dismissedAt: string | null;
+  createdAt: string;
+}
+
 type DatePreset = "today" | "week" | "month" | "quarter" | "year" | "all" | "custom";
 type StatusFilter = "all" | "active" | "expired";
 type MemberTypeFilter = "all" | "new" | "renewed";
@@ -180,6 +194,11 @@ function exportCsv(rows: LedgerRow[]) {
   URL.revokeObjectURL(url);
 }
 
+function authHdr(): Record<string, string> {
+  const t = localStorage.getItem("deffizzy_token");
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
 /* ── Main component ─────────────────────────────────────────────────────────── */
 export default function FinancialsTab() {
   const [view, setView] = useState<"monthly" | "daily">("monthly");
@@ -213,6 +232,45 @@ export default function FinancialsTab() {
     },
     refetchInterval: 30000,
   });
+
+  // Billing alerts — all alerts including dismissed (for audit history)
+  const [alertsFilter, setAlertsFilter] = useState<"active" | "all">("active");
+  const [dismissingAlertId, setDismissingAlertId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  const { data: allAlertsData, isLoading: alertsLoading } = useQuery<StaffAlert[]>({
+    queryKey: ["staff-alerts-all"],
+    queryFn: async () => {
+      const res = await fetch("/api/staff-alerts?includeResolved=true", { headers: authHdr() });
+      if (!res.ok) return [];
+      const d = await res.json() as { alerts: StaffAlert[] };
+      return d.alerts;
+    },
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
+  const { mutate: dismissAlert } = useMutation({
+    mutationFn: async (id: string) => {
+      setDismissingAlertId(id);
+      const r = await fetch(`/api/staff-alerts/${id}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHdr() },
+      });
+      if (!r.ok) throw new Error("Dismiss failed");
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["staff-alerts"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff-alerts-all"] });
+      setDismissingAlertId(null);
+    },
+    onError: () => setDismissingAlertId(null),
+  });
+
+  const allAlerts: StaffAlert[] = allAlertsData ?? [];
+  const visibleAlerts = alertsFilter === "active"
+    ? allAlerts.filter((a) => !a.dismissed)
+    : allAlerts;
 
   const allMembers: Member[] = (membersData as { members?: Member[] } | undefined)?.members ?? [];
   const attendanceStats = statsData as { checkInsToday?: number; byHour?: Record<string, number>; totalAllTime?: number } | undefined;
@@ -910,6 +968,156 @@ export default function FinancialsTab() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* ── Billing Alerts ────────────────────────────────────────────────── */}
+      <div className="border border-border rounded-sm bg-card mt-6">
+        {/* Section header */}
+        <div className="p-5 border-b border-border flex items-center gap-2 flex-wrap">
+          <AlertOctagon className="h-4 w-4 text-destructive" />
+          <span className="font-display font-bold text-destructive tracking-wider uppercase text-sm">Billing Alerts</span>
+          {allAlerts.filter((a) => !a.dismissed).length > 0 && (
+            <span className="text-[10px] font-mono text-destructive bg-destructive/10 border border-destructive/30 px-2 py-0.5 rounded-sm">
+              {allAlerts.filter((a) => !a.dismissed).length} active
+            </span>
+          )}
+          {/* Filter toggle */}
+          <div className="ml-auto flex items-center gap-1 border border-border rounded-sm overflow-hidden">
+            {(["active", "all"] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setAlertsFilter(f)}
+                className={`px-3 py-1.5 text-[10px] font-mono tracking-wider transition-colors ${
+                  alertsFilter === f
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f === "active" ? "ACTIVE" : "ALL (INCL. DISMISSED)"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Alert table */}
+        <div className="overflow-x-auto">
+          {alertsLoading ? (
+            <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs p-8">
+              <Loader2 className="h-3 w-3 animate-spin" /> Loading alerts…
+            </div>
+          ) : visibleAlerts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground font-mono text-sm">
+              <CheckCircle2 className="h-5 w-5 text-primary/50" />
+              {alertsFilter === "active" ? "No active billing alerts — all clear" : "No billing alerts recorded yet"}
+            </div>
+          ) : (
+            <table className="w-full">
+              <thead className="sticky top-0 bg-card z-10">
+                <tr className="border-b border-border">
+                  {["Member", "Existing Sub (keep)", "Duplicate Sub (cancel)", "Detected", "Status", ""].map((h) => (
+                    <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase whitespace-nowrap">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleAlerts.map((alert) => (
+                  <tr
+                    key={alert.id}
+                    className={`border-b border-border/50 transition-colors ${
+                      alert.dismissed ? "opacity-50" : "hover:bg-destructive/5"
+                    }`}
+                  >
+                    {/* Member */}
+                    <td className="p-4 align-top">
+                      <div className="text-sm font-medium text-foreground">{alert.memberName}</div>
+                      {alert.memberEmail && (
+                        <div className="text-[10px] font-mono text-muted-foreground mt-0.5">{alert.memberEmail}</div>
+                      )}
+                      <div className="text-[10px] font-mono text-muted-foreground/50 mt-0.5">ID: {alert.memberId}</div>
+                    </td>
+
+                    {/* Existing code */}
+                    <td className="p-4 align-top">
+                      <code className="text-xs font-mono text-amber-400 bg-amber-400/10 px-2 py-1 rounded-sm border border-amber-400/20 whitespace-nowrap">
+                        {alert.existingCode}
+                      </code>
+                    </td>
+
+                    {/* Duplicate code */}
+                    <td className="p-4 align-top">
+                      <div className="flex items-start gap-1.5 flex-col">
+                        <code className="text-xs font-mono text-destructive bg-destructive/10 px-2 py-1 rounded-sm border border-destructive/20 whitespace-nowrap">
+                          {alert.duplicateCode}
+                        </code>
+                        <a
+                          href="https://dashboard.paystack.com/#/subscriptions"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[9px] font-mono text-primary/60 hover:text-primary underline underline-offset-2 inline-flex items-center gap-0.5"
+                        >
+                          Cancel in Paystack <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                    </td>
+
+                    {/* Detected date */}
+                    <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap align-top">
+                      {new Date(alert.createdAt).toLocaleString()}
+                    </td>
+
+                    {/* Status */}
+                    <td className="p-4 align-top">
+                      {alert.dismissed ? (
+                        <div>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-sm border border-border bg-muted/30 text-muted-foreground">
+                            <CheckCircle2 className="h-3 w-3" /> Dismissed
+                          </span>
+                          {alert.dismissedBy && (
+                            <div className="text-[9px] font-mono text-muted-foreground/50 mt-1">
+                              by {alert.dismissedBy}
+                              {alert.dismissedAt && ` · ${new Date(alert.dismissedAt).toLocaleDateString()}`}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-sm border border-destructive/40 bg-destructive/10 text-destructive">
+                          <span className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse" />
+                          Action Required
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Dismiss action */}
+                    <td className="p-4 align-top">
+                      {!alert.dismissed && (
+                        <button
+                          onClick={() => dismissAlert(alert.id)}
+                          disabled={dismissingAlertId === alert.id}
+                          className="flex items-center gap-1 text-[10px] font-mono px-2.5 py-1.5 rounded-sm border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {dismissingAlertId === alert.id
+                            ? <Loader2 className="h-3 w-3 animate-spin" />
+                            : <X className="h-3 w-3" />
+                          }
+                          DISMISS
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {alertsFilter === "active" && allAlerts.filter((a) => a.dismissed).length > 0 && (
+          <div className="px-5 py-3 border-t border-border text-[10px] font-mono text-muted-foreground/50 flex items-center gap-1">
+            <span>{allAlerts.filter((a) => a.dismissed).length} dismissed alert{allAlerts.filter((a) => a.dismissed).length !== 1 ? "s" : ""} hidden —</span>
+            <button onClick={() => setAlertsFilter("all")} className="underline underline-offset-2 hover:text-muted-foreground transition-colors">
+              show all
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
