@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   CheckCircle, ChevronRight, ChevronLeft, Phone, AlertTriangle,
   Loader2, ArrowRight, RefreshCw, CreditCard, Repeat, XCircle,
@@ -39,6 +39,10 @@ export default function RenewPage() {
   const [paystackDone, setPaystackDone] = useState(false);
   const [billingMode, setBillingMode] = useState<"once" | "recurring">("once");
 
+  // Next billing date (fetched live from Paystack when subscription card is shown)
+  const [nextBillingDate, setNextBillingDate]     = useState<string | null>(null);
+  const [nextBillingLoading, setNextBillingLoading] = useState(false);
+
   // Subscription self-cancel flow (OTP-based)
   const [subOtpRequestId, setSubOtpRequestId] = useState<string | null>(null);
   const [subOtp, setSubOtp]                   = useState("");
@@ -47,6 +51,22 @@ export default function RenewPage() {
   const [subCancelError, setSubCancelError]   = useState<string | null>(null);
 
   const { checkout: paystackCheckout, loading: paystackLoading, error: paystackError, clearError: clearPaystackError } = usePaystackCheckout();
+
+  // Fetch next billing date from Paystack when the subscription card becomes visible
+  useEffect(() => {
+    const code = member?.paystackSubscriptionCode;
+    if (!code || subCancelled) return;
+    setNextBillingDate(null);
+    setNextBillingLoading(true);
+    fetch(`${BASE}/api/paystack/subscription-next-billing?subscriptionCode=${encodeURIComponent(code)}`)
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { nextBillingDate?: string | null };
+        setNextBillingDate(data.nextBillingDate ?? null);
+      })
+      .catch(() => { /* silent — card already has a fallback */ })
+      .finally(() => setNextBillingLoading(false));
+  }, [member?.paystackSubscriptionCode, subCancelled]);
 
   const individualPkgs = PACKAGES.filter(
     (p) => p.packageType !== "group" && p.packageType !== "walkin",
@@ -123,6 +143,8 @@ export default function RenewPage() {
     setSubOtp("");
     setSubCancelled(false);
     setSubCancelError(null);
+    setNextBillingDate(null);
+    setNextBillingLoading(false);
   }
 
   /** Step 1: request an OTP — server sends a 6-digit code to the member's phone. */
@@ -461,6 +483,27 @@ export default function RenewPage() {
                       Your <span className="text-foreground font-bold">{member.packageName}</span> plan
                       is set to renew automatically. Your card will be charged each billing period — no action needed.
                     </p>
+
+                    {/* Next billing date */}
+                    <div className="flex items-center justify-between text-xs font-mono border-t border-primary/20 pt-2 mt-1">
+                      <span className="text-muted-foreground">Next billing</span>
+                      {nextBillingLoading ? (
+                        <span className="flex items-center gap-1 text-muted-foreground/60">
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <span>Checking…</span>
+                        </span>
+                      ) : nextBillingDate ? (
+                        <span className="text-foreground font-bold">
+                          {new Date(nextBillingDate).toLocaleDateString("en-GH", {
+                            day: "numeric", month: "long", year: "numeric",
+                          })}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground/60 italic">
+                          Contact front desk for billing date
+                        </span>
+                      )}
+                    </div>
 
                     {/* Step 1 — trigger OTP */}
                     {!subOtpRequestId && (

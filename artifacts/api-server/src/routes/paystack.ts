@@ -1418,6 +1418,40 @@ router.post("/paystack/subscription-cancel", async (req: Request, res: Response)
   }
 });
 
+/* ── GET /paystack/subscription-next-billing ─────────────────────────────── */
+/**
+ * PUBLIC — no staff auth required.
+ * The subscriptionCode itself acts as the identity proof: only a member who
+ * authenticated via the phone-lookup flow will hold their own subscriptionCode.
+ *
+ * Returns { nextBillingDate: "YYYY-MM-DD" } or { nextBillingDate: null } when
+ * the date is unavailable (e.g. cancelled / paused subscription).
+ *
+ * On any Paystack error the caller should fall back gracefully.
+ */
+router.get("/paystack/subscription-next-billing", async (req: Request, res: Response) => {
+  const subscriptionCode = String(req.query.subscriptionCode ?? "").trim();
+  if (!subscriptionCode) {
+    return void res.status(400).json({ error: "subscriptionCode is required" });
+  }
+
+  if (!isPaystackConfigured()) {
+    return void res.status(503).json({ error: "Paystack is not configured" });
+  }
+
+  try {
+    const sub = await fetchSubscription(subscriptionCode);
+    // next_payment_date is an ISO datetime string like "2024-08-15T00:00:00.000Z"
+    const nextBillingDate = sub.next_payment_date
+      ? sub.next_payment_date.slice(0, 10)
+      : null;
+    res.json({ nextBillingDate });
+  } catch (err) {
+    logger.warn({ err, subscriptionCode }, "Could not fetch next billing date from Paystack");
+    res.status(502).json({ error: (err as Error).message ?? "Could not retrieve billing date" });
+  }
+});
+
 /* ── DELETE /paystack/subscriptions/:code ────────────────────────────────── */
 // Cancels a Paystack subscription. Automatically fetches the email_token from
 // Paystack's subscription object — no manual token entry needed by staff.
