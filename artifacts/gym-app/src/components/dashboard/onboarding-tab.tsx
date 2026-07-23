@@ -14,6 +14,7 @@ import {
   useGetSettings,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { usePaystackCheckout } from "@/hooks/use-paystack-checkout";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 import { PACKAGES, usePackages, packageColor, packageDesc, addDuration, durationLabel } from "@/lib/packages-store";
 
@@ -23,7 +24,7 @@ interface FormData {
   employeeNo: string;
   packageName: string; startDate: string; endDate: string;
   credentialType: "qr" | "rfid" | "face" | "fingerprint";
-  paymentMethod: "cash" | "momo" | "card" | "bank";
+  paymentMethod: "cash" | "momo" | "card" | "bank" | "paystack";
   paymentAmount: string;
   registrationFee: string;
   paymentRef: string;
@@ -37,10 +38,11 @@ const EMPTY: FormData = {
 };
 
 const PAYMENT_METHODS = [
-  { key: "cash",  label: "Cash",         icon: Banknote,    sub: "Physical notes/coins" },
-  { key: "momo",  label: "Mobile Money", icon: Smartphone,  sub: "MTN, Vodafone, AirtelTigo" },
-  { key: "card",  label: "Card",         icon: CreditCard,  sub: "Debit / Credit" },
-  { key: "bank",  label: "Bank Transfer",icon: Wallet,      sub: "Direct deposit" },
+  { key: "cash",     label: "Cash",         icon: Banknote,    sub: "Physical notes/coins" },
+  { key: "momo",     label: "Mobile Money", icon: Smartphone,  sub: "MTN, Vodafone, AirtelTigo" },
+  { key: "card",     label: "Card",         icon: CreditCard,  sub: "Debit / Credit (POS)" },
+  { key: "bank",     label: "Bank Transfer",icon: Wallet,      sub: "Direct deposit" },
+  { key: "paystack", label: "Paystack",     icon: CreditCard,  sub: "Online card / MoMo" },
 ] as const;
 
 const CREDENTIALS = [
@@ -458,7 +460,7 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
       {/* Payment method */}
       <div className="space-y-2">
         <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Payment Method *</label>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
           {PAYMENT_METHODS.map(({ key, label, icon: Icon, sub }) => (
             <button key={key} onClick={() => set("paymentMethod", key)}
               className={`p-3 rounded-sm border text-center transition-all ${f.paymentMethod === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
@@ -470,23 +472,46 @@ function Step4({ f, set }: { f: FormData; set: (k: keyof FormData, v: string) =>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
-          </label>
-          <Input type="number" value={f.paymentAmount} onChange={(e) => set("paymentAmount", e.target.value)}
-            placeholder={String(suggestedTotal)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+      {/* Paystack — info card; no manual fields (checkout fires on confirm) */}
+      {f.paymentMethod === "paystack" ? (
+        <div className="border border-primary/30 bg-primary/5 rounded-sm p-4 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-mono text-primary font-bold">
+            <CreditCard className="h-3.5 w-3.5" /> Paystack Online Checkout
+          </div>
+          <p className="text-[11px] font-mono text-muted-foreground leading-relaxed">
+            Click <span className="text-foreground font-bold">Confirm &amp; Register</span> on the Review step — the Paystack
+            payment popup will open automatically. After the member pays, the reference and amount are recorded here.
+          </p>
+          <div className="flex items-center justify-between text-xs font-mono pt-1">
+            <span className="text-muted-foreground">Amount that will be charged</span>
+            <span className="text-primary font-bold text-base">GH₵{suggestedTotal.toLocaleString()}</span>
+          </div>
+          {f.paymentRef && (
+            <div className="flex items-center gap-2 border border-primary/20 rounded-sm px-3 py-2 bg-primary/10">
+              <CheckCircle className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+              <span className="text-[10px] font-mono text-primary">Paid · ref: {f.paymentRef}</span>
+            </div>
+          )}
         </div>
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <Hash className="h-3 w-3" /> Reference / Transaction No.
-          </label>
-          <Input value={f.paymentRef} onChange={(e) => set("paymentRef", e.target.value)}
-            placeholder={f.paymentMethod === "cash" ? "Optional" : "e.g. MoMo ref, POS receipt"}
-            className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Banknote className="h-3 w-3" /> Amount Charged (GH₵) *
+            </label>
+            <Input type="number" value={f.paymentAmount} onChange={(e) => set("paymentAmount", e.target.value)}
+              placeholder={String(suggestedTotal)} className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Hash className="h-3 w-3" /> Reference / Transaction No.
+            </label>
+            <Input value={f.paymentRef} onChange={(e) => set("paymentRef", e.target.value)}
+              placeholder={f.paymentMethod === "cash" ? "Optional" : "e.g. MoMo ref, POS receipt"}
+              className="bg-background border-border font-mono text-sm focus-visible:border-primary" />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Cash received + change — only shown for cash */}
       {f.paymentMethod === "cash" && (
@@ -737,15 +762,55 @@ export default function OnboardingTab() {
     if (step === 1) return !!(form.name.trim() && isValidGhanaPhone(form.phone));
     if (step === 2) return !!(form.employeeNo.trim() && !existingNos.includes(form.employeeNo));
     if (step === 3) return !!(form.packageName && form.startDate && form.endDate);
-    if (step === 4) return !!(form.paymentMethod && Number(form.paymentAmount) > 0);
+    if (step === 4) {
+      if (!form.paymentMethod) return false;
+      // Paystack: amount is collected via popup at step 5 — just need a package selected
+      if (form.paymentMethod === "paystack") return !!form.packageName;
+      return Number(form.paymentAmount) > 0;
+    }
     return true;
   }, [step, form, existingNos]);
 
-  const handleNext = () => {
+  const {
+    checkout: paystackCheckout,
+    loading: paystackLoading,
+    error: paystackError,
+    clearError: clearPaystackError,
+  } = usePaystackCheckout();
+
+  const handleNext = async () => {
     if (step < 5) { setStep((s) => s + 1); return; }
     // Step 5 → submit
-    setSubmitting(true);
     setError(null);
+    clearPaystackError();
+    setSubmitting(true);
+
+    // Capture Paystack result outside React state so upsert sees the fresh values
+    let paystackRef = form.paymentRef;
+    let paystackAmount = form.paymentAmount;
+
+    // If paying via Paystack and we haven't collected payment yet, open the popup first
+    if (form.paymentMethod === "paystack" && !form.paymentRef) {
+      try {
+        const customerEmail = form.email || `${form.phone.replace(/^0/, "233")}@deffizzygym.com`;
+        const result = await paystackCheckout({
+          itemType: "membership",
+          itemName: form.packageName,
+          packageName: form.packageName,  // server looks up DB price — client amount ignored
+          customerEmail,
+          customerPhone: form.phone,
+        });
+        paystackRef = result.reference;
+        paystackAmount = String(result.amount);
+        // Mirror into form state so Step 4 card shows the confirmation badge
+        setForm((f) => ({ ...f, paymentRef: result.reference, paymentAmount: paystackAmount }));
+      } catch {
+        // paystackError state already set by the hook
+        setSubmitting(false);
+        return;
+      }
+    }
+
     const rno = receiptNo();
     setReceiptNumber(rno);
     upsert.mutate(
@@ -762,9 +827,9 @@ export default function OnboardingTab() {
           endDate: form.endDate || undefined,
           credentialType: form.credentialType,
           paymentMethod: form.paymentMethod,
-          paymentAmount: Number(form.paymentAmount) || undefined,
+          paymentAmount: Number(paystackAmount || form.paymentAmount) || undefined,
           registrationFeeCharged: Number(form.registrationFee) || undefined,
-          paymentRef: form.paymentRef,
+          paymentRef: paystackRef || form.paymentRef,
           paymentDate: today,
         },
       },
@@ -858,20 +923,24 @@ export default function OnboardingTab() {
         </div>
 
         {step < 6 && (
-          <div className="border-t border-border px-6 py-4 flex items-center justify-between bg-background/20">
+          <div className="border-t border-border px-6 py-4 flex items-center justify-between bg-background/20 flex-wrap gap-2">
             <Button variant="outline" onClick={() => step > 1 ? setStep((s) => s - 1) : undefined} disabled={step === 1}
               className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-foreground disabled:opacity-30">
               <ChevronLeft className="h-3.5 w-3.5 mr-1.5" /> Back
             </Button>
-            <div className="flex items-center gap-2">
-              {error && <span className="text-xs font-mono text-destructive flex items-center gap-1"><AlertTriangle className="h-3 w-3" /> {error}</span>}
+            <div className="flex items-center gap-2 flex-wrap justify-end">
+              {(error || paystackError) && (
+                <span className="text-xs font-mono text-destructive flex items-center gap-1">
+                  <AlertTriangle className="h-3 w-3" /> {error || paystackError}
+                </span>
+              )}
               <div className="text-[10px] font-mono text-muted-foreground">Step {step} of {STEPS.length}</div>
-              <Button onClick={handleNext} disabled={!canNext || submitting}
+              <Button onClick={() => void handleNext()} disabled={!canNext || submitting || paystackLoading}
                 className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40">
                 {nextLabel}
                 {step < 5 && <ChevronRight className="h-3.5 w-3.5 ml-1.5" />}
-                {step === 5 && !submitting && <CheckCircle className="h-3.5 w-3.5 ml-1.5" />}
-                {submitting && <RefreshCw className="h-3.5 w-3.5 ml-1.5 animate-spin" />}
+                {step === 5 && !submitting && !paystackLoading && <CheckCircle className="h-3.5 w-3.5 ml-1.5" />}
+                {(submitting || paystackLoading) && <RefreshCw className="h-3.5 w-3.5 ml-1.5 animate-spin" />}
               </Button>
             </div>
           </div>

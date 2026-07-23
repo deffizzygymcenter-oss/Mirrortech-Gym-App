@@ -186,7 +186,7 @@ export default function JoinPage() {
   const canNext = () => {
     if (step === 1) return form.name.trim().length >= 2 && isValidGhanaPhone(form.phone);
     if (step === 2) return !!form.packagePreference;
-    if (step === 5) return !!facePhoto;
+    if (step === 5) return true; // photo is optional — member can skip
     if (step === 6) return form.termsAgreed && form.termsSignatureName.trim().length >= 2;
     return true;
   };
