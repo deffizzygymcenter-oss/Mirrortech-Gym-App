@@ -10,10 +10,11 @@
 
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
-import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, staffAlertsTable, eq, and, desc } from "@workspace/db";
+import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, staffAlertsTable, usersTable, eq, and, desc } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
+import { sendEmail, isEmailConfigured } from "../lib/email.js";
 import { activateMembership } from "../lib/membership-activation.js";
 import {
   isPaystackConfigured,
@@ -1193,6 +1194,72 @@ router.post("/paystack/webhook", async (req: Request, res: Response) => {
           } catch (alertErr) {
             logger.warn({ alertErr }, "Failed to write duplicate-subscription staff alert");
           }
+
+          // Notify all active admin/manager users by SMS and email immediately —
+          // the in-app banner is only visible when someone is logged in.
+          void (async () => {
+            try {
+              const staffRecipients = await db
+                .select()
+                .from(usersTable)
+                .where(eq(usersTable.status, "active"));
+              const eligible = staffRecipients.filter(
+                (u) => u.role === "admin" || u.role === "manager",
+              );
+
+              const smsEnabled = isSmsConfigured();
+              const emailEnabled = isEmailConfigured();
+
+              const existingCode = member.paystackSubscriptionCode!;
+              const dupCode = data.subscription_code;
+
+              const smsBody =
+                `[iSHIELD ALERT] Duplicate Paystack subscription detected for ${member.name}. ` +
+                `Keep: ${existingCode} | Cancel: ${dupCode}. ` +
+                `Cancel the duplicate at: https://dashboard.paystack.com/#/subscriptions`;
+
+              const emailSubject = `⚠️ Duplicate Subscription Alert — ${member.name}`;
+              const emailBody =
+                `A duplicate Paystack subscription was detected for the following member:\n\n` +
+                `  Member:    ${member.name}\n` +
+                `  Email:     ${member.email || "N/A"}\n` +
+                `  Member ID: ${member.id}\n\n` +
+                `  Keep (existing):   ${existingCode}\n` +
+                `  Cancel (duplicate): ${dupCode}\n\n` +
+                `Action required: cancel the duplicate subscription in the Paystack dashboard.\n` +
+                `→ https://dashboard.paystack.com/#/subscriptions\n\n` +
+                `The existing subscription has NOT been changed — the member will continue to be billed on the original plan.`;
+
+              await Promise.allSettled(
+                eligible.flatMap((u) => {
+                  const tasks: Promise<unknown>[] = [];
+                  if (smsEnabled && u.phone) {
+                    tasks.push(
+                      sendSms(u.phone, smsBody).then((r) => {
+                        if (!r.ok) logger.warn({ arkeselError: r.error, staffId: u.id }, "Dup-sub alert SMS rejected");
+                      }),
+                    );
+                  }
+                  if (emailEnabled && u.email) {
+                    tasks.push(
+                      sendEmail(u.email, emailSubject, emailBody).catch((err) => {
+                        logger.warn({ err, staffId: u.id }, "Dup-sub alert email failed");
+                      }),
+                    );
+                  }
+                  return tasks;
+                }),
+              );
+
+              logger.info(
+                { recipientCount: eligible.length, memberName: member.name },
+                "Duplicate-subscription staff notifications dispatched",
+              );
+            } catch (notifyErr) {
+              logger.warn({ notifyErr }, "Failed to send duplicate-subscription staff notifications");
+            }
+          })();
+
           // Do not update the DB or send SMS — the old subscription remains authoritative.
         } else {
           await db.update(membersTable).set({
