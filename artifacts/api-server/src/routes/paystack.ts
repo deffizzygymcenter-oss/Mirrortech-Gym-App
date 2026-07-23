@@ -10,7 +10,7 @@
 
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import crypto from "crypto";
-import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, eq, and } from "@workspace/db";
+import { db, membersTable, paystackOrdersTable, packagesTable, applicationsTable, eq, and, desc } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
@@ -1010,4 +1010,65 @@ router.delete("/paystack/subscriptions/:code", requireStaff, async (req: Request
   }
 });
 
+/* ── GET /paystack/orders/ledger ──────────────────────────────────────────── */
+// Staff-only — returns successful Paystack orders enriched with member names,
+// used by the Financials & Ledger tab to merge alongside cash transactions.
+router.get("/paystack/orders/ledger", requireStaff, async (req: Request, res: Response) => {
+  try {
+    const { from, to } = req.query as Record<string, string>;
+
+    let orders = await db
+      .select()
+      .from(paystackOrdersTable)
+      .where(eq(paystackOrdersTable.status, "success"))
+      .orderBy(desc(paystackOrdersTable.createdAt));
+
+    // Optional date window (YYYY-MM-DD strings, server-local midnight boundaries)
+    if (from) {
+      const fromDate = new Date(from + "T00:00:00.000");
+      orders = orders.filter((o) => new Date(o.createdAt) >= fromDate);
+    }
+    if (to) {
+      const toDate = new Date(to + "T23:59:59.999");
+      orders = orders.filter((o) => new Date(o.createdAt) <= toDate);
+    }
+
+    // Batch member-name lookup (one query per unique member id — table is small)
+    const memberIds = [...new Set(orders.filter((o) => o.memberId).map((o) => o.memberId as string))];
+    const memberMap = new Map<string, string>();
+    for (const mid of memberIds) {
+      const rows = await db
+        .select({ id: membersTable.id, name: membersTable.name })
+        .from(membersTable)
+        .where(eq(membersTable.id, mid))
+        .limit(1);
+      if (rows[0]) memberMap.set(rows[0].id, rows[0].name);
+    }
+
+    const rows = orders.map((o) => {
+      const meta = (o.metadata as Record<string, unknown>) ?? {};
+      return {
+        id: o.id,
+        reference: o.reference,
+        type: o.type,
+        memberId: o.memberId,
+        memberName: o.memberId ? (memberMap.get(o.memberId) ?? o.customerEmail) : o.customerEmail,
+        customerEmail: o.customerEmail,
+        customerPhone: o.customerPhone,
+        amount: Number(o.amount),
+        currency: o.currency,
+        channel: o.channel,
+        packageName: (meta.packageName as string) ?? "",
+        itemName: (meta.itemName as string) ?? "",
+        createdAt: o.createdAt instanceof Date ? o.createdAt.toISOString() : String(o.createdAt),
+      };
+    });
+
+    res.json({ orders: rows, total: rows.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 export default router;
+

@@ -1,20 +1,19 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
 } from "recharts";
 import {
   Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw,
-  Users, Activity, Filter, X, Calendar, ChevronDown, Printer,
+  Users, Activity, Filter, X, Calendar, ChevronDown, Printer, Download,
+  CreditCard,
 } from "lucide-react";
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
-// Use actual stored payment data rather than guessing from package name
 function memberRevenue(m: unknown): number {
-  // paymentAmount is the total collected (already includes registrationFeeCharged).
-  // Do NOT add registrationFeeCharged again — that double-counts it.
   const r = m as Record<string, unknown>;
   return typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
 }
@@ -48,6 +47,43 @@ interface Member {
   employeeNo: string; name: string;
   packageName?: string; startDate?: string; endDate?: string; computedStatus?: string;
   primaryPayerId?: string | null; id?: string;
+}
+
+interface PaystackLedgerOrder {
+  id: string;
+  reference: string;
+  type: string;
+  memberId: string | null;
+  memberName: string;
+  customerEmail: string;
+  customerPhone: string;
+  amount: number;
+  currency: string;
+  channel: string | null;
+  packageName: string;
+  itemName: string;
+  createdAt: string;
+}
+
+/* ── Unified ledger row ────────────────────────────────────────────────────── */
+interface LedgerRow {
+  id: string;
+  source: "member" | "paystack";
+  member: string;
+  memberNo: string;
+  type: string;
+  amount: number;
+  status: string;
+  date: string;
+  enrolledAt: string;
+  paymentMethod: string;
+  paymentRef: string;
+  regFee: number;
+  isGroupPrimary: boolean;
+  joiners: { name: string; employeeNo: string; status: string }[];
+  memberType: "new" | "renewed";
+  // paystack-specific
+  channel?: string | null;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
@@ -106,6 +142,44 @@ const DATE_PRESETS: { key: DatePreset; label: string }[] = [
   { key: "custom", label: "Custom" },
 ];
 
+/* ── Channel label helper ────────────────────────────────────────────────── */
+function channelLabel(channel: string | null | undefined): string {
+  if (!channel) return "Paystack";
+  const map: Record<string, string> = {
+    card: "Card",
+    mobile_money: "MoMo",
+    bank: "Bank",
+    ussd: "USSD",
+    bank_transfer: "Bank Transfer",
+    qr: "QR",
+  };
+  return map[channel] ?? channel;
+}
+
+/* ── CSV export ──────────────────────────────────────────────────────────── */
+function exportCsv(rows: LedgerRow[]) {
+  const headers = ["Txn ID", "Source", "Member", "Package", "Amount (GHS)", "Status", "Payment Method", "Reference", "Date"];
+  const lines = rows.map((r) => [
+    r.id,
+    r.source === "paystack" ? "Paystack" : "Cash/Staff",
+    `"${r.member.replace(/"/g, '""')}"`,
+    `"${r.type.replace(/"/g, '""')}"`,
+    r.amount.toFixed(2),
+    r.status,
+    r.source === "paystack" ? channelLabel(r.channel) : r.paymentMethod,
+    r.paymentRef,
+    r.enrolledAt.slice(0, 10),
+  ].join(","));
+  const csv = [headers.join(","), ...lines].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 /* ── Main component ─────────────────────────────────────────────────────────── */
 export default function FinancialsTab() {
   const [view, setView] = useState<"monthly" | "daily">("monthly");
@@ -126,8 +200,23 @@ export default function FinancialsTab() {
     query: { queryKey: getGetAttendanceStatsQueryKey(), refetchInterval: 30000 },
   });
 
+  // Paystack ledger orders
+  const { data: paystackData, isLoading: paystackLoading, refetch: refetchPaystack } = useQuery<{ orders: PaystackLedgerOrder[]; total: number }>({
+    queryKey: ["paystack-ledger"],
+    queryFn: async () => {
+      const token = localStorage.getItem("deffizzy_token");
+      const res = await fetch("/api/paystack/orders/ledger", {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) return { orders: [], total: 0 };
+      return res.json() as Promise<{ orders: PaystackLedgerOrder[]; total: number }>;
+    },
+    refetchInterval: 30000,
+  });
+
   const allMembers: Member[] = (membersData as { members?: Member[] } | undefined)?.members ?? [];
   const attendanceStats = statsData as { checkInsToday?: number; byHour?: Record<string, number>; totalAllTime?: number } | undefined;
+  const allPaystackOrders: PaystackLedgerOrder[] = paystackData?.orders ?? [];
 
   // Resolve active date range
   const activeDateRange = useMemo(() => {
@@ -139,21 +228,18 @@ export default function FinancialsTab() {
   const packageNames = useMemo(() => {
     const names = new Set<string>();
     allMembers.forEach((m) => { if (m.packageName) names.add(m.packageName); });
+    allPaystackOrders.forEach((o) => { if (o.packageName) names.add(o.packageName); });
     return Array.from(names).sort();
-  }, [allMembers]);
+  }, [allMembers, allPaystackOrders]);
 
   // Filtered members
   const members = useMemo(() => {
     return allMembers.filter((m) => {
-      // Date filter on startDate
       if (activeDateRange && m.startDate) {
         if (m.startDate < activeDateRange.from || m.startDate > activeDateRange.to) return false;
       }
-      // Package filter
       if (packageFilter && m.packageName !== packageFilter) return false;
-      // Status filter
       if (statusFilter !== "all" && m.computedStatus !== statusFilter) return false;
-      // Member type filter
       if (memberTypeFilter !== "all") {
         const isRenewed = Array.isArray((m as unknown as { renewalHistory?: unknown[] }).renewalHistory)
           && ((m as unknown as { renewalHistory?: unknown[] }).renewalHistory?.length ?? 0) > 0;
@@ -163,6 +249,20 @@ export default function FinancialsTab() {
       return true;
     });
   }, [allMembers, activeDateRange, packageFilter, statusFilter, memberTypeFilter]);
+
+  // Filtered Paystack orders — date and package filter apply; status/member-type filters don't (they are payment records)
+  const filteredPaystackOrders = useMemo(() => {
+    return allPaystackOrders.filter((o) => {
+      if (activeDateRange) {
+        const dateKey = o.createdAt.slice(0, 10);
+        if (dateKey < activeDateRange.from || dateKey > activeDateRange.to) return false;
+      }
+      if (packageFilter && o.packageName !== packageFilter) return false;
+      // When statusFilter is "expired", exclude paystack rows (they are always "Paid")
+      if (statusFilter === "expired") return false;
+      return true;
+    });
+  }, [allPaystackOrders, activeDateRange, packageFilter, statusFilter]);
 
   const activeFilterCount = [
     datePreset !== "all" ? 1 : 0,
@@ -189,12 +289,17 @@ export default function FinancialsTab() {
       const mk = m.startDate.slice(0, 7);
       if (buckets[mk]) { buckets[mk].revenue += memberRevenue(m); buckets[mk].newMembers += 1; }
     });
+    // Add Paystack revenue to monthly buckets
+    allPaystackOrders.forEach((o) => {
+      const mk = o.createdAt.slice(0, 7);
+      if (buckets[mk]) { buckets[mk].revenue += o.amount; }
+    });
     let running = 0;
     return months.map((m) => {
       running += buckets[m.key].newMembers;
       return { label: m.label, Revenue: buckets[m.key].revenue, "New Members": buckets[m.key].newMembers, "Active Members": running, isCurrent: m.key === thisMonth };
     });
-  }, [allMembers, months, thisMonth]);
+  }, [allMembers, allPaystackOrders, months, thisMonth]);
 
   const dailyData = useMemo(() => {
     const buckets: Record<string, number> = {};
@@ -204,8 +309,13 @@ export default function FinancialsTab() {
       const dk = m.startDate.slice(0, 10);
       if (buckets[dk] !== undefined) buckets[dk] += memberRevenue(m);
     });
+    // Add Paystack revenue to daily buckets
+    allPaystackOrders.forEach((o) => {
+      const dk = o.createdAt.slice(0, 10);
+      if (buckets[dk] !== undefined) buckets[dk] += o.amount;
+    });
     return days.map((d) => ({ label: d.label, Revenue: buckets[d.key], isToday: d.key === today }));
-  }, [allMembers, days, today]);
+  }, [allMembers, allPaystackOrders, days, today]);
 
   const hourlyData = useMemo(() => {
     const byHour = attendanceStats?.byHour ?? {};
@@ -214,16 +324,17 @@ export default function FinancialsTab() {
     }));
   }, [attendanceStats]);
 
-  // KPIs computed from FILTERED members — sub-members (primaryPayerId set) are excluded
-  // from revenue because the primary payer's payment already covers them.
+  // KPIs — member revenue from paying members (no sub-members), plus all filtered Paystack orders
   const payingMembers = useMemo(() => members.filter((m) => !m.primaryPayerId), [members]);
-  const totalRevenue = useMemo(() => payingMembers.reduce((s, m) => s + memberRevenue(m), 0), [payingMembers]);
+  const memberRevTotal = useMemo(() => payingMembers.reduce((s, m) => s + memberRevenue(m), 0), [payingMembers]);
+  const paystackRevTotal = useMemo(() => filteredPaystackOrders.reduce((s, o) => s + o.amount, 0), [filteredPaystackOrders]);
+  const totalRevenue = memberRevTotal + paystackRevTotal;
   const activeCount = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
   const expiredCount = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
   const churnRate = members.length > 0 ? Math.round((expiredCount / members.length) * 100) : 0;
-  const avgRevenue = payingMembers.length > 0 ? Math.round(totalRevenue / payingMembers.length) : 0;
+  const totalEnrollments = payingMembers.length + filteredPaystackOrders.length;
+  const avgRevenue = totalEnrollments > 0 ? Math.round(totalRevenue / totalEnrollments) : 0;
 
-  // Label for the period
   const periodLabel = useMemo(() => {
     if (datePreset === "all") return `${members.length} total enrollments`;
     if (datePreset === "custom" && activeDateRange) return `${activeDateRange.from} → ${activeDateRange.to}`;
@@ -232,14 +343,13 @@ export default function FinancialsTab() {
 
   const kpis = [
     { label: "Total Revenue", value: `GH₵${totalRevenue.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: periodLabel },
-    { label: "Avg per Enrollment", value: `GH₵${avgRevenue.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.length} enrollments in view` },
+    { label: "Avg per Enrollment", value: `GH₵${avgRevenue.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.length} member enrollments in view` },
     { label: "Churn Rate", value: `${churnRate}%`, icon: TrendingDown, color: churnRate > 20 ? "text-destructive" : "text-amber-400", sub: `${expiredCount} expired in view` },
     { label: "Active Members", value: activeCount.toString(), icon: ArrowUpRight, color: "text-amber-400", sub: `of ${members.length} in current filter` },
   ];
 
-  const transactions = useMemo(() => {
-    // Cast to include optional payment/time fields — they exist in the API response but
-    // TypeScript's project-reference resolution doesn't surface them from this package boundary.
+  // ── Build unified transaction list ─────────────────────────────────────────
+  const transactions = useMemo((): LedgerRow[] => {
     interface MemberRow {
       id: string; name: string; employeeNo: string; packageName?: string;
       startDate?: string; computedStatus: string;
@@ -250,7 +360,6 @@ export default function FinancialsTab() {
     }
     const rows = (members as unknown as MemberRow[]).filter((m) => m.startDate);
 
-    // Build map: primary payer id → their joiners
     const joinersMap = new Map<string, { name: string; employeeNo: string; status: string }[]>();
     rows.filter((m) => m.primaryPayerId).forEach((m) => {
       const pid = m.primaryPayerId as string;
@@ -258,12 +367,12 @@ export default function FinancialsTab() {
       joinersMap.get(pid)!.push({ name: m.name, employeeNo: m.employeeNo, status: m.computedStatus });
     });
 
-    // Only primary payers and standalone members — sub-members are merged into their payer's row
-    return rows
+    // Member rows (primary payers and standalone)
+    const memberRows: LedgerRow[] = rows
       .filter((m) => !m.primaryPayerId)
-      .sort((a, b) => (b.createdAt ?? b.startDate ?? "").localeCompare(a.createdAt ?? a.startDate ?? ""))
       .map((m, i) => ({
         id: `TXN-${String(i + 1).padStart(3, "0")}`,
+        source: "member" as const,
         member: m.name || m.employeeNo,
         memberNo: m.employeeNo,
         type: m.packageName || "Membership",
@@ -278,9 +387,35 @@ export default function FinancialsTab() {
         joiners: joinersMap.get(m.id) ?? [],
         memberType: (Array.isArray(m.renewalHistory) && m.renewalHistory.length > 0) ? "renewed" : "new" as "new" | "renewed",
       }));
-  }, [members]);
 
-  const handleRefresh = () => { refetchMembers(); refetchStats(); };
+    // Paystack rows
+    const paystackRows: LedgerRow[] = filteredPaystackOrders.map((o, i) => ({
+      id: `PSK-${String(i + 1).padStart(3, "0")}`,
+      source: "paystack" as const,
+      member: o.memberName || o.customerEmail,
+      memberNo: o.memberId ?? o.customerEmail,
+      type: o.packageName || o.itemName || "Paystack Payment",
+      amount: o.amount,
+      status: "Paid",
+      date: o.createdAt.slice(0, 10),
+      enrolledAt: o.createdAt,
+      paymentMethod: channelLabel(o.channel),
+      paymentRef: o.reference,
+      regFee: 0,
+      isGroupPrimary: false,
+      joiners: [],
+      memberType: "new" as "new" | "renewed",
+      channel: o.channel,
+    }));
+
+    // Merge and sort newest first
+    return [...memberRows, ...paystackRows].sort(
+      (a, b) => (b.enrolledAt ?? b.date).localeCompare(a.enrolledAt ?? a.date)
+    );
+  }, [members, filteredPaystackOrders]);
+
+  const isLoading = membersLoading || paystackLoading;
+  const handleRefresh = () => { refetchMembers(); refetchStats(); refetchPaystack(); };
 
   function fmtEnrolledAt(iso: string): string {
     if (!iso) return "—";
@@ -292,8 +427,9 @@ export default function FinancialsTab() {
     } catch { return iso; }
   }
 
-  function printReceipt(t: typeof transactions[number]) {
+  function printReceipt(t: LedgerRow) {
     const enrolledFmt = fmtEnrolledAt(t.enrolledAt);
+    const payMethod = t.source === "paystack" ? channelLabel(t.channel) : t.paymentMethod;
     const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Receipt</title>
 <style>
@@ -328,7 +464,6 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Date / Time</span><span>${enrolledFmt}</span></div>
   <div class="sep"></div>
   <div class="row"><span class="muted">Member</span><span class="bold">${t.member}</span></div>
-  <div class="row"><span class="muted">Member No.</span><span>${t.memberNo}</span></div>
   <div class="row"><span class="muted">Package</span><span>${t.type}</span></div>
   <div class="row"><span class="muted">Start Date</span><span>${t.date}</span></div>
   <div class="sep"></div>
@@ -336,7 +471,7 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Registration Fee (one-time)</span><span>GH₵${Number(t.regFee).toLocaleString()}</span></div>` : `<div class="row"><span class="muted">Package Fee</span><span>GH₵${t.amount.toLocaleString()}</span></div>`}
   <div class="sep"></div>
   <div class="row big bold"><span>TOTAL PAID</span><span>GH₵${t.amount.toLocaleString()}</span></div>
-  <div class="row"><span class="muted">Payment Method</span><span>${t.paymentMethod}</span></div>
+  <div class="row"><span class="muted">Payment Method</span><span>${payMethod}</span></div>
   ${t.paymentRef !== "—" ? `<div class="row"><span class="muted">Ref / Memo</span><span>${t.paymentRef}</span></div>` : ""}
   <div class="row"><span class="muted">Status</span><span class="bold">${t.status}</span></div>
   <div class="sep"></div>
@@ -365,9 +500,13 @@ export default function FinancialsTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Financials & Ledger</h2>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking from member enrollment data</p>
+          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking — cash & Paystack transactions</p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => exportCsv(transactions)}
+            className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+            <Download className="h-3 w-3 mr-1.5" /> Export CSV
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setShowFilters((v) => !v)}
             className={`rounded-none font-mono text-xs ${showFilters || activeFilterCount > 0 ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
             <Filter className="h-3 w-3 mr-1.5" />
@@ -378,7 +517,7 @@ export default function FinancialsTab() {
           </Button>
           <Button variant="outline" size="sm" onClick={handleRefresh}
             className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
-            <RefreshCw className={`h-3 w-3 mr-1.5 ${membersLoading ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} /> Refresh
           </Button>
         </div>
       </div>
@@ -411,7 +550,6 @@ export default function FinancialsTab() {
                 </button>
               ))}
             </div>
-            {/* Custom date inputs */}
             {datePreset === "custom" && (
               <div className="flex gap-3 items-center pt-1">
                 <div className="flex items-center gap-2">
@@ -508,7 +646,7 @@ export default function FinancialsTab() {
                 </span>
               )}
               <span className="font-mono text-[10px] text-muted-foreground self-center">
-                → {members.length} of {allMembers.length} enrollments
+                → {transactions.length} transactions in view
               </span>
             </div>
           )}
@@ -528,6 +666,28 @@ export default function FinancialsTab() {
           </div>
         ))}
       </div>
+
+      {/* Paystack summary strip — only shown when there are Paystack orders */}
+      {filteredPaystackOrders.length > 0 && (
+        <div className="border border-primary/20 bg-primary/5 rounded-sm px-5 py-3 flex items-center gap-4 flex-wrap">
+          <CreditCard className="h-4 w-4 text-primary flex-shrink-0" />
+          <span className="text-xs font-mono text-primary font-bold">Paystack</span>
+          <span className="text-xs font-mono text-muted-foreground">
+            {filteredPaystackOrders.length} payment{filteredPaystackOrders.length !== 1 ? "s" : ""} · GH₵{paystackRevTotal.toLocaleString()} collected
+          </span>
+          <div className="flex gap-2 ml-auto flex-wrap">
+            {["card", "mobile_money", "bank"].map((ch) => {
+              const count = filteredPaystackOrders.filter((o) => o.channel === ch).length;
+              if (!count) return null;
+              return (
+                <span key={ch} className="text-[10px] font-mono px-2 py-0.5 rounded-sm border border-primary/20 bg-primary/10 text-primary">
+                  {channelLabel(ch)} × {count}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Main Revenue Chart — always shows full timeline regardless of filters */}
       <div className="border border-border bg-card rounded-sm">
@@ -635,46 +795,61 @@ export default function FinancialsTab() {
               filtered
             </span>
           )}
+          {filteredPaystackOrders.length > 0 && (
+            <span className="text-[10px] font-mono text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-sm flex items-center gap-1">
+              <CreditCard className="h-2.5 w-2.5" /> {filteredPaystackOrders.length} Paystack
+            </span>
+          )}
           <span className="ml-auto text-xs font-mono text-muted-foreground">{transactions.length} records</span>
         </div>
         <div className="overflow-x-auto max-h-96 overflow-y-auto">
           <table className="w-full">
             <thead className="sticky top-0 bg-card z-10">
               <tr className="border-b border-border">
-                {["Txn ID", "Member", "Package", "Amount", "Status", "Enrolled", ""].map((h) => (
+                {["Txn ID", "Member", "Package / Item", "Amount", "Method", "Status", "Enrolled", ""].map((h) => (
                   <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {membersLoading && (
-                <tr><td colSpan={7} className="p-8 text-center">
+              {isLoading && (
+                <tr><td colSpan={8} className="p-8 text-center">
                   <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
                     <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
                   </div>
                 </td></tr>
               )}
 
-              {!membersLoading && transactions.length === 0 && (
-                <tr><td colSpan={7} className="p-8 text-center text-muted-foreground font-mono text-sm">
-                  {activeFilterCount > 0 ? "No records match the current filters" : "No members enrolled yet"}
+              {!isLoading && transactions.length === 0 && (
+                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground font-mono text-sm">
+                  {activeFilterCount > 0 ? "No records match the current filters" : "No transactions recorded yet"}
                 </td></tr>
               )}
               {transactions.map((t) => (
-                <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">
-                  <td className="p-4 font-mono text-xs text-primary align-top">{t.id}</td>
+                <tr key={t.id} className={`border-b border-border/50 hover:bg-primary/5 transition-colors ${t.source === "paystack" ? "bg-primary/[0.02]" : ""}`}>
+                  <td className="p-4 font-mono text-xs text-primary align-top">
+                    {t.id}
+                    {t.source === "paystack" && (
+                      <div className="mt-1">
+                        <span className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary">
+                          <CreditCard className="h-2 w-2" /> Paystack
+                        </span>
+                      </div>
+                    )}
+                  </td>
                   <td className="p-4 text-sm text-foreground font-medium align-top">
-                    {/* Primary payer name + badges */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span>{t.member}</span>
-                      {t.memberType === "renewed" ? (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400 flex-shrink-0">
-                          Renewed
-                        </span>
-                      ) : (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary flex-shrink-0">
-                          New Member
-                        </span>
+                      {t.source === "member" && (
+                        t.memberType === "renewed" ? (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400 flex-shrink-0">
+                            Renewed
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary flex-shrink-0">
+                            New Member
+                          </span>
+                        )
                       )}
                       {t.isGroupPrimary && (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">
@@ -682,7 +857,6 @@ export default function FinancialsTab() {
                         </span>
                       )}
                     </div>
-                    {/* Joiners listed below */}
                     {t.joiners.map((j) => (
                       <div key={j.employeeNo} className="flex items-center gap-1.5 mt-1.5 pl-2 border-l border-amber-400/20">
                         <span className="text-xs font-mono text-muted-foreground">{j.name}</span>
@@ -702,6 +876,18 @@ export default function FinancialsTab() {
                       <div className="text-[9px] font-mono text-muted-foreground/50 font-normal mt-0.5">
                         covers {t.joiners.length + 1} member{t.joiners.length + 1 !== 1 ? "s" : ""}
                       </div>
+                    )}
+                  </td>
+                  <td className="p-4 text-xs font-mono text-muted-foreground align-top">
+                    {t.source === "paystack" ? (
+                      <div>
+                        <span className="text-foreground">{channelLabel(t.channel)}</span>
+                        <div className="text-[9px] text-muted-foreground/60 mt-0.5 max-w-[120px] truncate" title={t.paymentRef}>
+                          {t.paymentRef}
+                        </div>
+                      </div>
+                    ) : (
+                      t.paymentMethod
                     )}
                   </td>
                   <td className="p-4 align-top">
