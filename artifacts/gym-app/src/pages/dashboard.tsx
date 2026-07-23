@@ -17,6 +17,7 @@ import CashAuditTab from "@/components/dashboard/cash-audit-tab";
 import ForecastingTab from "@/components/dashboard/forecasting-tab";
 import MarketingTab from "@/components/dashboard/marketing-tab";
 import GroupLinkerTab from "@/components/dashboard/group-linker-tab";
+import PaystackPosTab from "@/components/dashboard/paystack-pos-tab";
 
 /* ── Tab error boundary — prevents a crash in one tab from blanking the whole page ── */
 interface TabErrorBoundaryState { hasError: boolean; error: string }
@@ -62,7 +63,7 @@ import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
   TrendingUp, LockOpen, UserCheck, Users, Megaphone, ClipboardList,
   ShieldCheck, Terminal, Camera, ChevronRight, KeyRound, Loader2,
-  Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt, Link2,
+  Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt, Link2, CreditCard,
 } from "lucide-react";
 
 const NAV_SECTIONS = [
@@ -83,6 +84,7 @@ const NAV_SECTIONS = [
       { value: "cash-audit", label: "Cash Audit", Icon: Wallet },
       { value: "forecasting", label: "Revenue Forecasting", Icon: TrendingUp },
       { value: "expenses", label: "Expenses", Icon: Receipt },
+      { value: "paystack-pos", label: "Quick Sale", Icon: CreditCard },
     ],
   },
   {
@@ -389,6 +391,7 @@ export default function Dashboard() {
             {activeTab === "users" && <UsersTab />}
             {activeTab === "expenses" && <ExpensesTab />}
             {activeTab === "group-linker" && <GroupLinkerTab />}
+            {activeTab === "paystack-pos" && <PaystackPosTab />}
           </div>
         </div>
       </div>

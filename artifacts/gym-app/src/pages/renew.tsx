@@ -1,12 +1,13 @@
 import { useState } from "react";
 import {
   CheckCircle, ChevronRight, ChevronLeft, Phone, AlertTriangle,
-  Loader2, ArrowRight, RefreshCw,
+  Loader2, ArrowRight, RefreshCw, CreditCard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PACKAGES, usePackages, packageDesc, renewalPrice } from "@/lib/packages-store";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
+import { usePaystackCheckout } from "@/hooks/use-paystack-checkout";
 
 type Step = "lookup" | "package" | "confirm" | "done";
 
@@ -34,6 +35,9 @@ export default function RenewPage() {
   const [selectedPkg, setSelectedPkg] = useState("");
   const [submitting, setSubmitting]   = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [paystackDone, setPaystackDone] = useState(false);
+
+  const { checkout: paystackCheckout, loading: paystackLoading, error: paystackError, clearError: clearPaystackError } = usePaystackCheckout();
 
   const individualPkgs = PACKAGES.filter(
     (p) => p.packageType !== "group" && p.packageType !== "walkin",
@@ -444,6 +448,26 @@ export default function RenewPage() {
                     {submitError}
                   </div>
                 )}
+
+                {paystackError && (
+                  <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-start gap-2 text-xs font-mono text-destructive">
+                    <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                    {paystackError}
+                    <button onClick={clearPaystackError} className="ml-auto text-muted-foreground hover:text-foreground">✕</button>
+                  </div>
+                )}
+
+                {paystackDone && (
+                  <div className="border border-green-500/30 bg-green-500/10 rounded-sm p-4 flex items-start gap-3 text-xs font-mono">
+                    <CheckCircle className="h-5 w-5 text-green-400 flex-shrink-0 mt-0.5" />
+                    <div className="text-green-300 leading-relaxed">
+                      <div className="font-bold">Payment received!</div>
+                      <div className="text-muted-foreground mt-0.5">
+                        Please proceed to the front desk to print your receipt and activate your face access.
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -468,18 +492,50 @@ export default function RenewPage() {
                 Next <ChevronRight className="h-3.5 w-3.5 ml-1.5" />
               </Button>
             )}
-            {step === "confirm" && (
-              <Button
-                onClick={() => void handleSubmit()}
-                disabled={submitting}
-                className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-50"
-              >
-                {submitting ? (
-                  <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Submitting…</>
-                ) : (
-                  "Submit Renewal Request"
-                )}
-              </Button>
+            {step === "confirm" && !paystackDone && (
+              <div className="flex-1 flex flex-col gap-2">
+                {/* Pay online via Paystack */}
+                <Button
+                  onClick={async () => {
+                    if (!member) return;
+                    clearPaystackError();
+                    try {
+                      await paystackCheckout({
+                        itemType: "membership",
+                        itemName: selectedPkg,
+                        amount: renewPrice,
+                        customerEmail: member.email || `${member.phone}@deffizzygym.com`,
+                        customerPhone: member.phone,
+                        memberId: member.id,
+                        packageName: selectedPkg,
+                      });
+                      setPaystackDone(true);
+                      setStep("done");
+                    } catch (_) { /* error shown by hook */ }
+                  }}
+                  disabled={paystackLoading || submitting}
+                  className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs font-bold h-10 disabled:opacity-50 gap-2"
+                >
+                  {paystackLoading ? (
+                    <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Opening payment…</>
+                  ) : (
+                    <><CreditCard className="h-3.5 w-3.5" /> Pay GH₵{renewPrice.toLocaleString()} Online (Paystack)</>
+                  )}
+                </Button>
+                {/* Fallback: submit manual request */}
+                <Button
+                  variant="outline"
+                  onClick={() => void handleSubmit()}
+                  disabled={submitting || paystackLoading}
+                  className="w-full rounded-none border-border text-muted-foreground hover:text-primary hover:border-primary font-mono text-xs h-9 disabled:opacity-50"
+                >
+                  {submitting ? (
+                    <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Submitting…</>
+                  ) : (
+                    "Pay at Front Desk Instead"
+                  )}
+                </Button>
+              </div>
             )}
           </div>
 

@@ -54,6 +54,10 @@ export const membersTable = pgTable("members", {
   groupId:         text("group_id"),
   primaryPayerId:  text("primary_payer_id"),
   enrolledBy:      text("enrolled_by"),
+  // ── Paystack integration ────────────────────────────────────────────────────
+  paystackCustomerCode:     text("paystack_customer_code"),
+  paystackSubscriptionCode: text("paystack_subscription_code"),
+  paystackPlanCode:         text("paystack_plan_code"),
   createdAt:       timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at", { withTimezone: true }),
 });
