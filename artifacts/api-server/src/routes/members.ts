@@ -8,6 +8,47 @@ import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { logger } from "../lib/logger.js";
+import { fetchSubscription, cancelSubscription, isPaystackConfigured } from "../lib/paystack.js";
+
+/* ── Cancel an existing Paystack subscription when a package changes ────── */
+/**
+ * If `row` has a paystackSubscriptionCode, fetch it to get the email_token,
+ * cancel it via Paystack, and return { cleared: true }.
+ * On any Paystack error the function logs a warning and returns { cleared: false, error }.
+ * The caller is responsible for clearing the DB column.
+ */
+async function maybeCancelOldSubscription(
+  row: DBMember,
+  newPackageName: string,
+): Promise<{ cancelled: boolean; warning?: string }> {
+  const code = row.paystackSubscriptionCode;
+  const oldPackage = row.packageName;
+  if (!code) return { cancelled: false };
+  if (oldPackage === newPackageName) return { cancelled: false }; // package unchanged
+
+  if (!isPaystackConfigured()) {
+    const warning =
+      `Member ${row.employeeNo} has paystackSubscriptionCode "${code}" ` +
+      `but PAYSTACK_SECRET_KEY is not configured — subscription NOT cancelled automatically. ` +
+      `Please cancel it manually in the Paystack dashboard.`;
+    logger.warn(warning);
+    return { cancelled: false, warning };
+  }
+
+  try {
+    const sub = await fetchSubscription(code);
+    await cancelSubscription(code, sub.email_token);
+    logger.info({ employeeNo: row.employeeNo, subscriptionCode: code }, "Paystack subscription cancelled after package change");
+    return { cancelled: true };
+  } catch (err) {
+    const warning =
+      `Failed to cancel Paystack subscription "${code}" for member ${row.employeeNo} ` +
+      `after package change (${oldPackage} → ${newPackageName}): ${(err as Error).message}. ` +
+      `Please cancel it manually in the Paystack dashboard.`;
+    logger.warn({ err }, warning);
+    return { cancelled: false, warning };
+  }
+}
 
 /* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
 function requireStaff(req: Request, res: Response, next: NextFunction): void {
@@ -317,9 +358,25 @@ router.post("/members", async (req: Request, res: Response) => {
     if (paymentDate !== undefined) patch.paymentDate = String(paymentDate);
     if (dateOfBirth !== undefined) patch.dateOfBirth = String(dateOfBirth);
     if (photoUrl) { patch.photoUrl = photoUrl; patch.hasFaceEnrolled = true; }
+
+    // ── Subscription guard: cancel old Paystack subscription if package changed ──
+    let subscriptionWarning: string | undefined;
+    const newPkg = packageName !== undefined ? String(packageName) : undefined;
+    if (newPkg !== undefined && newPkg !== existing[0].packageName && existing[0].paystackSubscriptionCode) {
+      const result = await maybeCancelOldSubscription(existing[0], newPkg);
+      if (result.warning) subscriptionWarning = result.warning;
+      // Always clear the subscription codes from the DB so billing stops
+      patch.paystackSubscriptionCode = null;
+      patch.paystackPlanCode = null;
+    }
+
     await db.update(membersTable).set(patch).where(eq(membersTable.id, existing[0].id));
     const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, existing[0].id)).limit(1))[0]);
-    return void res.json({ success: true, created: false, cloudinaryUploaded: !!photoUrl, member: { ...m, computedStatus: computeStatus(m) } });
+    return void res.json({
+      success: true, created: false, cloudinaryUploaded: !!photoUrl,
+      member: { ...m, computedStatus: computeStatus(m) },
+      ...(subscriptionWarning ? { subscriptionWarning } : {}),
+    });
   }
 
   const enrollAuth = req.headers.authorization;
@@ -404,9 +461,25 @@ router.put("/members/:id", async (req: Request, res: Response) => {
   for (const k of allowed) {
     if (req.body[k] !== undefined) patch[k] = (k === "paymentAmount" || k === "registrationFeeCharged") ? String(req.body[k]) : req.body[k];
   }
+
+  // ── Subscription guard: cancel old Paystack subscription if package changed ──
+  let subscriptionWarning: string | undefined;
+  const newPkg = req.body.packageName !== undefined ? String(req.body.packageName) : undefined;
+  if (newPkg !== undefined && newPkg !== row.packageName && row.paystackSubscriptionCode) {
+    const result = await maybeCancelOldSubscription(row, newPkg);
+    if (result.warning) subscriptionWarning = result.warning;
+    // Always clear subscription codes so billing stops regardless of Paystack API outcome
+    patch.paystackSubscriptionCode = null;
+    patch.paystackPlanCode = null;
+  }
+
   await db.update(membersTable).set(patch).where(eq(membersTable.id, row.id));
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);
-  res.json({ success: true, member: { ...m, computedStatus: computeStatus(m) } });
+  res.json({
+    success: true,
+    member: { ...m, computedStatus: computeStatus(m) },
+    ...(subscriptionWarning ? { subscriptionWarning } : {}),
+  });
 });
 
 /* ── Bulk delete by filter ──────────────────────────────────────────────── */
