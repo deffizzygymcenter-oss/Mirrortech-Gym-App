@@ -1556,9 +1556,13 @@ function BulkPromoSection({
   function applyTemplate(id: string) {
     const tpl = BULK_TEMPLATES.find((t) => t.id === id);
     if (!tpl) return;
+    // If the same template is already active don't overwrite the user's edits —
+    // only reset subject+message when switching to a *different* template.
+    if (id !== templateId) {
+      setSubject(tpl.subject);
+      setMessage(tpl.message);
+    }
     setTemplateId(id);
-    setSubject(tpl.subject);
-    setMessage(tpl.message);
   }
 
   function insertToken(token: string) {
@@ -1602,7 +1606,7 @@ function BulkPromoSection({
     try {
       const res = await fetch("/api/marketing/send-bulk", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ subject, message, channels, audience }),
       });
       const data = await res.json() as { results?: BulkResult[]; error?: string };

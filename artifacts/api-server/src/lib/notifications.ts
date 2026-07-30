@@ -128,10 +128,11 @@ export async function sendRenewalReminder(
       const days = daysUntil(member.endDate);
       const gymName = await getGymName();
 
-      // Build a concise SMS from the email body if short enough, or generate one
-      const bodyLen = emailBody?.trim().length ?? 0;
+      // Use the provided body for SMS when one is supplied; fall back to the
+      // auto-generated renewal text only when no body was given (e.g. internal
+      // scheduler calls that pre-date the custom-body parameter).
       const smsBody =
-        bodyLen > 0 && bodyLen <= 160
+        emailBody?.trim()
           ? emailBody.trim()
           : `Hi ${member.name || "Member"}, your ${member.packageName || "membership"} at ${gymName} expires on ${expDate} (${Math.max(days, 0)} day(s) left). Please renew to keep your access.`;
 
