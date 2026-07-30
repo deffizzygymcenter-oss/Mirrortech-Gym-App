@@ -1504,7 +1504,11 @@ function BulkPromoSection({
     fetch("/api/marketing/promo-schedule")
       .then((r) => r.json())
       .then((d: { config: PromoScheduleConfig; nextRun: string | null }) => {
-        setPromoSchedule(d.config); setSchedNextRun(d.nextRun);
+        setPromoSchedule(d.config);
+        setSchedNextRun(d.nextRun);
+        // Restore compose panel from last-saved config so edits survive page refreshes
+        if (d.config.subject) setSubject(d.config.subject);
+        if (d.config.message) setMessage(d.config.message);
       })
       .catch(() => {});
   }
@@ -1672,6 +1676,7 @@ function BulkPromoSection({
             <Input
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
+              onBlur={() => void savePromoSchedule({ subject })}
               placeholder="Subject line…"
               className="bg-background border-border font-mono text-sm focus-visible:border-primary"
             />
@@ -1686,6 +1691,7 @@ function BulkPromoSection({
               ref={textareaRef}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
+              onBlur={() => void savePromoSchedule({ message })}
               rows={12}
               placeholder="Write your message here…"
               className="bg-background border-border font-mono text-sm focus-visible:border-primary resize-none"
