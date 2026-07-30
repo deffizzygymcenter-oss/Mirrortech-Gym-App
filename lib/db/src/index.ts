@@ -111,6 +111,8 @@ async function runSchemaPatches(): Promise<void> {
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz
     )`,
+    // 2026-07-30: promo broadcast schedule config
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS promo_schedule_config jsonb`,
     // 2026-07-23: Staff alerts — surfaces actionable issues (e.g. duplicate Paystack subscriptions)
     `CREATE TABLE IF NOT EXISTS staff_alerts (
       id text PRIMARY KEY,

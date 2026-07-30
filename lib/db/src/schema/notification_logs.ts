@@ -7,7 +7,7 @@ export const notificationLogsTable = pgTable("notification_logs", {
   channels:         jsonb("channels").$type<string[]>().notNull().default([]),
   sentAt:           timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   status:           text("status").$type<"ok" | "partial" | "failed">().notNull(),
-  notificationType: text("notification_type").$type<"birthday" | "payment" | "expiry" | "reminder">().notNull().default("reminder"),
+  notificationType: text("notification_type").$type<"birthday" | "payment" | "expiry" | "reminder" | "bulk_promo" | "promo_schedule">().notNull().default("reminder"),
   emailOk:          boolean("email_ok"),
   waOk:             boolean("wa_ok"),
   error:            text("error"),

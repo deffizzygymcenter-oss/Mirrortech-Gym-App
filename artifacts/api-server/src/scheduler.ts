@@ -25,6 +25,8 @@ export interface ScheduleConfig {
   hour: number;
   minute: number;
   days: number;
+  /** Days of week to fire (0=Sun … 6=Sat). Empty array = every day. */
+  daysOfWeek?: number[];
   channels: ("email" | "sms")[];
   message: string;
   subject: string;
@@ -64,6 +66,7 @@ const DEFAULT_CONFIG: ScheduleConfig = {
   hour: 8,
   minute: 0,
   days: 7,
+  daysOfWeek: [],
   channels: ["email", "sms"],
   message:
     "Hi {name}! 👋\n\nThis is a friendly reminder from Deffizzy Gym & Fitness Center.\n\nYour *{package}* membership expires on *{expiry_date}* — only *{days} day(s)* left!\n\nPlease visit us or contact our staff to renew and avoid losing access.\n\nThank you for being part of the Deffizzy family! 💪",
@@ -117,10 +120,15 @@ export async function writeScheduleConfig(config: ScheduleConfig): Promise<void>
 export function computeNextRun(config: ScheduleConfig): string | null {
   if (!config.enabled) return null;
   const now = new Date();
-  const next = new Date();
-  next.setHours(config.hour, config.minute, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
-  return next.toISOString();
+  const dows = config.daysOfWeek ?? [];
+  for (let d = 0; d <= 7; d++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + d);
+    candidate.setHours(config.hour, config.minute, 0, 0);
+    if (candidate <= now) continue;
+    if (dows.length === 0 || dows.includes(candidate.getDay())) return candidate.toISOString();
+  }
+  return null;
 }
 
 /* ── DB log helper ─────────────────────────────────────────────────────── */
@@ -139,6 +147,8 @@ export async function appendLog(entry: NotifLog): Promise<void> {
       error: entry.error,
       waError: entry.waError,
       waMessageId: entry.waMessageId,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      notificationType: (entry.notificationType ?? "reminder") as any,
     });
   } catch (err) {
     logger.error({ err }, "Failed to write notification log to DB");
@@ -276,6 +286,8 @@ export interface BirthdayConfig {
   enabled: boolean;
   hour: number;
   minute: number;
+  /** Days of week to fire (0=Sun … 6=Sat). Empty array = every day. */
+  daysOfWeek?: number[];
   channels: ("email" | "sms")[];
   message: string;
   subject: string;
@@ -295,6 +307,7 @@ const DEFAULT_BIRTHDAY_CONFIG: BirthdayConfig = {
   enabled: false,
   hour: 8,
   minute: 0,
+  daysOfWeek: [],
   channels: ["email", "sms"],
   message: "🎂 Happy Birthday {name}!\n\nWishing you a wonderful birthday from all of us at Deffizzy Gym & Fitness Center! 🎉\n\nAs a birthday gift, show this message at the front desk for a free guest pass today.\n\nKeep crushing those fitness goals! 💪\n\n— The Deffizzy Gym Team",
   subject: "Happy Birthday {name}! 🎂 From Deffizzy Gym",
@@ -481,7 +494,8 @@ export async function initBirthdayScheduler(): Promise<void> {
   const config = await readBirthdayConfig();
   if (!config.enabled) { logger.info("Birthday scheduler: disabled"); return; }
   if (birthdayTask) { birthdayTask.stop(); birthdayTask = null; }
-  const expr = `${config.minute} ${config.hour} * * *`;
+  const bdDow = (config.daysOfWeek ?? []).length > 0 ? config.daysOfWeek!.join(",") : "*";
+  const expr = `${config.minute} ${config.hour} * * ${bdDow}`;
   if (!cron.validate(expr)) { logger.error({ expr }, "Birthday scheduler: invalid cron"); return; }
   birthdayTask = cron.schedule(expr, async () => {
     logger.info("Birthday scheduler: job triggered");
@@ -498,14 +512,20 @@ export async function restartBirthdayScheduler(): Promise<void> {
 export function computeBirthdayNextRun(config: BirthdayConfig): string | null {
   if (!config.enabled) return null;
   const now = new Date();
-  const next = new Date();
-  next.setHours(config.hour, config.minute, 0, 0);
-  if (next <= now) next.setDate(next.getDate() + 1);
-  return next.toISOString();
+  const dows = config.daysOfWeek ?? [];
+  for (let d = 0; d <= 7; d++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + d);
+    candidate.setHours(config.hour, config.minute, 0, 0);
+    if (candidate <= now) continue;
+    if (dows.length === 0 || dows.includes(candidate.getDay())) return candidate.toISOString();
+  }
+  return null;
 }
 
 function startCronJob(config: ScheduleConfig): void {
-  const expr = `${config.minute} ${config.hour} * * *`;
+  const dowPart = (config.daysOfWeek ?? []).length > 0 ? config.daysOfWeek!.join(",") : "*";
+  const expr = `${config.minute} ${config.hour} * * ${dowPart}`;
   if (!cron.validate(expr)) {
     logger.error({ expr }, "Scheduler: invalid cron expression");
     return;
@@ -524,4 +544,163 @@ function startCronJob(config: ScheduleConfig): void {
     { hour: config.hour, minute: config.minute, days: config.days },
     "Scheduler: started"
   );
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   PROMO / EVENT BROADCAST SCHEDULER
+   ══════════════════════════════════════════════════════════════════════════ */
+
+export interface PromoScheduleConfig {
+  enabled: boolean;
+  hour: number;
+  minute: number;
+  /** Days of week to fire (0=Sun … 6=Sat). Must select at least one. */
+  daysOfWeek: number[];
+  channels: ("email" | "sms")[];
+  audience: "all" | "active" | "expired";
+  subject: string;
+  message: string;
+  lastRun: string | null;
+  lastRunCount: number;
+  lastRunStatus: "ok" | "partial" | "failed" | null;
+}
+
+const DEFAULT_PROMO_CONFIG: PromoScheduleConfig = {
+  enabled: false,
+  hour: 9,
+  minute: 0,
+  daysOfWeek: [1], // Monday
+  channels: ["sms"],
+  audience: "active",
+  subject: "A Message from {gym_name}",
+  message: "Dear {name},\n\nWe hope you are enjoying your fitness journey at {gym_name}.\n\nPlease stay tuned for exciting promotions and events coming your way.\n\nWarm regards,\nThe {gym_name} Team",
+  lastRun: null,
+  lastRunCount: 0,
+  lastRunStatus: null,
+};
+
+export async function readPromoScheduleConfig(): Promise<PromoScheduleConfig> {
+  try {
+    const rows = await db.select({ promoScheduleConfig: appSettingsTable.promoScheduleConfig })
+      .from(appSettingsTable).where(eq(appSettingsTable.id, "global")).limit(1);
+    if (rows.length && rows[0].promoScheduleConfig) {
+      const raw = rows[0].promoScheduleConfig as Partial<PromoScheduleConfig>;
+      return { ...DEFAULT_PROMO_CONFIG, ...raw, channels: healChannels(raw.channels), daysOfWeek: (raw.daysOfWeek ?? DEFAULT_PROMO_CONFIG.daysOfWeek) };
+    }
+  } catch { /* fall through */ }
+  return { ...DEFAULT_PROMO_CONFIG };
+}
+
+export async function writePromoScheduleConfig(c: PromoScheduleConfig): Promise<void> {
+  await db.insert(appSettingsTable)
+    .values({ id: "global", promoScheduleConfig: c as unknown as Record<string, unknown> })
+    .onConflictDoUpdate({
+      target: appSettingsTable.id,
+      set: { promoScheduleConfig: c as unknown as Record<string, unknown>, updatedAt: new Date() },
+    });
+}
+
+export function computePromoNextRun(config: PromoScheduleConfig): string | null {
+  if (!config.enabled || config.daysOfWeek.length === 0) return null;
+  const now = new Date();
+  for (let d = 0; d <= 7; d++) {
+    const candidate = new Date(now);
+    candidate.setDate(candidate.getDate() + d);
+    candidate.setHours(config.hour, config.minute, 0, 0);
+    if (candidate <= now) continue;
+    if (config.daysOfWeek.includes(candidate.getDay())) return candidate.toISOString();
+  }
+  return null;
+}
+
+export async function runPromoJob(overrideConfig?: Partial<PromoScheduleConfig>): Promise<{
+  sent: number; failed: number; skipped: number;
+}> {
+  const config = { ...(await readPromoScheduleConfig()), ...overrideConfig };
+  const gymName = await import("./lib/notifications.js").then((m) => m.getGymName());
+  const today = new Date().toISOString().slice(0, 10);
+
+  const allRows = await db.select().from(membersTable);
+  const rows = allRows.filter((m) => {
+    if (config.audience === "active")  return m.endDate ? m.endDate >= today : true;
+    if (config.audience === "expired") return m.endDate ? m.endDate < today : false;
+    return true;
+  });
+
+  logger.info({ count: rows.length, audience: config.audience }, "Promo job: sending bulk broadcast");
+
+  let sent = 0, failed = 0, skipped = 0;
+
+  for (const row of rows) {
+    const member: RenewalMember = {
+      id: row.id, employeeNo: row.employeeNo, name: row.name,
+      phone: row.phone, email: row.email,
+      packageName: row.packageName, startDate: row.startDate, endDate: row.endDate,
+    };
+    const rendered = (tpl: string) =>
+      tpl
+        .replace(/\{name\}/gi,        member.name || "Member")
+        .replace(/\{package\}/gi,     member.packageName || "membership")
+        .replace(/\{employee_no\}/gi, member.employeeNo || "")
+        .replace(/\{gym_name\}/gi,    gymName);
+
+    const result = await sendRenewalReminder(member, config.channels, rendered(config.subject), rendered(config.message));
+
+    const oks = [
+      config.channels.includes("email") ? result.emailOk : undefined,
+      config.channels.includes("sms")   ? result.smsOk   : undefined,
+    ].filter((v) => v !== undefined) as boolean[];
+    const anyOk   = oks.some(Boolean);
+    const allFail = oks.length > 0 && oks.every((ok) => !ok);
+    const allOk   = oks.length > 0 && oks.every(Boolean);
+    const status: "ok" | "partial" | "failed" = allOk ? "ok" : allFail ? "failed" : "partial";
+
+    if (anyOk) sent++; else if (allFail) failed++; else skipped++;
+
+    await appendLog({
+      id: `promo-${Date.now()}-${member.id}`,
+      memberId: member.id, memberName: member.name,
+      channels: config.channels, sentAt: new Date().toISOString(),
+      status, emailOk: result.emailOk,
+      error: result.emailError ?? result.smsError,
+      waOk: result.smsOk, waError: result.smsError,
+      notificationType: "promo_schedule",
+    });
+
+    await new Promise((r) => setTimeout(r, 200));
+  }
+
+  const updated = await readPromoScheduleConfig();
+  updated.lastRun = new Date().toISOString();
+  updated.lastRunCount = sent;
+  updated.lastRunStatus = sent > 0 ? "ok" : failed > 0 ? "failed" : "ok";
+  await writePromoScheduleConfig(updated);
+
+  logger.info({ sent, failed, skipped }, "Promo job: complete");
+  return { sent, failed, skipped };
+}
+
+/* ── Promo cron singleton ─────────────────────────────────────────────────── */
+
+let promoTask: ReturnType<typeof cron.schedule> | null = null;
+
+export async function initPromoScheduler(): Promise<void> {
+  const config = await readPromoScheduleConfig();
+  if (!config.enabled || config.daysOfWeek.length === 0) {
+    logger.info("Promo scheduler: disabled or no days configured");
+    return;
+  }
+  if (promoTask) { promoTask.stop(); promoTask = null; }
+  const expr = `${config.minute} ${config.hour} * * ${config.daysOfWeek.join(",")}`;
+  if (!cron.validate(expr)) { logger.error({ expr }, "Promo scheduler: invalid cron"); return; }
+  promoTask = cron.schedule(expr, async () => {
+    logger.info("Promo scheduler: job triggered");
+    try { await runPromoJob(); } catch (err) { logger.error({ err }, "Promo scheduler: error"); }
+  });
+  logger.info({ hour: config.hour, minute: config.minute, daysOfWeek: config.daysOfWeek }, "Promo scheduler: started");
+}
+
+export async function restartPromoScheduler(): Promise<void> {
+  if (promoTask) { promoTask.stop(); promoTask = null; }
+  await initPromoScheduler();
 }

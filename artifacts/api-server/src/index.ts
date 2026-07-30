@@ -1,6 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { initScheduler, initBirthdayScheduler } from "./scheduler.js";
+import { initScheduler, initBirthdayScheduler, initPromoScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
 import { runMigrations } from "@workspace/db";
 import { startEventPoller } from "./routes/attendance.js";
@@ -35,6 +35,7 @@ async function start() {
     migrateDevicesFromJson().catch((err) => logger.error({ err }, "migrateDevicesFromJson failed"));
     initScheduler().catch((err) => logger.error({ err }, "initScheduler failed"));
     initBirthdayScheduler().catch((err) => logger.error({ err }, "initBirthdayScheduler failed"));
+    initPromoScheduler().catch((err) => logger.error({ err }, "initPromoScheduler failed"));
     startEventPoller(30_000); // poll every 30 s
   });
 }

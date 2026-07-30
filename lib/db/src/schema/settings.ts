@@ -22,6 +22,7 @@ export const appSettingsTable = pgTable("app_settings", {
   scheduleConfig:        jsonb("schedule_config").$type<Record<string, unknown>>(),
   birthdayConfig:        jsonb("birthday_config").$type<Record<string, unknown>>(),
   paymentConfig:         jsonb("payment_config").$type<Record<string, unknown>>(),
+  promoScheduleConfig:   jsonb("promo_schedule_config").$type<Record<string, unknown>>(),
   updatedAt:             timestamp("updated_at", { withTimezone: true }),
 });
 

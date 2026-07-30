@@ -12,7 +12,15 @@ import { db, membersTable } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember, getGymName } from "../lib/notifications.js";
 import { isSmsConfigured } from "../lib/sms.js";
 import { isEmailConfigured } from "../lib/email.js";
-import { appendLog } from "../scheduler.js";
+import {
+  appendLog,
+  readPromoScheduleConfig,
+  writePromoScheduleConfig,
+  computePromoNextRun,
+  runPromoJob,
+  restartPromoScheduler,
+  type PromoScheduleConfig,
+} from "../scheduler.js";
 
 const router = Router();
 
@@ -254,6 +262,38 @@ router.post("/marketing/send-bulk", async (req: Request, res: Response) => {
   }
 
   res.json({ results, configStatus, total: rows.length });
+});
+
+/* ── GET /api/marketing/promo-schedule ────────────────────────────────────── */
+router.get("/marketing/promo-schedule", async (_req: Request, res: Response) => {
+  const config  = await readPromoScheduleConfig();
+  const nextRun = computePromoNextRun(config);
+  res.json({ config, nextRun });
+});
+
+/* ── POST /api/marketing/promo-schedule ───────────────────────────────────── */
+router.post("/marketing/promo-schedule", async (req: Request, res: Response) => {
+  const body = req.body as Partial<PromoScheduleConfig>;
+  const current = await readPromoScheduleConfig();
+  const updated: PromoScheduleConfig = {
+    ...current,
+    ...body,
+    channels: body.channels && body.channels.length ? body.channels : current.channels,
+    daysOfWeek: Array.isArray(body.daysOfWeek) ? body.daysOfWeek : current.daysOfWeek,
+  };
+  await writePromoScheduleConfig(updated);
+  await restartPromoScheduler();
+  res.json({ config: updated, nextRun: computePromoNextRun(updated) });
+});
+
+/* ── POST /api/marketing/promo-schedule/run-now ───────────────────────────── */
+router.post("/marketing/promo-schedule/run-now", async (_req: Request, res: Response) => {
+  try {
+    const result = await runPromoJob();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Run failed" });
+  }
 });
 
 export default router;
