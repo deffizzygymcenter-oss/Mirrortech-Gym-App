@@ -56,6 +56,7 @@ export interface NotifLog {
   error?: string;
   waError?: string;
   waMessageId?: string;
+  notificationType?: string;
 }
 
 const DEFAULT_CONFIG: ScheduleConfig = {

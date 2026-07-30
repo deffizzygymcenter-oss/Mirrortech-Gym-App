@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -7,7 +7,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Mail, MessageSquare, Send, CheckCircle, XCircle, RefreshCw, Users, Clock,
   Settings, ChevronDown, ChevronUp, Loader2, History, CalendarClock, Play,
-  ToggleLeft, ToggleRight, AlertTriangle, Cake, CreditCard, Bell,
+  ToggleLeft, ToggleRight, AlertTriangle, Cake, CreditCard, Bell, Megaphone,
+  Sparkles, PartyPopper, Tag, FileText, ChevronRight,
 } from "lucide-react";
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
@@ -78,6 +79,89 @@ const DEFAULT_PAYMENT_MSG =
   "Hi {name}! 🏋️\n\nThank you for your payment at Deffizzy Gym & Fitness Center.\n\n💳 Receipt:\n• Package: {package}\n• Amount: GHS {amount}\n• Method: {method}\n• Ref: {ref}\n• Valid Until: {expiry_date}\n\nThank you for choosing Deffizzy Gym! 💪";
 
 const DEFAULT_PAYMENT_SUBJECT = "Payment Receipt — Deffizzy Gym";
+
+/* ── Bulk Promo Templates ────────────────────────────────────────────────── */
+
+interface BulkTemplate {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  subject: string;
+  message: string;
+}
+
+const BULK_TEMPLATES: BulkTemplate[] = [
+  {
+    id: "promo",
+    label: "Promo Offer",
+    icon: <Tag className="h-3.5 w-3.5" />,
+    subject: "Exclusive Offer for {name} — {gym_name}",
+    message:
+`Dear {name},
+
+We hope you are enjoying your fitness journey at {gym_name}.
+
+We are pleased to offer you an exclusive limited-time promotion on membership renewals. As a valued member, you qualify for a special discounted rate when you renew your {package} plan before the offer expires.
+
+Visit the front desk or renew online to take advantage of this offer.
+
+We look forward to continuing to support your fitness goals.
+
+Warm regards,
+The {gym_name} Team`,
+  },
+  {
+    id: "event",
+    label: "Event Announcement",
+    icon: <PartyPopper className="h-3.5 w-3.5" />,
+    subject: "Upcoming Event at {gym_name} — You're Invited, {name}!",
+    message:
+`Dear {name},
+
+We are excited to announce an upcoming event at {gym_name} and would love for you to be a part of it.
+
+Details will be shared at the front desk and on our notice board. Spaces are limited, so we encourage you to register your interest early.
+
+Thank you for being a valued member of our community. We look forward to seeing you there.
+
+Warm regards,
+The {gym_name} Team`,
+  },
+  {
+    id: "holiday",
+    label: "Holiday Greeting",
+    icon: <Sparkles className="h-3.5 w-3.5" />,
+    subject: "Warm Wishes from {gym_name} — {name}",
+    message:
+`Dear {name},
+
+On behalf of the entire team at {gym_name}, we wish you and your loved ones a joyful and restful holiday season.
+
+It has been a pleasure supporting your fitness journey this year. We look forward to continuing to help you achieve your goals in the months ahead.
+
+The gym will be open during the holiday period — details are posted at the front desk.
+
+With warm regards,
+The {gym_name} Team`,
+  },
+  {
+    id: "update",
+    label: "General Update",
+    icon: <FileText className="h-3.5 w-3.5" />,
+    subject: "Important Update from {gym_name}",
+    message:
+`Dear {name},
+
+We would like to bring to your attention an important update regarding {gym_name}.
+
+Please visit the front desk or contact our staff for full details. We value your membership and want to ensure you are always informed.
+
+Thank you for your continued support.
+
+Warm regards,
+The {gym_name} Team`,
+  },
+];
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
 
@@ -1309,16 +1393,386 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
+   BULK PROMO SECTION
+   ══════════════════════════════════════════════════════════════════════════ */
+
+type BulkAudience = "active" | "all" | "expired";
+
+interface BulkResult {
+  memberId: string; name: string;
+  emailOk?: boolean; emailError?: string;
+  smsOk?: boolean; smsError?: string;
+}
+
+function BulkPromoSection({ config }: { config: Config | null }) {
+  const [templateId, setTemplateId]   = useState<string>(BULK_TEMPLATES[0].id);
+  const [subject, setSubject]         = useState(BULK_TEMPLATES[0].subject);
+  const [message, setMessage]         = useState(BULK_TEMPLATES[0].message);
+  const [channels, setChannels]       = useState<("email" | "sms")[]>(["sms"]);
+  const [audience, setAudience]       = useState<BulkAudience>("active");
+  const [memberCount, setMemberCount] = useState<number | null>(null);
+  const [sending, setSending]         = useState(false);
+  const [results, setResults]         = useState<BulkResult[] | null>(null);
+  const [error, setError]             = useState<string | null>(null);
+  const [confirming, setConfirming]   = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Fetch audience count whenever audience filter changes
+  useEffect(() => {
+    setMemberCount(null);
+    fetch(`/api/members`)
+      .then((r) => r.json())
+      .then((data: { members?: { endDate?: string | null }[] } | { endDate?: string | null }[]) => {
+        const list: { endDate?: string | null }[] = Array.isArray(data) ? data : (data.members ?? []);
+        const today = new Date().toISOString().slice(0, 10);
+        const filtered = list.filter((m) => {
+          if (audience === "active")  return m.endDate ? m.endDate >= today : true;
+          if (audience === "expired") return m.endDate ? m.endDate < today : false;
+          return true;
+        });
+        setMemberCount(filtered.length);
+      })
+      .catch(() => {});
+  }, [audience]);
+
+  function applyTemplate(id: string) {
+    const tpl = BULK_TEMPLATES.find((t) => t.id === id);
+    if (!tpl) return;
+    setTemplateId(id);
+    setSubject(tpl.subject);
+    setMessage(tpl.message);
+  }
+
+  function insertToken(token: string) {
+    const ta = textareaRef.current;
+    if (!ta) { setMessage((m) => m + token); return; }
+    const start = ta.selectionStart ?? message.length;
+    const end   = ta.selectionEnd   ?? message.length;
+    const next  = message.slice(0, start) + token + message.slice(end);
+    setMessage(next);
+    setTimeout(() => {
+      ta.focus();
+      const pos = start + token.length;
+      ta.setSelectionRange(pos, pos);
+    }, 0);
+  }
+
+  function toggleChannel(ch: "email" | "sms") {
+    setChannels((prev) =>
+      prev.includes(ch) ? prev.filter((c) => c !== ch) : [...prev, ch],
+    );
+  }
+
+  // Sample preview — render tokens with placeholder values
+  const SAMPLE = {
+    "{name}": "Kwame Mensah",
+    "{gym_name}": config?.gymName || "Deffizzy Gym",
+    "{package}": "Monthly Premium",
+    "{employee_no}": "EMP-001",
+  };
+  const preview = (tpl: string) =>
+    Object.entries(SAMPLE).reduce(
+      (s, [k, v]) => s.replace(new RegExp(k.replace(/[{}]/g, "\\$&"), "gi"), v),
+      tpl,
+    );
+
+  async function handleSend() {
+    if (!channels.length) { setError("Select at least one channel."); return; }
+    if (!message.trim())  { setError("Message body is required."); return; }
+    setConfirming(false);
+    setSending(true);
+    setError(null);
+    setResults(null);
+    try {
+      const res = await fetch("/api/marketing/send-bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject, message, channels, audience }),
+      });
+      const data = await res.json() as { results?: BulkResult[]; error?: string };
+      if (!res.ok) throw new Error(data.error || "Send failed");
+      setResults(data.results ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Send failed");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const okCount   = results?.filter((r) =>
+    channels.every((ch) => ch === "sms" ? r.smsOk : r.emailOk)).length ?? 0;
+  const failCount = results ? results.length - okCount : 0;
+
+  const AUDIENCE_OPTS: { id: BulkAudience; label: string }[] = [
+    { id: "active",  label: "Active members" },
+    { id: "all",     label: "All members" },
+    { id: "expired", label: "Expired only" },
+  ];
+
+  return (
+    <div className="space-y-6">
+
+      {/* Template picker */}
+      <div className="space-y-2">
+        <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+          Message Template
+        </label>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          {BULK_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              onClick={() => applyTemplate(tpl.id)}
+              className={`flex items-center gap-2 px-3 py-2.5 rounded-sm border text-left transition-all ${
+                templateId === tpl.id
+                  ? "bg-primary/10 border-primary/50 text-primary"
+                  : "border-border text-muted-foreground hover:border-border/80 hover:text-foreground"
+              }`}
+            >
+              <span className={templateId === tpl.id ? "text-primary" : "text-muted-foreground"}>
+                {tpl.icon}
+              </span>
+              <span className="font-mono text-xs font-bold">{tpl.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] font-mono text-muted-foreground">
+          Templates are formal starting points — edit the subject and body freely.
+        </p>
+      </div>
+
+      {/* Compose */}
+      <div className="grid md:grid-cols-2 gap-6">
+        {/* Left — editor */}
+        <div className="space-y-4">
+          {/* Subject */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <Mail className="h-3 w-3" /> Email Subject
+            </label>
+            <Input
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Subject line…"
+              className="bg-background border-border font-mono text-sm focus-visible:border-primary"
+            />
+          </div>
+
+          {/* Message body */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+              <MessageSquare className="h-3 w-3" /> Message Body
+            </label>
+            <Textarea
+              ref={textareaRef}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              rows={12}
+              placeholder="Write your message here…"
+              className="bg-background border-border font-mono text-sm focus-visible:border-primary resize-none"
+            />
+            {/* Token pills */}
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              <span className="text-[10px] font-mono text-muted-foreground self-center">Insert:</span>
+              {["{name}", "{gym_name}", "{package}", "{employee_no}"].map((tok) => (
+                <button
+                  key={tok}
+                  onClick={() => insertToken(tok)}
+                  className="px-2 py-0.5 rounded-sm border border-primary/30 bg-primary/5 text-primary font-mono text-[10px] hover:bg-primary/10 transition-colors"
+                >
+                  {tok}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right — settings + preview */}
+        <div className="space-y-4">
+          {/* Channels */}
+          <div className="space-y-2">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+              Send Via
+            </label>
+            <div className="flex gap-2">
+              {(["sms", "email"] as const).map((ch) => {
+                const on = channels.includes(ch);
+                const disabled = ch === "sms" ? !config?.sms : !config?.email;
+                return (
+                  <button
+                    key={ch}
+                    onClick={() => !disabled && toggleChannel(ch)}
+                    title={disabled ? `${ch === "sms" ? "SMS" : "Email"} not configured` : undefined}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-sm border font-mono text-xs transition-all ${
+                      disabled
+                        ? "border-border/40 text-muted-foreground/40 cursor-not-allowed"
+                        : on
+                        ? "bg-primary/10 border-primary/50 text-primary"
+                        : "border-border text-muted-foreground hover:border-border/80"
+                    }`}
+                  >
+                    {ch === "sms" ? <MessageSquare className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+                    {ch === "sms" ? "SMS" : "Email"}
+                    {disabled && <AlertTriangle className="h-3 w-3 text-amber-400 ml-1" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Audience */}
+          <div className="space-y-2">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+              Audience
+            </label>
+            <div className="flex gap-2 flex-wrap">
+              {AUDIENCE_OPTS.map(({ id, label }) => (
+                <button
+                  key={id}
+                  onClick={() => setAudience(id)}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-sm border font-mono text-xs transition-all ${
+                    audience === id
+                      ? "bg-primary/10 border-primary/50 text-primary"
+                      : "border-border text-muted-foreground hover:border-border/80"
+                  }`}
+                >
+                  <Users className="h-3.5 w-3.5" /> {label}
+                  {audience === id && memberCount !== null && (
+                    <span className="ml-1 bg-primary/20 text-primary rounded px-1">{memberCount}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+            {memberCount !== null && (
+              <p className="text-[10px] font-mono text-muted-foreground">
+                {memberCount} member{memberCount !== 1 ? "s" : ""} will receive this message
+              </p>
+            )}
+          </div>
+
+          {/* Live preview */}
+          <div className="space-y-1.5">
+            <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+              Preview (sample member)
+            </label>
+            <div className="border border-border rounded-sm bg-card/50 p-4 space-y-2">
+              <div className="font-mono text-[10px] text-muted-foreground">
+                Subject: <span className="text-foreground">{preview(subject) || "—"}</span>
+              </div>
+              <div className="border-t border-border/50 pt-2">
+                <pre className="font-mono text-[11px] text-muted-foreground whitespace-pre-wrap leading-relaxed max-h-40 overflow-y-auto">
+                  {preview(message) || "Start typing your message…"}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2 text-xs font-mono text-destructive border border-destructive/20 bg-destructive/5 rounded-sm px-3 py-2">
+          <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" /> {error}
+        </div>
+      )}
+
+      {/* Confirm + Send */}
+      {!confirming ? (
+        <div className="flex justify-end">
+          <Button
+            onClick={() => { setError(null); setConfirming(true); }}
+            disabled={sending || !channels.length || !message.trim()}
+            className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40 gap-2"
+          >
+            <Send className="h-3.5 w-3.5" />
+            Send Bulk Message
+            {memberCount !== null && ` · ${memberCount} recipient${memberCount !== 1 ? "s" : ""}`}
+          </Button>
+        </div>
+      ) : (
+        <div className="border border-amber-400/30 bg-amber-400/5 rounded-sm p-4 space-y-3">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-mono text-xs text-foreground font-bold">Confirm bulk send</p>
+              <p className="font-mono text-[11px] text-muted-foreground">
+                This will send a personalised message to{" "}
+                <span className="text-foreground font-bold">
+                  {memberCount ?? "all"} member{memberCount !== 1 ? "s" : ""}
+                </span>{" "}
+                via {channels.join(" + ").toUpperCase()}. This cannot be undone.
+              </p>
+            </div>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => setConfirming(false)}
+              className="rounded-none border-border font-mono text-xs text-muted-foreground">
+              Cancel
+            </Button>
+            <Button onClick={() => void handleSend()} disabled={sending}
+              className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs gap-2 disabled:opacity-40">
+              {sending ? <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Sending…</> : <><Send className="h-3.5 w-3.5" /> Confirm & Send</>}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Results */}
+      {results && (
+        <div className="border border-border rounded-sm bg-card">
+          <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Send className="h-3 w-3" /> Send Results
+            </span>
+            <div className="flex items-center gap-3 font-mono text-[10px]">
+              <span className="text-primary flex items-center gap-1"><CheckCircle className="h-3 w-3" /> {okCount} sent</span>
+              {failCount > 0 && <span className="text-destructive flex items-center gap-1"><XCircle className="h-3 w-3" /> {failCount} failed</span>}
+            </div>
+          </div>
+          <ScrollArea className="h-52">
+            <div className="divide-y divide-border">
+              {results.map((r) => {
+                const ok = channels.every((ch) => ch === "sms" ? r.smsOk : r.emailOk);
+                return (
+                  <div key={r.memberId} className="flex items-center justify-between px-4 py-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${ok ? "bg-primary" : "bg-destructive"}`} />
+                      <span className="font-mono text-xs text-foreground truncate">{r.name}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[10px] font-mono text-muted-foreground flex-shrink-0">
+                      {channels.includes("sms") && (
+                        <span className={r.smsOk ? "text-primary" : "text-destructive"}>
+                          SMS {r.smsOk ? "✓" : `✗ ${r.smsError ?? ""}`}
+                        </span>
+                      )}
+                      {channels.includes("email") && (
+                        <span className={r.emailOk ? "text-primary" : "text-destructive"}>
+                          Email {r.emailOk ? "✓" : `✗ ${r.emailError ?? ""}`}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </ScrollArea>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
    MAIN TAB
    ══════════════════════════════════════════════════════════════════════════ */
 
-type Section = "birthday" | "payment" | "expiry" | "reminder";
+type Section = "birthday" | "payment" | "expiry" | "reminder" | "bulk";
 
 const SECTIONS: { id: Section; label: string; iconName: string; color: string }[] = [
   { id: "birthday",  label: "Birthday Alerts",        iconName: "cake",       color: "text-pink-400 border-pink-400/40 bg-pink-400/10" },
   { id: "payment",   label: "Payment Confirmations",  iconName: "credit-card",color: "text-primary border-primary/40 bg-primary/10" },
   { id: "expiry",    label: "Expiry Alerts",           iconName: "clock",      color: "text-destructive border-destructive/40 bg-destructive/10" },
   { id: "reminder",  label: "Reminder Blast",         iconName: "bell",       color: "text-amber-400 border-amber-400/40 bg-amber-400/10" },
+  { id: "bulk",      label: "Promos & Events",        iconName: "megaphone",  color: "text-violet-400 border-violet-400/40 bg-violet-400/10" },
 ];
 
 function SectionIcon({ name, className }: { name: string; className?: string }) {
@@ -1326,6 +1780,7 @@ function SectionIcon({ name, className }: { name: string; className?: string }) 
   if (name === "credit-card") return <CreditCard className={className} />;
   if (name === "clock")       return <Clock className={className} />;
   if (name === "bell")        return <Bell className={className} />;
+  if (name === "megaphone")   return <Megaphone className={className} />;
   return null;
 }
 
@@ -1390,10 +1845,11 @@ export default function MarketingTab() {
       </div>
 
       {/* Section content */}
-      {section === "birthday"  && <BirthdaySection config={config} />}
-      {section === "payment"   && <PaymentSection  config={config} />}
-      {section === "expiry"    && <ExpirySection   config={config} />}
-      {section === "reminder"  && <ReminderSection config={config} />}
+      {section === "birthday"  && <BirthdaySection  config={config} />}
+      {section === "payment"   && <PaymentSection   config={config} />}
+      {section === "expiry"    && <ExpirySection    config={config} />}
+      {section === "reminder"  && <ReminderSection  config={config} />}
+      {section === "bulk"      && <BulkPromoSection config={config} />}
 
       {/* Send log */}
       {showLog && (
