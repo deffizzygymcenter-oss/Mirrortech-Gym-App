@@ -26,8 +26,14 @@ interface MemberInfo {
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
 export default function RenewPage() {
-  usePackages();
+    usePackages();
 
+    useEffect(() => {
+      if (window.location.hostname.endsWith(".onrender.com")) {
+        window.location.replace("https://mirrortech-gym-app.vercel.app/renew");
+      }
+    }, []);
+    
   const [step, setStep]           = useState<Step>("lookup");
   const [phone, setPhone]         = useState("");
   const [looking, setLooking]     = useState(false);
