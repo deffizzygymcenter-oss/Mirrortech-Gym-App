@@ -6,7 +6,7 @@ import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 setAuthTokenGetter(() => localStorage.getItem("deffizzy_token"));
 
 function resolveApiUrl(): string | undefined {
-  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
+  const envUrl = ("http://localhost:8080" as string | undefined)?.replace(/\/+$/, "");
   if (envUrl) return envUrl;
 
   if (typeof window === "undefined") return undefined;
@@ -34,3 +34,4 @@ if (apiUrl) {
 }
 
 createRoot(document.getElementById("root")!).render(<App />);
+
