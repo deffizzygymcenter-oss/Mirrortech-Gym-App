@@ -1,7 +1,4 @@
 import { Router, type Request, type Response } from "express";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
 import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
 import { isEmailConfigured } from "../lib/email.js";
 import { isSmsConfigured } from "../lib/sms.js";
@@ -14,10 +11,6 @@ import {
   readPaymentConfig, writePaymentConfig,
   type ScheduleConfig, type BirthdayConfig, type PaymentConfig, type Member,
 } from "../scheduler.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "../../data");
-const SCHEDULE_FILE = path.join(DATA_DIR, "schedule-config.json");
 
 const router = Router();
 
@@ -174,20 +167,79 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
   res.json({ results });
 });
 
+/* ── POST /api/notifications/test ──────────────────────────────────────── */
+// Fires a real test SMS + email and returns the full result synchronously.
+// Body: { phone: "0241234567", email: "you@example.com" }
+router.post("/notifications/test", async (req: Request, res: Response) => {
+  const { phone, email } = req.body as { phone?: string; email?: string };
+  const { sendSms, toGhanaE164 } = await import("../lib/sms.js");
+  const { sendEmail } = await import("../lib/email.js");
+
+  const result: Record<string, unknown> = {
+    smsConfigured: isSmsConfigured(),
+    emailConfigured: isEmailConfigured(),
+    smsSender: process.env.ARKESEL_SENDER_ID || "Deffizzy",
+    brevoApiKeySet: !!process.env.BREVO_API_KEY,
+    smtpFrom: process.env.SMTP_FROM || "(not set)",
+  };
+
+  // SMS test
+  if (phone) {
+    result.phoneRaw = phone;
+    result.phoneE164 = toGhanaE164(phone);
+    if (isSmsConfigured()) {
+      try {
+        const r = await sendSms(phone, "Test SMS from Deffizzy Gym system. If you received this, SMS is working! 🎉");
+        result.smsOk = r.ok;
+        result.smsMessageId = r.messageId;
+        result.smsError = r.error;
+      } catch (e) {
+        result.smsOk = false;
+        result.smsError = (e as Error).message;
+      }
+    } else {
+      result.smsOk = false;
+      result.smsError = "ARKESEL_API_KEY not set";
+    }
+  } else {
+    result.smsSkipped = "No phone provided";
+  }
+
+  // Email test
+  if (email) {
+    if (isEmailConfigured()) {
+      try {
+        await sendEmail(email, "Test Email from Deffizzy Gym", "Test email from Deffizzy Gym system. If you received this, email is working! 🎉");
+        result.emailOk = true;
+      } catch (e) {
+        result.emailOk = false;
+        result.emailError = (e as Error).message;
+      }
+    } else {
+      result.emailOk = false;
+      result.emailError = "BREVO_API_KEY not set in environment";
+    }
+  } else {
+    result.emailSkipped = "No email provided";
+  }
+
+  res.json(result);
+});
+
 /* ── GET /api/notifications/schedule ───────────────────────────────────── */
-router.get("/notifications/schedule", (_req: Request, res: Response) => {
-  const config = readScheduleConfig();
+router.get("/notifications/schedule", async (_req: Request, res: Response) => {
+  const config = await readScheduleConfig();
   const nextRun = computeNextRun(config);
   res.json({ config, nextRun });
 });
 
 /* ── POST /api/notifications/schedule ──────────────────────────────────── */
-router.post("/notifications/schedule", (req: Request, res: Response) => {
-  const current = readScheduleConfig();
+router.post("/notifications/schedule", async (req: Request, res: Response) => {
+  const current = await readScheduleConfig();
   const updates = req.body as Partial<ScheduleConfig>;
   const updated: ScheduleConfig = { ...current, ...updates };
-  writeScheduleConfig(updated);
-  restartScheduler();
+  await writeScheduleConfig(updated);
+  await restartScheduler();
   const nextRun = computeNextRun(updated);
   res.json({ config: updated, nextRun });
 });
@@ -233,17 +285,17 @@ router.get("/notifications/birthdays", async (req: Request, res: Response) => {
 });
 
 /* ── GET  /api/notifications/birthday/schedule ─────────────────────────── */
-router.get("/notifications/birthday/schedule", (_req: Request, res: Response) => {
-  const config = readBirthdayConfig();
+router.get("/notifications/birthday/schedule", async (_req: Request, res: Response) => {
+  const config = await readBirthdayConfig();
   res.json({ config, nextRun: computeBirthdayNextRun(config) });
 });
 
 /* ── POST /api/notifications/birthday/schedule ─────────────────────────── */
-router.post("/notifications/birthday/schedule", (req: Request, res: Response) => {
-  const current = readBirthdayConfig();
+router.post("/notifications/birthday/schedule", async (req: Request, res: Response) => {
+  const current = await readBirthdayConfig();
   const updated: BirthdayConfig = { ...current, ...req.body as Partial<BirthdayConfig> };
-  writeBirthdayConfig(updated);
-  restartBirthdayScheduler();
+  await writeBirthdayConfig(updated);
+  await restartBirthdayScheduler();
   res.json({ config: updated, nextRun: computeBirthdayNextRun(updated) });
 });
 
@@ -256,15 +308,15 @@ router.post("/notifications/birthday/run-now", async (_req: Request, res: Respon
 });
 
 /* ── GET  /api/notifications/payment/config ────────────────────────────── */
-router.get("/notifications/payment/config", (_req: Request, res: Response) => {
-  res.json({ config: readPaymentConfig() });
+router.get("/notifications/payment/config", async (_req: Request, res: Response) => {
+  res.json({ config: await readPaymentConfig() });
 });
 
 /* ── POST /api/notifications/payment/config ────────────────────────────── */
-router.post("/notifications/payment/config", (req: Request, res: Response) => {
-  const current = readPaymentConfig();
+router.post("/notifications/payment/config", async (req: Request, res: Response) => {
+  const current = await readPaymentConfig();
   const updated: PaymentConfig = { ...current, ...req.body as Partial<PaymentConfig> };
-  writePaymentConfig(updated);
+  await writePaymentConfig(updated);
   res.json({ config: updated });
 });
 

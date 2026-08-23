@@ -30,6 +30,7 @@ import {
   AlertCircle,
   Loader2,
   ChevronDown,
+  Repeat,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -161,6 +162,13 @@ export function MemberHistorySheet({
   /* ── Renewals state */
   const [renewals, setRenewals] = useState<RenewalEntry[]>([]);
   const [renewLoading, setRenewLoading] = useState(false);
+  /** Bumped whenever a subscription cancel fires nearby — forces the renewals fetch to re-run */
+  const [renewRefreshKey, setRenewRefreshKey] = useState(0);
+  const [memberPaystackInfo, setMemberPaystackInfo] = useState<{
+    paystackSubscriptionCode?: string | null;
+    paystackPlanCode?: string | null;
+    paystackCustomerCode?: string | null;
+  } | null>(null);
 
   /* ── Transactions state */
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -188,7 +196,24 @@ export function MemberHistorySheet({
       .finally(() => setLoading(false));
   }, [open, target?.employeeNo]);
 
-  /* ── Fetch: renewals (lazy — only when tab selected) */
+  /* ── Listen for subscription cancellations fired by the subscriptions panel */
+  useEffect(() => {
+    if (!open || !target) return;
+    const handler = (e: Event) => {
+      const { memberId } = (e as CustomEvent<{ memberId: string }>).detail;
+      if (memberId !== (target.id ?? target.employeeNo)) return;
+      // Clear the subscription badge immediately so the UI responds at once
+      setMemberPaystackInfo((prev) =>
+        prev ? { ...prev, paystackSubscriptionCode: null } : prev,
+      );
+      // Bump the key so the renewals effect re-runs and fetches fresh data
+      setRenewRefreshKey((k) => k + 1);
+    };
+    window.addEventListener("deffizzy:subscription-cancelled", handler);
+    return () => window.removeEventListener("deffizzy:subscription-cancelled", handler);
+  }, [open, target]);
+
+  /* ── Fetch: renewals (lazy — only when tab selected, or refreshed by cancel event) */
   useEffect(() => {
     if (!open || !target || tab !== "renewals") return;
     const id = target.id ?? target.employeeNo;
@@ -196,12 +221,21 @@ export function MemberHistorySheet({
     setRenewals([]);
     fetch(`/api/members/${encodeURIComponent(id)}`)
       .then((r) => r.json())
-      .then((d: { member?: { renewalHistory?: RenewalEntry[] } }) =>
-        setRenewals(d.member?.renewalHistory ?? []),
-      )
+      .then((d: { member?: { renewalHistory?: RenewalEntry[]; paystackSubscriptionCode?: string | null; paystackPlanCode?: string | null; paystackCustomerCode?: string | null } }) => {
+        setRenewals(d.member?.renewalHistory ?? []);
+        if (d.member) {
+          setMemberPaystackInfo({
+            paystackSubscriptionCode: d.member.paystackSubscriptionCode,
+            paystackPlanCode: d.member.paystackPlanCode,
+            paystackCustomerCode: d.member.paystackCustomerCode,
+          });
+        }
+      })
       .catch(() => {})
       .finally(() => setRenewLoading(false));
-  }, [open, target?.id, target?.employeeNo, tab]);
+  // renewRefreshKey is intentionally included: bumped by the cancel event listener above
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, target?.id, target?.employeeNo, tab, renewRefreshKey]);
 
   /* ── Fetch: transactions (lazy) */
   useEffect(() => {
@@ -243,6 +277,7 @@ export function MemberHistorySheet({
       setTab("attendance");
       setApprovingId(null);
       setApproveForm({ ...EMPTY_APPROVE_FORM });
+      setMemberPaystackInfo(null);
     }
   }, [open]);
 
@@ -598,6 +633,37 @@ export function MemberHistorySheet({
           {/* ══ RENEWALS TAB ════════════════════════════════════════════════ */}
           {tab === "renewals" && (
             <div className="p-6 space-y-4">
+              {/* Paystack subscription card (shown when member has a recurring sub) */}
+              {memberPaystackInfo?.paystackSubscriptionCode && (
+                <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 space-y-2 text-xs font-mono">
+                  <div className="flex items-center gap-2 text-primary font-bold">
+                    <Repeat className="h-3.5 w-3.5" />
+                    Paystack Recurring Subscription
+                  </div>
+                  <div className="grid grid-cols-1 gap-1 text-[10px] text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted-foreground/60 w-20 flex-shrink-0">Sub Code</span>
+                      <code className="text-primary/80 truncate">{memberPaystackInfo.paystackSubscriptionCode}</code>
+                    </div>
+                    {memberPaystackInfo.paystackPlanCode && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-muted-foreground/60 w-20 flex-shrink-0">Plan Code</span>
+                        <code className="text-primary/80 truncate">{memberPaystackInfo.paystackPlanCode}</code>
+                      </div>
+                    )}
+                    {memberPaystackInfo.paystackCustomerCode && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-muted-foreground/60 w-20 flex-shrink-0">Customer</span>
+                        <code className="text-primary/80 truncate">{memberPaystackInfo.paystackCustomerCode}</code>
+                      </div>
+                    )}
+                  </div>
+                  <div className="text-[9px] text-muted-foreground/40">
+                    To cancel this subscription, use the Paystack Recurring Subscriptions panel in the Quick Sale tab.
+                  </div>
+                </div>
+              )}
+
               <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                 Renewal History · {renewals.length} {renewals.length === 1 ? "entry" : "entries"}
               </div>

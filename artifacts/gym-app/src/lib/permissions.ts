@@ -1,6 +1,6 @@
 export type TabKey =
   | "dashboard" | "onboarding" | "qr-studio" | "packages" | "group-linker"
-  | "financials" | "cash-audit" | "forecasting" | "expenses"
+  | "financials" | "cash-audit" | "forecasting" | "expenses" | "paystack-pos"
   | "access" | "attendance" | "members" | "cards"
   | "marketing" | "change-requests" | "team" | "logs" | "users";
 
@@ -48,7 +48,7 @@ export const ROLE_BADGE_COLORS: Record<RoleName, string> = {
 
 export const ALL_TABS: TabKey[] = [
   "dashboard","onboarding","qr-studio","packages","group-linker","financials",
-  "cash-audit","forecasting","expenses",
+  "cash-audit","forecasting","expenses","paystack-pos",
   "access","attendance","members",
   "cards","marketing","change-requests","team","logs","users",
 ];
@@ -63,6 +63,7 @@ export const TAB_LABELS: Record<TabKey, string> = {
   "cash-audit": "Cash Audit",
   forecasting: "Revenue Forecasting",
   expenses: "Expenses",
+  "paystack-pos": "Quick Sale (Paystack)",
   access: "Access Control",
   attendance: "Attendance",
   members: "Member Management",
@@ -75,6 +76,10 @@ export const TAB_LABELS: Record<TabKey, string> = {
 };
 
 export function canView(permissions: UserPermissions, tab: TabKey): boolean {
+  // paystack-pos is accessible to anyone with financials view access
+  if (tab === "paystack-pos") {
+    return (permissions["paystack-pos"]?.view ?? permissions["financials"]?.view) === true;
+  }
   return permissions[tab]?.view === true;
 }
 

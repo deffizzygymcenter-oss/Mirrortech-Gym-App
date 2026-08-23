@@ -83,6 +83,50 @@ async function runSchemaPatches(): Promise<void> {
     // 2026-07-17: approver tracking — members (enrollment) + renewals (JSONB) + applications
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS enrolled_by text`,
     `ALTER TABLE applications ADD COLUMN IF NOT EXISTS approved_by text`,
+    // 2026-07-17: scheduler configs moved to DB so they survive Render redeploys (ephemeral disk)
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS schedule_config jsonb`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS birthday_config jsonb`,
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS payment_config jsonb`,
+    // 2026-07-18: self-service renewal requests
+    `ALTER TABLE applications ADD COLUMN IF NOT EXISTS renewal_member_id text`,
+    // 2026-07-23: Paystack integration — member subscription tracking
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS paystack_customer_code text`,
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS paystack_subscription_code text`,
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS paystack_plan_code text`,
+    // 2026-07-23: Paystack orders table
+    `CREATE TABLE IF NOT EXISTS paystack_orders (
+      id text PRIMARY KEY,
+      reference text NOT NULL UNIQUE,
+      type text NOT NULL DEFAULT 'one_time',
+      member_id text,
+      customer_email text NOT NULL DEFAULT '',
+      customer_phone text NOT NULL DEFAULT '',
+      amount numeric(12,2) NOT NULL DEFAULT 0,
+      currency text NOT NULL DEFAULT 'GHS',
+      channel text,
+      metadata jsonb NOT NULL DEFAULT '{}',
+      status text NOT NULL DEFAULT 'pending',
+      paystack_event_id text,
+      sms_sent text NOT NULL DEFAULT 'no',
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz
+    )`,
+    // 2026-07-30: promo broadcast schedule config
+    `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS promo_schedule_config jsonb`,
+    // 2026-07-23: Staff alerts — surfaces actionable issues (e.g. duplicate Paystack subscriptions)
+    `CREATE TABLE IF NOT EXISTS staff_alerts (
+      id text PRIMARY KEY,
+      type text NOT NULL DEFAULT 'duplicate_subscription',
+      member_id text NOT NULL,
+      member_name text NOT NULL,
+      member_email text NOT NULL DEFAULT '',
+      existing_code text NOT NULL,
+      duplicate_code text NOT NULL,
+      dismissed boolean NOT NULL DEFAULT false,
+      dismissed_by text,
+      dismissed_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )`,
   ];
   for (const sql of patches) {
     await pool.query(sql);

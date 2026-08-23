@@ -41,6 +41,10 @@ export const applicationsTable = pgTable("applications", {
   primaryPayerRole:       text("primary_payer_role"),
   primaryPayerRef:        text("primary_payer_ref"),
   approvedBy:             text("approved_by"),
+  // ── Self-service renewal requests ─────────────────────────────────────────
+  // When set, this application is a renewal request for an existing member.
+  // On approval the existing member is renewed instead of a new member being created.
+  renewalMemberId:        text("renewal_member_id"),
 });
 
 export type Application = typeof applicationsTable.$inferSelect;

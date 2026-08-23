@@ -1,20 +1,19 @@
 import { useMemo, useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
 } from "recharts";
 import {
   Banknote, TrendingUp, TrendingDown, ArrowUpRight, RefreshCw,
-  Users, Activity, Filter, X, Calendar, ChevronDown, Printer,
+  Users, Activity, Filter, X, Calendar, ChevronDown, Printer, Download,
+  CreditCard, AlertOctagon, CheckCircle2, Loader2, ExternalLink,
 } from "lucide-react";
 import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAttendanceStatsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
-// Use actual stored payment data rather than guessing from package name
 function memberRevenue(m: unknown): number {
-  // paymentAmount is the total collected (already includes registrationFeeCharged).
-  // Do NOT add registrationFeeCharged again — that double-counts it.
   const r = m as Record<string, unknown>;
   return typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
 }
@@ -40,13 +39,65 @@ function getLast30Days(): { key: string; label: string }[] {
 }
 
 /* ── Types ─────────────────────────────────────────────────────────────────── */
+interface StaffAlert {
+  id: string;
+  type: string;
+  memberId: string;
+  memberName: string;
+  memberEmail: string;
+  existingCode: string;
+  duplicateCode: string;
+  dismissed: boolean;
+  dismissedBy: string | null;
+  dismissedAt: string | null;
+  createdAt: string;
+}
+
 type DatePreset = "today" | "week" | "month" | "quarter" | "year" | "all" | "custom";
 type StatusFilter = "all" | "active" | "expired";
+type MemberTypeFilter = "all" | "new" | "renewed";
 
 interface Member {
   employeeNo: string; name: string;
   packageName?: string; startDate?: string; endDate?: string; computedStatus?: string;
   primaryPayerId?: string | null; id?: string;
+}
+
+interface PaystackLedgerOrder {
+  id: string;
+  reference: string;
+  type: string;
+  memberId: string | null;
+  memberName: string;
+  customerEmail: string;
+  customerPhone: string;
+  amount: number;
+  currency: string;
+  channel: string | null;
+  packageName: string;
+  itemName: string;
+  createdAt: string;
+}
+
+/* ── Unified ledger row ────────────────────────────────────────────────────── */
+interface LedgerRow {
+  id: string;
+  source: "member" | "paystack";
+  member: string;
+  memberNo: string;
+  type: string;
+  amount: number;
+  status: string;
+  date: string;
+  enrolledAt: string;
+  paymentMethod: string;
+  paymentRef: string;
+  regFee: number;
+  isGroupPrimary: boolean;
+  joiners: { name: string; employeeNo: string; status: string }[];
+  memberType: "new" | "renewed";
+  // paystack-specific
+  channel?: string | null;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────────── */
@@ -105,6 +156,49 @@ const DATE_PRESETS: { key: DatePreset; label: string }[] = [
   { key: "custom", label: "Custom" },
 ];
 
+/* ── Channel label helper ────────────────────────────────────────────────── */
+function channelLabel(channel: string | null | undefined): string {
+  if (!channel) return "Paystack";
+  const map: Record<string, string> = {
+    card: "Card",
+    mobile_money: "MoMo",
+    bank: "Bank",
+    ussd: "USSD",
+    bank_transfer: "Bank Transfer",
+    qr: "QR",
+  };
+  return map[channel] ?? channel;
+}
+
+/* ── CSV export ──────────────────────────────────────────────────────────── */
+function exportCsv(rows: LedgerRow[]) {
+  const headers = ["Txn ID", "Source", "Member", "Package", "Amount (GHS)", "Status", "Payment Method", "Reference", "Date"];
+  const lines = rows.map((r) => [
+    r.id,
+    r.source === "paystack" ? "Paystack" : "Cash/Staff",
+    `"${r.member.replace(/"/g, '""')}"`,
+    `"${r.type.replace(/"/g, '""')}"`,
+    r.amount.toFixed(2),
+    r.status,
+    r.source === "paystack" ? channelLabel(r.channel) : r.paymentMethod,
+    r.paymentRef,
+    r.enrolledAt.slice(0, 10),
+  ].join(","));
+  const csv = [headers.join(","), ...lines].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function authHdr(): Record<string, string> {
+  const t = localStorage.getItem("deffizzy_token");
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
 /* ── Main component ─────────────────────────────────────────────────────────── */
 export default function FinancialsTab() {
   const [view, setView] = useState<"monthly" | "daily">("monthly");
@@ -115,6 +209,7 @@ export default function FinancialsTab() {
   const [customTo, setCustomTo] = useState("");
   const [packageFilter, setPackageFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [memberTypeFilter, setMemberTypeFilter] = useState<MemberTypeFilter>("all");
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: membersData, isLoading: membersLoading, refetch: refetchMembers } = useListMembers({
@@ -124,8 +219,62 @@ export default function FinancialsTab() {
     query: { queryKey: getGetAttendanceStatsQueryKey(), refetchInterval: 30000 },
   });
 
+  // Paystack ledger orders
+  const { data: paystackData, isLoading: paystackLoading, refetch: refetchPaystack } = useQuery<{ orders: PaystackLedgerOrder[]; total: number }>({
+    queryKey: ["paystack-ledger"],
+    queryFn: async () => {
+      const token = localStorage.getItem("deffizzy_token");
+      const res = await fetch("/api/paystack/orders/ledger", {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) return { orders: [], total: 0 };
+      return res.json() as Promise<{ orders: PaystackLedgerOrder[]; total: number }>;
+    },
+    refetchInterval: 30000,
+  });
+
+  // Billing alerts — all alerts including dismissed (for audit history)
+  const [alertsFilter, setAlertsFilter] = useState<"active" | "all">("active");
+  const [dismissingAlertId, setDismissingAlertId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
+  const { data: allAlertsData, isLoading: alertsLoading } = useQuery<StaffAlert[]>({
+    queryKey: ["staff-alerts-all"],
+    queryFn: async () => {
+      const res = await fetch("/api/staff-alerts?includeResolved=true", { headers: authHdr() });
+      if (!res.ok) return [];
+      const d = await res.json() as { alerts: StaffAlert[] };
+      return d.alerts;
+    },
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
+  const { mutate: dismissAlert } = useMutation({
+    mutationFn: async (id: string) => {
+      setDismissingAlertId(id);
+      const r = await fetch(`/api/staff-alerts/${id}/dismiss`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHdr() },
+      });
+      if (!r.ok) throw new Error("Dismiss failed");
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["staff-alerts"] });
+      void queryClient.invalidateQueries({ queryKey: ["staff-alerts-all"] });
+      setDismissingAlertId(null);
+    },
+    onError: () => setDismissingAlertId(null),
+  });
+
+  const allAlerts: StaffAlert[] = allAlertsData ?? [];
+  const visibleAlerts = alertsFilter === "active"
+    ? allAlerts.filter((a) => !a.dismissed)
+    : allAlerts;
+
   const allMembers: Member[] = (membersData as { members?: Member[] } | undefined)?.members ?? [];
   const attendanceStats = statsData as { checkInsToday?: number; byHour?: Record<string, number>; totalAllTime?: number } | undefined;
+  const allPaystackOrders: PaystackLedgerOrder[] = paystackData?.orders ?? [];
 
   // Resolve active date range
   const activeDateRange = useMemo(() => {
@@ -137,33 +286,52 @@ export default function FinancialsTab() {
   const packageNames = useMemo(() => {
     const names = new Set<string>();
     allMembers.forEach((m) => { if (m.packageName) names.add(m.packageName); });
+    allPaystackOrders.forEach((o) => { if (o.packageName) names.add(o.packageName); });
     return Array.from(names).sort();
-  }, [allMembers]);
+  }, [allMembers, allPaystackOrders]);
 
   // Filtered members
   const members = useMemo(() => {
     return allMembers.filter((m) => {
-      // Date filter on startDate
       if (activeDateRange && m.startDate) {
         if (m.startDate < activeDateRange.from || m.startDate > activeDateRange.to) return false;
       }
-      // Package filter
       if (packageFilter && m.packageName !== packageFilter) return false;
-      // Status filter
       if (statusFilter !== "all" && m.computedStatus !== statusFilter) return false;
+      if (memberTypeFilter !== "all") {
+        const isRenewed = Array.isArray((m as unknown as { renewalHistory?: unknown[] }).renewalHistory)
+          && ((m as unknown as { renewalHistory?: unknown[] }).renewalHistory?.length ?? 0) > 0;
+        if (memberTypeFilter === "renewed" && !isRenewed) return false;
+        if (memberTypeFilter === "new" && isRenewed) return false;
+      }
       return true;
     });
-  }, [allMembers, activeDateRange, packageFilter, statusFilter]);
+  }, [allMembers, activeDateRange, packageFilter, statusFilter, memberTypeFilter]);
+
+  // Filtered Paystack orders — date and package filter apply; status/member-type filters don't (they are payment records)
+  const filteredPaystackOrders = useMemo(() => {
+    return allPaystackOrders.filter((o) => {
+      if (activeDateRange) {
+        const dateKey = o.createdAt.slice(0, 10);
+        if (dateKey < activeDateRange.from || dateKey > activeDateRange.to) return false;
+      }
+      if (packageFilter && o.packageName !== packageFilter) return false;
+      // When statusFilter is "expired", exclude paystack rows (they are always "Paid")
+      if (statusFilter === "expired") return false;
+      return true;
+    });
+  }, [allPaystackOrders, activeDateRange, packageFilter, statusFilter]);
 
   const activeFilterCount = [
     datePreset !== "all" ? 1 : 0,
     packageFilter ? 1 : 0,
     statusFilter !== "all" ? 1 : 0,
+    memberTypeFilter !== "all" ? 1 : 0,
   ].reduce((a, b) => a + b, 0);
 
   const clearFilters = () => {
     setDatePreset("all"); setCustomFrom(""); setCustomTo("");
-    setPackageFilter(""); setStatusFilter("all");
+    setPackageFilter(""); setStatusFilter("all"); setMemberTypeFilter("all");
   };
 
   const months = getLast12Months();
@@ -179,12 +347,17 @@ export default function FinancialsTab() {
       const mk = m.startDate.slice(0, 7);
       if (buckets[mk]) { buckets[mk].revenue += memberRevenue(m); buckets[mk].newMembers += 1; }
     });
+    // Add Paystack revenue to monthly buckets
+    allPaystackOrders.forEach((o) => {
+      const mk = o.createdAt.slice(0, 7);
+      if (buckets[mk]) { buckets[mk].revenue += o.amount; }
+    });
     let running = 0;
     return months.map((m) => {
       running += buckets[m.key].newMembers;
       return { label: m.label, Revenue: buckets[m.key].revenue, "New Members": buckets[m.key].newMembers, "Active Members": running, isCurrent: m.key === thisMonth };
     });
-  }, [allMembers, months, thisMonth]);
+  }, [allMembers, allPaystackOrders, months, thisMonth]);
 
   const dailyData = useMemo(() => {
     const buckets: Record<string, number> = {};
@@ -194,8 +367,13 @@ export default function FinancialsTab() {
       const dk = m.startDate.slice(0, 10);
       if (buckets[dk] !== undefined) buckets[dk] += memberRevenue(m);
     });
+    // Add Paystack revenue to daily buckets
+    allPaystackOrders.forEach((o) => {
+      const dk = o.createdAt.slice(0, 10);
+      if (buckets[dk] !== undefined) buckets[dk] += o.amount;
+    });
     return days.map((d) => ({ label: d.label, Revenue: buckets[d.key], isToday: d.key === today }));
-  }, [allMembers, days, today]);
+  }, [allMembers, allPaystackOrders, days, today]);
 
   const hourlyData = useMemo(() => {
     const byHour = attendanceStats?.byHour ?? {};
@@ -204,16 +382,17 @@ export default function FinancialsTab() {
     }));
   }, [attendanceStats]);
 
-  // KPIs computed from FILTERED members — sub-members (primaryPayerId set) are excluded
-  // from revenue because the primary payer's payment already covers them.
+  // KPIs — member revenue from paying members (no sub-members), plus all filtered Paystack orders
   const payingMembers = useMemo(() => members.filter((m) => !m.primaryPayerId), [members]);
-  const totalRevenue = useMemo(() => payingMembers.reduce((s, m) => s + memberRevenue(m), 0), [payingMembers]);
+  const memberRevTotal = useMemo(() => payingMembers.reduce((s, m) => s + memberRevenue(m), 0), [payingMembers]);
+  const paystackRevTotal = useMemo(() => filteredPaystackOrders.reduce((s, o) => s + o.amount, 0), [filteredPaystackOrders]);
+  const totalRevenue = memberRevTotal + paystackRevTotal;
   const activeCount = useMemo(() => members.filter((m) => m.computedStatus === "active").length, [members]);
   const expiredCount = useMemo(() => members.filter((m) => m.computedStatus === "expired").length, [members]);
   const churnRate = members.length > 0 ? Math.round((expiredCount / members.length) * 100) : 0;
-  const avgRevenue = payingMembers.length > 0 ? Math.round(totalRevenue / payingMembers.length) : 0;
+  const totalEnrollments = payingMembers.length + filteredPaystackOrders.length;
+  const avgRevenue = totalEnrollments > 0 ? Math.round(totalRevenue / totalEnrollments) : 0;
 
-  // Label for the period
   const periodLabel = useMemo(() => {
     if (datePreset === "all") return `${members.length} total enrollments`;
     if (datePreset === "custom" && activeDateRange) return `${activeDateRange.from} → ${activeDateRange.to}`;
@@ -222,24 +401,23 @@ export default function FinancialsTab() {
 
   const kpis = [
     { label: "Total Revenue", value: `GH₵${totalRevenue.toLocaleString()}`, icon: TrendingUp, color: "text-primary", sub: periodLabel },
-    { label: "Avg per Enrollment", value: `GH₵${avgRevenue.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.length} enrollments in view` },
+    { label: "Avg per Enrollment", value: `GH₵${avgRevenue.toLocaleString()}`, icon: Banknote, color: "text-secondary", sub: `${members.length} member enrollments in view` },
     { label: "Churn Rate", value: `${churnRate}%`, icon: TrendingDown, color: churnRate > 20 ? "text-destructive" : "text-amber-400", sub: `${expiredCount} expired in view` },
     { label: "Active Members", value: activeCount.toString(), icon: ArrowUpRight, color: "text-amber-400", sub: `of ${members.length} in current filter` },
   ];
 
-  const transactions = useMemo(() => {
-    // Cast to include optional payment/time fields — they exist in the API response but
-    // TypeScript's project-reference resolution doesn't surface them from this package boundary.
+  // ── Build unified transaction list ─────────────────────────────────────────
+  const transactions = useMemo((): LedgerRow[] => {
     interface MemberRow {
       id: string; name: string; employeeNo: string; packageName?: string;
       startDate?: string; computedStatus: string;
       createdAt?: string; paymentMethod?: string; paymentRef?: string;
       paymentAmount?: number; registrationFeeCharged?: number | null;
       primaryPayerId?: string | null; groupId?: string | null;
+      renewalHistory?: unknown[];
     }
     const rows = (members as unknown as MemberRow[]).filter((m) => m.startDate);
 
-    // Build map: primary payer id → their joiners
     const joinersMap = new Map<string, { name: string; employeeNo: string; status: string }[]>();
     rows.filter((m) => m.primaryPayerId).forEach((m) => {
       const pid = m.primaryPayerId as string;
@@ -247,12 +425,12 @@ export default function FinancialsTab() {
       joinersMap.get(pid)!.push({ name: m.name, employeeNo: m.employeeNo, status: m.computedStatus });
     });
 
-    // Only primary payers and standalone members — sub-members are merged into their payer's row
-    return rows
+    // Member rows (primary payers and standalone)
+    const memberRows: LedgerRow[] = rows
       .filter((m) => !m.primaryPayerId)
-      .sort((a, b) => (b.createdAt ?? b.startDate ?? "").localeCompare(a.createdAt ?? a.startDate ?? ""))
       .map((m, i) => ({
         id: `TXN-${String(i + 1).padStart(3, "0")}`,
+        source: "member" as const,
         member: m.name || m.employeeNo,
         memberNo: m.employeeNo,
         type: m.packageName || "Membership",
@@ -265,10 +443,37 @@ export default function FinancialsTab() {
         regFee: m.registrationFeeCharged ?? 0,
         isGroupPrimary: !!(m.groupId && !m.primaryPayerId),
         joiners: joinersMap.get(m.id) ?? [],
+        memberType: (Array.isArray(m.renewalHistory) && m.renewalHistory.length > 0) ? "renewed" : "new" as "new" | "renewed",
       }));
-  }, [members]);
 
-  const handleRefresh = () => { refetchMembers(); refetchStats(); };
+    // Paystack rows
+    const paystackRows: LedgerRow[] = filteredPaystackOrders.map((o, i) => ({
+      id: `PSK-${String(i + 1).padStart(3, "0")}`,
+      source: "paystack" as const,
+      member: o.memberName || o.customerEmail,
+      memberNo: o.memberId ?? o.customerEmail,
+      type: o.packageName || o.itemName || "Paystack Payment",
+      amount: o.amount,
+      status: "Paid",
+      date: o.createdAt.slice(0, 10),
+      enrolledAt: o.createdAt,
+      paymentMethod: channelLabel(o.channel),
+      paymentRef: o.reference,
+      regFee: 0,
+      isGroupPrimary: false,
+      joiners: [],
+      memberType: "new" as "new" | "renewed",
+      channel: o.channel,
+    }));
+
+    // Merge and sort newest first
+    return [...memberRows, ...paystackRows].sort(
+      (a, b) => (b.enrolledAt ?? b.date).localeCompare(a.enrolledAt ?? a.date)
+    );
+  }, [members, filteredPaystackOrders]);
+
+  const isLoading = membersLoading || paystackLoading;
+  const handleRefresh = () => { refetchMembers(); refetchStats(); refetchPaystack(); };
 
   function fmtEnrolledAt(iso: string): string {
     if (!iso) return "—";
@@ -280,8 +485,9 @@ export default function FinancialsTab() {
     } catch { return iso; }
   }
 
-  function printReceipt(t: typeof transactions[number]) {
+  function printReceipt(t: LedgerRow) {
     const enrolledFmt = fmtEnrolledAt(t.enrolledAt);
+    const payMethod = t.source === "paystack" ? channelLabel(t.channel) : t.paymentMethod;
     const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Receipt</title>
 <style>
@@ -316,7 +522,6 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Date / Time</span><span>${enrolledFmt}</span></div>
   <div class="sep"></div>
   <div class="row"><span class="muted">Member</span><span class="bold">${t.member}</span></div>
-  <div class="row"><span class="muted">Member No.</span><span>${t.memberNo}</span></div>
   <div class="row"><span class="muted">Package</span><span>${t.type}</span></div>
   <div class="row"><span class="muted">Start Date</span><span>${t.date}</span></div>
   <div class="sep"></div>
@@ -324,7 +529,7 @@ export default function FinancialsTab() {
   <div class="row"><span class="muted">Registration Fee (one-time)</span><span>GH₵${Number(t.regFee).toLocaleString()}</span></div>` : `<div class="row"><span class="muted">Package Fee</span><span>GH₵${t.amount.toLocaleString()}</span></div>`}
   <div class="sep"></div>
   <div class="row big bold"><span>TOTAL PAID</span><span>GH₵${t.amount.toLocaleString()}</span></div>
-  <div class="row"><span class="muted">Payment Method</span><span>${t.paymentMethod}</span></div>
+  <div class="row"><span class="muted">Payment Method</span><span>${payMethod}</span></div>
   ${t.paymentRef !== "—" ? `<div class="row"><span class="muted">Ref / Memo</span><span>${t.paymentRef}</span></div>` : ""}
   <div class="row"><span class="muted">Status</span><span class="bold">${t.status}</span></div>
   <div class="sep"></div>
@@ -353,9 +558,13 @@ export default function FinancialsTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Financials & Ledger</h2>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking from member enrollment data</p>
+          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking — cash & Paystack transactions</p>
         </div>
         <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => exportCsv(transactions)}
+            className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+            <Download className="h-3 w-3 mr-1.5" /> Export CSV
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setShowFilters((v) => !v)}
             className={`rounded-none font-mono text-xs ${showFilters || activeFilterCount > 0 ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
             <Filter className="h-3 w-3 mr-1.5" />
@@ -366,7 +575,7 @@ export default function FinancialsTab() {
           </Button>
           <Button variant="outline" size="sm" onClick={handleRefresh}
             className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
-            <RefreshCw className={`h-3 w-3 mr-1.5 ${membersLoading ? "animate-spin" : ""}`} /> Refresh
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} /> Refresh
           </Button>
         </div>
       </div>
@@ -399,7 +608,6 @@ export default function FinancialsTab() {
                 </button>
               ))}
             </div>
-            {/* Custom date inputs */}
             {datePreset === "custom" && (
               <div className="flex gap-3 items-center pt-1">
                 <div className="flex items-center gap-2">
@@ -416,8 +624,8 @@ export default function FinancialsTab() {
             )}
           </div>
 
-          {/* Package + Status in a row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Package + Status + Member Type */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-2">
               <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
               <div className="relative">
@@ -441,6 +649,26 @@ export default function FinancialsTab() {
                           : "bg-muted text-foreground border-border"
                       : "border-border text-muted-foreground hover:border-primary/40"}`}>
                     {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Member Type</label>
+              <div className="flex gap-1.5">
+                {([
+                  { key: "all",     label: "All" },
+                  { key: "new",     label: "New" },
+                  { key: "renewed", label: "Renewed" },
+                ] as { key: MemberTypeFilter; label: string }[]).map(({ key, label }) => (
+                  <button key={key} onClick={() => setMemberTypeFilter(key)}
+                    className={`flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${memberTypeFilter === key
+                      ? key === "renewed" ? "bg-amber-400/15 text-amber-400 border-amber-400/50"
+                        : key === "new" ? "bg-primary/15 text-primary border-primary/50"
+                          : "bg-muted text-foreground border-border"
+                      : "border-border text-muted-foreground hover:border-primary/40"}`}>
+                    {label}
                   </button>
                 ))}
               </div>
@@ -469,8 +697,14 @@ export default function FinancialsTab() {
                   <button type="button" onClick={() => setStatusFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
                 </span>
               )}
+              {memberTypeFilter !== "all" && (
+                <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${memberTypeFilter === "renewed" ? "bg-amber-400/10 border-amber-400/20 text-amber-400" : "bg-primary/10 border-primary/20 text-primary"}`}>
+                  {memberTypeFilter === "renewed" ? "Renewed" : "New Member"}
+                  <button type="button" onClick={() => setMemberTypeFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
+                </span>
+              )}
               <span className="font-mono text-[10px] text-muted-foreground self-center">
-                → {members.length} of {allMembers.length} enrollments
+                → {transactions.length} transactions in view
               </span>
             </div>
           )}
@@ -490,6 +724,28 @@ export default function FinancialsTab() {
           </div>
         ))}
       </div>
+
+      {/* Paystack summary strip — only shown when there are Paystack orders */}
+      {filteredPaystackOrders.length > 0 && (
+        <div className="border border-primary/20 bg-primary/5 rounded-sm px-5 py-3 flex items-center gap-4 flex-wrap">
+          <CreditCard className="h-4 w-4 text-primary flex-shrink-0" />
+          <span className="text-xs font-mono text-primary font-bold">Paystack</span>
+          <span className="text-xs font-mono text-muted-foreground">
+            {filteredPaystackOrders.length} payment{filteredPaystackOrders.length !== 1 ? "s" : ""} · GH₵{paystackRevTotal.toLocaleString()} collected
+          </span>
+          <div className="flex gap-2 ml-auto flex-wrap">
+            {["card", "mobile_money", "bank"].map((ch) => {
+              const count = filteredPaystackOrders.filter((o) => o.channel === ch).length;
+              if (!count) return null;
+              return (
+                <span key={ch} className="text-[10px] font-mono px-2 py-0.5 rounded-sm border border-primary/20 bg-primary/10 text-primary">
+                  {channelLabel(ch)} × {count}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Main Revenue Chart — always shows full timeline regardless of filters */}
       <div className="border border-border bg-card rounded-sm">
@@ -597,45 +853,68 @@ export default function FinancialsTab() {
               filtered
             </span>
           )}
+          {filteredPaystackOrders.length > 0 && (
+            <span className="text-[10px] font-mono text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-sm flex items-center gap-1">
+              <CreditCard className="h-2.5 w-2.5" /> {filteredPaystackOrders.length} Paystack
+            </span>
+          )}
           <span className="ml-auto text-xs font-mono text-muted-foreground">{transactions.length} records</span>
         </div>
         <div className="overflow-x-auto max-h-96 overflow-y-auto">
           <table className="w-full">
             <thead className="sticky top-0 bg-card z-10">
               <tr className="border-b border-border">
-                {["Txn ID", "Member", "Package", "Amount", "Status", "Enrolled", ""].map((h) => (
+                {["Txn ID", "Member", "Package / Item", "Amount", "Method", "Status", "Enrolled", ""].map((h) => (
                   <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase">{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {membersLoading && (
-                <tr><td colSpan={7} className="p-8 text-center">
+              {isLoading && (
+                <tr><td colSpan={8} className="p-8 text-center">
                   <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
                     <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
                   </div>
                 </td></tr>
               )}
 
-              {!membersLoading && transactions.length === 0 && (
-                <tr><td colSpan={7} className="p-8 text-center text-muted-foreground font-mono text-sm">
-                  {activeFilterCount > 0 ? "No records match the current filters" : "No members enrolled yet"}
+              {!isLoading && transactions.length === 0 && (
+                <tr><td colSpan={8} className="p-8 text-center text-muted-foreground font-mono text-sm">
+                  {activeFilterCount > 0 ? "No records match the current filters" : "No transactions recorded yet"}
                 </td></tr>
               )}
               {transactions.map((t) => (
-                <tr key={t.id} className="border-b border-border/50 hover:bg-primary/5 transition-colors">
-                  <td className="p-4 font-mono text-xs text-primary align-top">{t.id}</td>
+                <tr key={t.id} className={`border-b border-border/50 hover:bg-primary/5 transition-colors ${t.source === "paystack" ? "bg-primary/[0.02]" : ""}`}>
+                  <td className="p-4 font-mono text-xs text-primary align-top">
+                    {t.id}
+                    {t.source === "paystack" && (
+                      <div className="mt-1">
+                        <span className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary">
+                          <CreditCard className="h-2 w-2" /> Paystack
+                        </span>
+                      </div>
+                    )}
+                  </td>
                   <td className="p-4 text-sm text-foreground font-medium align-top">
-                    {/* Primary payer name + badge */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span>{t.member}</span>
+                      {t.source === "member" && (
+                        t.memberType === "renewed" ? (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400 flex-shrink-0">
+                            Renewed
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary flex-shrink-0">
+                            New Member
+                          </span>
+                        )
+                      )}
                       {t.isGroupPrimary && (
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">
                           Primary Payer
                         </span>
                       )}
                     </div>
-                    {/* Joiners listed below */}
                     {t.joiners.map((j) => (
                       <div key={j.employeeNo} className="flex items-center gap-1.5 mt-1.5 pl-2 border-l border-amber-400/20">
                         <span className="text-xs font-mono text-muted-foreground">{j.name}</span>
@@ -655,6 +934,18 @@ export default function FinancialsTab() {
                       <div className="text-[9px] font-mono text-muted-foreground/50 font-normal mt-0.5">
                         covers {t.joiners.length + 1} member{t.joiners.length + 1 !== 1 ? "s" : ""}
                       </div>
+                    )}
+                  </td>
+                  <td className="p-4 text-xs font-mono text-muted-foreground align-top">
+                    {t.source === "paystack" ? (
+                      <div>
+                        <span className="text-foreground">{channelLabel(t.channel)}</span>
+                        <div className="text-[9px] text-muted-foreground/60 mt-0.5 max-w-[120px] truncate" title={t.paymentRef}>
+                          {t.paymentRef}
+                        </div>
+                      </div>
+                    ) : (
+                      t.paymentMethod
                     )}
                   </td>
                   <td className="p-4 align-top">
@@ -677,6 +968,156 @@ export default function FinancialsTab() {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* ── Billing Alerts ────────────────────────────────────────────────── */}
+      <div className="border border-border rounded-sm bg-card mt-6">
+        {/* Section header */}
+        <div className="p-5 border-b border-border flex items-center gap-2 flex-wrap">
+          <AlertOctagon className="h-4 w-4 text-destructive" />
+          <span className="font-display font-bold text-destructive tracking-wider uppercase text-sm">Billing Alerts</span>
+          {allAlerts.filter((a) => !a.dismissed).length > 0 && (
+            <span className="text-[10px] font-mono text-destructive bg-destructive/10 border border-destructive/30 px-2 py-0.5 rounded-sm">
+              {allAlerts.filter((a) => !a.dismissed).length} active
+            </span>
+          )}
+          {/* Filter toggle */}
+          <div className="ml-auto flex items-center gap-1 border border-border rounded-sm overflow-hidden">
+            {(["active", "all"] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setAlertsFilter(f)}
+                className={`px-3 py-1.5 text-[10px] font-mono tracking-wider transition-colors ${
+                  alertsFilter === f
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f === "active" ? "ACTIVE" : "ALL (INCL. DISMISSED)"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Alert table */}
+        <div className="overflow-x-auto">
+          {alertsLoading ? (
+            <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs p-8">
+              <Loader2 className="h-3 w-3 animate-spin" /> Loading alerts…
+            </div>
+          ) : visibleAlerts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-2 py-10 text-muted-foreground font-mono text-sm">
+              <CheckCircle2 className="h-5 w-5 text-primary/50" />
+              {alertsFilter === "active" ? "No active billing alerts — all clear" : "No billing alerts recorded yet"}
+            </div>
+          ) : (
+            <table className="w-full">
+              <thead className="sticky top-0 bg-card z-10">
+                <tr className="border-b border-border">
+                  {["Member", "Existing Sub (keep)", "Duplicate Sub (cancel)", "Detected", "Status", ""].map((h) => (
+                    <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase whitespace-nowrap">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleAlerts.map((alert) => (
+                  <tr
+                    key={alert.id}
+                    className={`border-b border-border/50 transition-colors ${
+                      alert.dismissed ? "opacity-50" : "hover:bg-destructive/5"
+                    }`}
+                  >
+                    {/* Member */}
+                    <td className="p-4 align-top">
+                      <div className="text-sm font-medium text-foreground">{alert.memberName}</div>
+                      {alert.memberEmail && (
+                        <div className="text-[10px] font-mono text-muted-foreground mt-0.5">{alert.memberEmail}</div>
+                      )}
+                      <div className="text-[10px] font-mono text-muted-foreground/50 mt-0.5">ID: {alert.memberId}</div>
+                    </td>
+
+                    {/* Existing code */}
+                    <td className="p-4 align-top">
+                      <code className="text-xs font-mono text-amber-400 bg-amber-400/10 px-2 py-1 rounded-sm border border-amber-400/20 whitespace-nowrap">
+                        {alert.existingCode}
+                      </code>
+                    </td>
+
+                    {/* Duplicate code */}
+                    <td className="p-4 align-top">
+                      <div className="flex items-start gap-1.5 flex-col">
+                        <code className="text-xs font-mono text-destructive bg-destructive/10 px-2 py-1 rounded-sm border border-destructive/20 whitespace-nowrap">
+                          {alert.duplicateCode}
+                        </code>
+                        <a
+                          href="https://dashboard.paystack.com/#/subscriptions"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[9px] font-mono text-primary/60 hover:text-primary underline underline-offset-2 inline-flex items-center gap-0.5"
+                        >
+                          Cancel in Paystack <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                    </td>
+
+                    {/* Detected date */}
+                    <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap align-top">
+                      {new Date(alert.createdAt).toLocaleString()}
+                    </td>
+
+                    {/* Status */}
+                    <td className="p-4 align-top">
+                      {alert.dismissed ? (
+                        <div>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-sm border border-border bg-muted/30 text-muted-foreground">
+                            <CheckCircle2 className="h-3 w-3" /> Dismissed
+                          </span>
+                          {alert.dismissedBy && (
+                            <div className="text-[9px] font-mono text-muted-foreground/50 mt-1">
+                              by {alert.dismissedBy}
+                              {alert.dismissedAt && ` · ${new Date(alert.dismissedAt).toLocaleDateString()}`}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-sm border border-destructive/40 bg-destructive/10 text-destructive">
+                          <span className="w-1.5 h-1.5 rounded-full bg-destructive animate-pulse" />
+                          Action Required
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Dismiss action */}
+                    <td className="p-4 align-top">
+                      {!alert.dismissed && (
+                        <button
+                          onClick={() => dismissAlert(alert.id)}
+                          disabled={dismissingAlertId === alert.id}
+                          className="flex items-center gap-1 text-[10px] font-mono px-2.5 py-1.5 rounded-sm border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors disabled:opacity-50 whitespace-nowrap"
+                        >
+                          {dismissingAlertId === alert.id
+                            ? <Loader2 className="h-3 w-3 animate-spin" />
+                            : <X className="h-3 w-3" />
+                          }
+                          DISMISS
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {alertsFilter === "active" && allAlerts.filter((a) => a.dismissed).length > 0 && (
+          <div className="px-5 py-3 border-t border-border text-[10px] font-mono text-muted-foreground/50 flex items-center gap-1">
+            <span>{allAlerts.filter((a) => a.dismissed).length} dismissed alert{allAlerts.filter((a) => a.dismissed).length !== 1 ? "s" : ""} hidden —</span>
+            <button onClick={() => setAlertsFilter("all")} className="underline underline-offset-2 hover:text-muted-foreground transition-colors">
+              show all
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

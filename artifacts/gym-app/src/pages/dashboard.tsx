@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
 import { useAttendanceNotifications } from "@/hooks/use-attendance-notifications";
 import ExpiryAlertBanner, { useExpiringMembers } from "@/components/dashboard/expiry-alert-banner";
+import DuplicateSubscriptionAlertBanner from "@/components/dashboard/duplicate-subscription-alert-banner";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
 import OverviewTab from "@/components/dashboard/overview-tab";
 import MembersTab from "@/components/dashboard/members-tab";
@@ -17,6 +18,7 @@ import CashAuditTab from "@/components/dashboard/cash-audit-tab";
 import ForecastingTab from "@/components/dashboard/forecasting-tab";
 import MarketingTab from "@/components/dashboard/marketing-tab";
 import GroupLinkerTab from "@/components/dashboard/group-linker-tab";
+import PaystackPosTab from "@/components/dashboard/paystack-pos-tab";
 
 /* ── Tab error boundary — prevents a crash in one tab from blanking the whole page ── */
 interface TabErrorBoundaryState { hasError: boolean; error: string }
@@ -62,7 +64,7 @@ import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
   TrendingUp, LockOpen, UserCheck, Users, Megaphone, ClipboardList,
   ShieldCheck, Terminal, Camera, ChevronRight, KeyRound, Loader2,
-  Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt, Link2,
+  Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt, Link2, CreditCard,
 } from "lucide-react";
 
 const NAV_SECTIONS = [
@@ -83,6 +85,7 @@ const NAV_SECTIONS = [
       { value: "cash-audit", label: "Cash Audit", Icon: Wallet },
       { value: "forecasting", label: "Revenue Forecasting", Icon: TrendingUp },
       { value: "expenses", label: "Expenses", Icon: Receipt },
+      { value: "paystack-pos", label: "Quick Sale", Icon: CreditCard },
     ],
   },
   {
@@ -368,6 +371,7 @@ export default function Dashboard() {
             style={{ background: "radial-gradient(ellipse at top right, rgba(245,158,11,0.04) 0%, transparent 70%)" }}
           />
 
+          <DuplicateSubscriptionAlertBanner />
           <ExpiryAlertBanner onNavigateToMembers={() => setActiveTab("members")} />
 
           <div className="p-4 md:p-6 lg:p-8 relative z-10">
@@ -389,6 +393,7 @@ export default function Dashboard() {
             {activeTab === "users" && <UsersTab />}
             {activeTab === "expenses" && <ExpensesTab />}
             {activeTab === "group-linker" && <GroupLinkerTab />}
+            {activeTab === "paystack-pos" && <PaystackPosTab />}
           </div>
         </div>
       </div>

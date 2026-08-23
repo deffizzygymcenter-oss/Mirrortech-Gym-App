@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
+import type { IncomingMessage } from "http";
 import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -35,7 +36,13 @@ app.use(cors({
   methods: ["GET","POST","PUT","PATCH","DELETE","OPTIONS"],
   allowedHeaders: ["Content-Type","Authorization"],
 }));
-app.use(express.json({ limit: "15mb" }));
+// Store raw body on req for Paystack webhook HMAC-SHA512 signature verification
+app.use(express.json({
+  limit: "15mb",
+  verify: (req: IncomingMessage & { rawBody?: Buffer }, _res, buf) => {
+    (req as { rawBody?: Buffer }).rawBody = buf;
+  },
+}));
 app.use(express.urlencoded({ extended: true }));
 
 // Serve static assets (e.g. terms-and-conditions.png) at /api/<filename>

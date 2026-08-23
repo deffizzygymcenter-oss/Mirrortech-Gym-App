@@ -12,7 +12,15 @@ import { db, membersTable } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember, getGymName } from "../lib/notifications.js";
 import { isSmsConfigured } from "../lib/sms.js";
 import { isEmailConfigured } from "../lib/email.js";
-import { appendLog } from "../scheduler.js";
+import {
+  appendLog,
+  readPromoScheduleConfig,
+  writePromoScheduleConfig,
+  computePromoNextRun,
+  runPromoJob,
+  restartPromoScheduler,
+  type PromoScheduleConfig,
+} from "../scheduler.js";
 
 const router = Router();
 
@@ -135,6 +143,157 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
   }
 
   res.json({ results, configStatus });
+});
+
+/* ── POST /api/marketing/send-bulk ───────────────────────────────────────── */
+/**
+ * Sends a personalised promotional / event message to a bulk audience.
+ *
+ * Body fields:
+ *   subject   — email subject line (may include {name}, {gym_name}, {package})
+ *   message   — body text (same tokens)
+ *   channels  — ["sms"] | ["email"] | ["sms","email"]
+ *   audience  — "all" | "active" | "expired"  (default "active")
+ *
+ * Tokens available in subject & message:
+ *   {name}        member's full name
+ *   {gym_name}    gym display name from settings
+ *   {package}     current package name
+ *   {employee_no} member ID / badge number
+ */
+router.post("/marketing/send-bulk", async (req: Request, res: Response) => {
+  const {
+    subject = "A Message from {gym_name}",
+    message = "",
+    channels = ["sms"] as ("email" | "sms")[],
+    audience = "active",
+  } = req.body as {
+    subject?: string;
+    message?: string;
+    channels?: ("email" | "sms")[];
+    audience?: "all" | "active" | "expired";
+  };
+
+  if (!message.trim()) {
+    return void res.status(400).json({ error: "message is required" });
+  }
+
+  const gymName = await getGymName();
+  const configStatus = {
+    sms: isSmsConfigured(),
+    email: isEmailConfigured(),
+    gymName,
+  };
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Load and filter members by audience
+  const allRows = await db.select().from(membersTable);
+  const rows = allRows.filter((m) => {
+    if (audience === "active") return m.endDate ? m.endDate >= today : true;
+    if (audience === "expired") return m.endDate ? m.endDate < today : false;
+    return true; // "all"
+  });
+
+  const results: {
+    memberId: string;
+    name: string;
+    emailOk?: boolean;
+    emailError?: string;
+    smsOk?: boolean;
+    smsError?: string;
+  }[] = [];
+
+  for (const row of rows) {
+    const member: RenewalMember = {
+      id: row.id,
+      employeeNo: row.employeeNo,
+      name: row.name,
+      phone: row.phone,
+      email: row.email,
+      packageName: row.packageName,
+      startDate: row.startDate,
+      endDate: row.endDate,
+    };
+
+    const rendered = (tpl: string) =>
+      tpl
+        .replace(/\{name\}/gi,        member.name || "Member")
+        .replace(/\{package\}/gi,     member.packageName || "membership")
+        .replace(/\{employee_no\}/gi, member.employeeNo || "")
+        .replace(/\{gym_name\}/gi,    gymName);
+
+    const renderedSubject = rendered(subject);
+    const renderedBody    = rendered(message);
+
+    const result = await sendRenewalReminder(member, channels, renderedSubject, renderedBody);
+
+    const oks = [
+      channels.includes("email") ? result.emailOk : undefined,
+      channels.includes("sms")   ? result.smsOk   : undefined,
+    ].filter((v) => v !== undefined) as boolean[];
+    const allOk   = oks.length > 0 && oks.every(Boolean);
+    const allFail = oks.length > 0 && oks.every((ok) => !ok);
+
+    await appendLog({
+      id: `bulk-${Date.now()}-${member.id}`,
+      memberId: member.id,
+      memberName: member.name,
+      channels,
+      sentAt: new Date().toISOString(),
+      status: allOk ? "ok" : allFail ? "failed" : "partial",
+      emailOk: result.emailOk,
+      error: result.emailError ?? result.smsError,
+      waOk: result.smsOk,
+      waError: result.smsError,
+      notificationType: "bulk_promo",
+    });
+
+    results.push({
+      memberId: result.memberId,
+      name: result.name,
+      emailOk: result.emailOk,
+      emailError: result.emailError,
+      smsOk: result.smsOk,
+      smsError: result.smsError,
+    });
+
+    await new Promise((r) => setTimeout(r, 200));
+  }
+
+  res.json({ results, configStatus, total: rows.length });
+});
+
+/* ── GET /api/marketing/promo-schedule ────────────────────────────────────── */
+router.get("/marketing/promo-schedule", async (_req: Request, res: Response) => {
+  const config  = await readPromoScheduleConfig();
+  const nextRun = computePromoNextRun(config);
+  res.json({ config, nextRun });
+});
+
+/* ── POST /api/marketing/promo-schedule ───────────────────────────────────── */
+router.post("/marketing/promo-schedule", async (req: Request, res: Response) => {
+  const body = req.body as Partial<PromoScheduleConfig>;
+  const current = await readPromoScheduleConfig();
+  const updated: PromoScheduleConfig = {
+    ...current,
+    ...body,
+    channels: body.channels && body.channels.length ? body.channels : current.channels,
+    daysOfWeek: Array.isArray(body.daysOfWeek) ? body.daysOfWeek : current.daysOfWeek,
+  };
+  await writePromoScheduleConfig(updated);
+  await restartPromoScheduler();
+  res.json({ config: updated, nextRun: computePromoNextRun(updated) });
+});
+
+/* ── POST /api/marketing/promo-schedule/run-now ───────────────────────────── */
+router.post("/marketing/promo-schedule/run-now", async (_req: Request, res: Response) => {
+  try {
+    const result = await runPromoJob();
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : "Run failed" });
+  }
 });
 
 export default router;
