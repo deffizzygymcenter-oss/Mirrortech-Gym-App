@@ -174,6 +174,62 @@ export class HikvisionClient {
     });
   }
 
+
+    /** Like _request but preserves binary face-picture responses. */
+    _binaryRequest(
+      method: string,
+      reqPath: string,
+      body: unknown = null,
+    ): Promise<{ status: number; buffer: Buffer; contentType: string }> {
+      return new Promise((resolve, reject) => {
+        const transport = this.protocol === "https" ? https : http;
+        const bodyStr = body ? JSON.stringify(body) : "";
+        const baseHeaders: Record<string, string | number> = {
+          "Content-Type": "application/json",
+          Accept: "*/*",
+        };
+        if (bodyStr) baseHeaders["Content-Length"] = Buffer.byteLength(bodyStr);
+        const options = {
+          hostname: this.host, port: this.port, path: reqPath, method,
+          timeout: this.timeout, rejectUnauthorized: false,
+          headers: { ...baseHeaders },
+        };
+        const collectBuffer = (res: any) =>
+          new Promise<{ status: number; buffer: Buffer; contentType: string }>((done) => {
+            const chunks: Buffer[] = [];
+            res.on("data", (chunk: unknown) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string)));
+            res.on("end", () => done({
+              status: res.statusCode ?? 0,
+              buffer: Buffer.concat(chunks),
+              contentType: String(res.headers?.["content-type"] ?? ""),
+            }));
+          });
+        const req1 = transport.request(options, (res1: any) => {
+          if (res1.statusCode === 401) {
+            const wwwAuth = res1.headers["www-authenticate"];
+            if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
+            res1.resume();
+            const authParams = this._parseWWWAuth(Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth);
+            const authHeader = this._buildDigestAuth(method, reqPath, authParams);
+            const req2 = transport.request(
+              { ...options, headers: { ...baseHeaders, Authorization: authHeader } },
+              (res2: any) => { collectBuffer(res2).then(resolve).catch(reject); },
+            );
+            req2.on("error", reject);
+            req2.on("timeout", () => { req2.destroy(); reject(new Error("Request timed out")); });
+            if (bodyStr) req2.write(bodyStr);
+            req2.end();
+          } else {
+            collectBuffer(res1).then(resolve).catch(reject);
+          }
+        });
+        req1.on("error", reject);
+        req1.on("timeout", () => { req1.destroy(); reject(new Error("Request timed out")); });
+        if (bodyStr) req1.write(bodyStr);
+        req1.end();
+      });
+    }
+    
   async getDeviceInfo(): Promise<HikvisionResponse> {
     return this._request("GET", "/ISAPI/System/deviceInfo", null);
   }
@@ -629,6 +685,41 @@ export class HikvisionClient {
     return lastRes as HikvisionResponse;
   }
 
+
+    /** Download an enrolled employee's face image when the terminal exposes it. */
+    async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+      try {
+        const r = await this._binaryRequest(
+          "GET",
+          "/ISAPI/Intelligent/FDLib/" + FDID + "/picture?FPID=" + encodeURIComponent(employeeNo) + "&format=json",
+        );
+        if (r.status !== 200 || r.buffer.length < 200) return undefined;
+        if (r.contentType.includes("multipart")) {
+          const boundaryMatch = r.contentType.match(/boundary=([^;]+)/i);
+          const boundary = boundaryMatch ? boundaryMatch[1].trim() : null;
+          if (boundary) {
+            const parts = r.buffer.toString("binary").split("--" + boundary);
+            for (const part of parts) {
+              if (part.includes("image/") || part.includes("application/octet")) {
+                const bodyStart = part.indexOf("\r\n\r\n");
+                if (bodyStart !== -1) {
+                  const jpeg = Buffer.from(part.slice(bodyStart + 4).replace(/\r\n--$/, ""), "binary");
+                  if (jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg.length > 200) return jpeg;
+                }
+              }
+            }
+          }
+          return undefined;
+        }
+        if ((r.contentType.includes("image") || r.contentType.includes("octet")) && r.buffer[0] === 0xff && r.buffer[1] === 0xd8) {
+          return r.buffer;
+        }
+        return undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    
   async ping(): Promise<boolean> {
     try {
       const res = await this.getDeviceInfo();
