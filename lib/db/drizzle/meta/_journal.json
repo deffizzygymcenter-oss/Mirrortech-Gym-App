@@ -29,6 +29,13 @@
       "when": 1752796800000,
       "tag": "0003_walk_in_renewal",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787443600000,
+      "tag": "0004_complete_postgres_baseline",
+      "breakpoints": true
     }
   ]
 }
