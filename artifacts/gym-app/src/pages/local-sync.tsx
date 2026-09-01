@@ -38,6 +38,13 @@ function apiHeaders(token: string | null): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
+const localSyncApiOrigin = localSyncMode ? "" : "http://127.0.0.1:18081";
+
+function localSyncUrl(path: string): string {
+  return `${localSyncApiOrigin}/api${path}`;
+}
+
 export default function LocalSyncPage() {
   const { user, token, loading: authLoading, logout } = useAuth();
   const [, setLocation] = useLocation();
@@ -53,12 +60,17 @@ export default function LocalSyncPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch("/api/local-sync/devices", { headers: apiHeaders(token) });
+      const response = await fetch(localSyncUrl("/local-sync/devices"), { headers: apiHeaders(token) });
       const data = (await response.json()) as { devices?: LocalDevice[]; error?: string };
       if (!response.ok) throw new Error(data.error || "Could not load local devices");
       setDevices(data.devices ?? []);
     } catch (err) {
-      setError((err as Error).message);
+      const message = (err as Error).message;
+      setError(
+        message === "Failed to fetch"
+          ? "The local sync helper is not reachable. Open the public gym URL on the gym front-desk PC while its local services are running."
+          : message,
+      );
     } finally {
       setLoading(false);
     }
@@ -76,7 +88,7 @@ export default function LocalSyncPage() {
     if (!token) return;
     setStatuses((current) => ({ ...current, [device.id]: { online: false } }));
     try {
-      const response = await fetch(`/api/local-sync/devices/${encodeURIComponent(device.id)}/status`, {
+      const response = await fetch(localSyncUrl(`/local-sync/devices/${encodeURIComponent(device.id)}/status`), {
         headers: apiHeaders(token),
       });
       const data = (await response.json()) as DeviceStatus;
@@ -95,7 +107,7 @@ export default function LocalSyncPage() {
     setSyncResult(null);
     setError(null);
     try {
-      const response = await fetch(`/api/local-sync/devices/${encodeURIComponent(device.id)}/push-members`, {
+      const response = await fetch(localSyncUrl(`/local-sync/devices/${encodeURIComponent(device.id)}/push-members`), {
         method: "POST",
         headers: apiHeaders(token),
       });
