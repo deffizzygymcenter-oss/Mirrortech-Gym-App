@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
@@ -11,16 +11,41 @@ import JoinPage from "@/pages/join";
 import RenewPage from "@/pages/renew";
 import StaffControl from "@/pages/staff-control";
 import LocalSyncPage from "@/pages/local-sync";
+import { useAuth } from "@/contexts/auth-context";
+import { isLocalSyncRole } from "@/lib/permissions";
+import { Loader2 } from "lucide-react";
 
 const queryClient = new QueryClient();
-const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
+function RouteLoading() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+    </div>
+  );
+}
+
+function AdminDashboardRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!user) return <Redirect to="/" />;
+  if (isLocalSyncRole(user.role)) return <Redirect to="/local-sync" />;
+  return <Dashboard />;
+}
+
+function LocalSyncRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!user) return <Redirect to="/" />;
+  if (!isLocalSyncRole(user.role)) return <Redirect to="/dashboard" />;
+  return <LocalSyncPage />;
+}
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Login} />
-      <Route path="/dashboard" component={localSyncMode ? LocalSyncPage : Dashboard} />
-      <Route path="/local-sync" component={LocalSyncPage} />
+      <Route path="/dashboard" component={AdminDashboardRoute} />
+      <Route path="/local-sync" component={LocalSyncRoute} />
       <Route path="/join" component={JoinPage} />
       <Route path="/renew" component={RenewPage} />
       <Route path="/control" component={StaffControl} />
