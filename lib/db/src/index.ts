@@ -134,6 +134,8 @@ async function runSchemaPatches(): Promise<void> {
     )`,
     // 2026-07-30: promo broadcast schedule config
     `ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS promo_schedule_config jsonb`,
+    // 2026-09-01: separate on-site Hikvision LAN port from the production port
+    `ALTER TABLE devices ADD COLUMN IF NOT EXISTS local_port integer`,
     // 2026-07-23: Staff alerts — surfaces actionable issues (e.g. duplicate Paystack subscriptions)
     `CREATE TABLE IF NOT EXISTS staff_alerts (
       id text PRIMARY KEY,
