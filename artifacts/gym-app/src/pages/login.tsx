@@ -1,7 +1,6 @@
 import { useState, useEffect, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/contexts/auth-context";
-import { isLocalSyncRole } from "@/lib/permissions";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
 
@@ -18,7 +17,7 @@ export default function Login() {
 
   /* Redirect if already logged in */
   useEffect(() => {
-    if (!loading && user) setLocation(isLocalSyncRole(user.role) ? "/local-sync" : "/dashboard");
+    if (!loading && user) setLocation("/dashboard");
   }, [loading, user, setLocation]);
 
   /* Live stats — same sources as dashboard */
@@ -66,8 +65,8 @@ export default function Login() {
     setError(null);
     setSubmitting(true);
     try {
-      const loggedInUser = await login(username.trim(), password);
-      setLocation(isLocalSyncRole(loggedInUser.role) ? "/local-sync" : "/dashboard");
+      await login(username.trim(), password);
+      setLocation("/dashboard");
     } catch (err) {
       setError((err as Error).message || "Login failed");
     } finally {
