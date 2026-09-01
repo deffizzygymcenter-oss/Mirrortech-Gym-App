@@ -22,6 +22,10 @@ export interface AuthUser {
   permissions: UserPermissions;
 }
 
+export function isLocalSyncRole(role: string | undefined): boolean {
+  return role === "frontDesk" || role === "cashier";
+}
+
 export const ROLE_LABELS: Record<RoleName, string> = {
   admin: "Administrator",
   manager: "Manager",
