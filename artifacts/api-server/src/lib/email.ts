@@ -9,8 +9,12 @@
 
 const BREVO_API = "https://api.brevo.com/v3/smtp/email";
 
+function outboundMessagesEnabled(): boolean {
+  return process.env.OUTBOUND_MESSAGES_ENABLED !== "false";
+}
+
 export function isEmailConfigured(): boolean {
-  return !!process.env.BREVO_API_KEY;
+  return outboundMessagesEnabled() && !!process.env.BREVO_API_KEY;
 }
 
 function sender(): { name: string; email: string } {
@@ -51,6 +55,9 @@ async function sendBrevoEmail(opts: {
   text: string;
   attachments?: BrevoAttachment[];
 }): Promise<void> {
+  if (!outboundMessagesEnabled()) {
+    throw new Error("Outbound email is disabled in this environment");
+  }
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) throw new Error("BREVO_API_KEY not configured");
   if (!opts.to || !opts.to.includes("@")) throw new Error("Invalid email address");
