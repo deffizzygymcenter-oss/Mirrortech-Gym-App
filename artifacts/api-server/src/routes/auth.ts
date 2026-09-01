@@ -2,9 +2,13 @@ import { Router, type Request, type Response } from "express";
 import {
   findByUsername, findById, getEffectivePermissions, touchLastLogin,
 } from "../lib/users.js";
-import { verifyPassword, signToken, decodeToken } from "../lib/auth.js";
+import { verifyPassword, signToken, decodeToken, isLocalSyncRole } from "../lib/auth.js";
 
 const router = Router();
+
+function localSyncLoginAllowed(role: string): boolean {
+  return process.env.LOCAL_SYNC_ONLY !== "true" || isLocalSyncRole(role);
+}
 
 /* POST /api/auth/login */
 router.post("/auth/login", async (req: Request, res: Response) => {
@@ -16,6 +20,10 @@ router.post("/auth/login", async (req: Request, res: Response) => {
   const user = await findByUsername(username.trim().toLowerCase());
   if (!user || user.status !== "active") {
     res.status(401).json({ error: "Invalid credentials" });
+    return;
+  }
+  if (!localSyncLoginAllowed(user.role)) {
+    res.status(403).json({ error: "This workstation is reserved for cashier and front desk sync." });
     return;
   }
   if (!verifyPassword(password, user.passwordHash)) {
@@ -36,6 +44,10 @@ router.get("/auth/me", async (req: Request, res: Response) => {
   if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
   const user = await findById(payload.userId);
   if (!user || user.status !== "active") { res.status(401).json({ error: "User not found or inactive" }); return; }
+  if (!localSyncLoginAllowed(user.role)) {
+    res.status(403).json({ error: "This workstation is reserved for cashier and front desk sync." });
+    return;
+  }
   const permissions = getEffectivePermissions(user);
   res.json({ userId: user.id, username: user.username, name: user.name, role: user.role, permissions });
 });
