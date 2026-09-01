@@ -11,6 +11,7 @@ import JoinPage from "@/pages/join";
 import RenewPage from "@/pages/renew";
 import StaffControl from "@/pages/staff-control";
 import LocalSyncPage from "@/pages/local-sync";
+import TransactionsPage from "@/pages/transactions";
 import { useAuth } from "@/contexts/auth-context";
 import { isLocalSyncRole } from "@/lib/permissions";
 import { Loader2 } from "lucide-react";
@@ -39,12 +40,20 @@ function LocalSyncRoute() {
   return <LocalSyncPage />;
 }
 
+function TransactionsRoute() {
+  const { user, loading } = useAuth();
+  if (loading) return <RouteLoading />;
+  if (!user) return <Redirect to="/" />;
+  return <TransactionsPage />;
+}
+
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Login} />
       <Route path="/dashboard" component={DashboardRoute} />
       <Route path="/local-sync" component={LocalSyncRoute} />
+      <Route path="/transactions" component={TransactionsRoute} />
       <Route path="/join" component={JoinPage} />
       <Route path="/renew" component={RenewPage} />
       <Route path="/control" component={StaffControl} />
