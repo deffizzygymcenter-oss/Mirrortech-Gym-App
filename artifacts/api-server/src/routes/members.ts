@@ -59,7 +59,7 @@ function requireStaff(req: Request, res: Response, next: NextFunction): void {
   next();
 }
 
-/** Front Desk can view members, but Member Management itself is read-only. */
+/** Front Desk can view members, with the separate phone-only update exception. */
 function requireMemberManagementWrite(req: Request, res: Response, next: NextFunction): void {
   const auth = req.headers.authorization;
   if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
@@ -69,6 +69,28 @@ function requireMemberManagementWrite(req: Request, res: Response, next: NextFun
     res.status(403).json({ error: "Front Desk Member Management is view-only" });
     return;
   }
+  next();
+}
+
+export function isPhoneOnlyMemberPatch(body: unknown): boolean {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const keys = Object.keys(body);
+  return keys.length === 1 && keys[0] === "phone" && typeof (body as { phone?: unknown }).phone === "string";
+}
+
+function requireMemberUpdate(req: Request, res: Response, next: NextFunction): void {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
+
+  if (isFrontDeskRole(payload.role)) {
+    if (!isPhoneOnlyMemberPatch(req.body)) {
+      res.status(403).json({ error: "Front Desk may update only the member phone number" });
+      return;
+    }
+  }
+
   next();
 }
 
@@ -464,7 +486,7 @@ router.post("/members", async (req: Request, res: Response) => {
 });
 
 /* ── Update ─────────────────────────────────────────────────────────────── */
-router.put("/members/:id", requireMemberManagementWrite, async (req: Request, res: Response) => {
+router.put("/members/:id", requireMemberUpdate, async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));
   if (!row) return void res.status(404).json({ error: "Not found" });
   const allowed = ["name","phone","email","emergencyName","emergencyPhone","packageName",
