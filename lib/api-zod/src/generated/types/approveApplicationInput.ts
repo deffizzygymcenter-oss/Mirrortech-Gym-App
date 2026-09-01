@@ -18,6 +18,4 @@ export interface ApproveApplicationInput {
   paymentAmount?: number;
   /** @nullable */
   paymentRef?: string | null;
-  /** @nullable */
-  registrationFeeCharged?: number | null;
 }
