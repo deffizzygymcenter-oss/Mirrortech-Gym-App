@@ -126,3 +126,11 @@ CREATE TABLE "notification_logs" (
 	"wa_ok" boolean,
 	"error" text
 );
+--> statement-breakpoint
+CREATE TABLE "app_settings" (
+	"id" text PRIMARY KEY DEFAULT 'global' NOT NULL,
+	"registration_fee" numeric(12, 2) DEFAULT '200' NOT NULL,
+	"gym_name" text DEFAULT '' NOT NULL,
+	"whatsapp_template_name" text DEFAULT '' NOT NULL,
+	"updated_at" timestamp with time zone
+);
