@@ -1,21 +1,29 @@
 /**
  * PM2 Ecosystem config for iSHIELD Gym PC (local).
  *
- * One-time setup — set these in an elevated (admin) PowerShell, then
- * close and reopen your terminal before running pm2 commands:
+ * The gym PC runs the restricted front-desk API, local frontend, and the
+ * Hikvision tunnel. The API is loopback-only and has no background workers.
  *
- *   [System.Environment]::SetEnvironmentVariable("DATABASE_URL", "<neon-url>", "Machine")
- *   [System.Environment]::SetEnvironmentVariable("SESSION_SECRET", "<random-string>", "Machine")
- *
- * Build the API server once before starting (or after any git pull):
- *   node artifacts\api-server\build.mjs
- *
- * Start everything:
+ * Start everything from C:\ishield:
  *   pm2 start ecosystem.config.cjs
  *   pm2 save
  */
 module.exports = {
   apps: [
+    {
+      name: "ishield-api",
+      script: "node",
+      args: "start-api-win.mjs",
+      cwd: "C:\\ishield",
+      env: {
+        PORT: "8080",
+        API_BIND_HOST: "127.0.0.1",
+        LOCAL_SYNC_ONLY: "true",
+        HIKVISION_LOCAL_MODE: "true",
+        BACKGROUND_WORKERS_ENABLED: "false",
+        NODE_ENV: "production",
+      },
+    },
     {
       name: "ishield-web",
       script: "node",
@@ -24,17 +32,15 @@ module.exports = {
       env: {
         PORT: "3000",
         API_PORT: "8080",
-        BASE_PATH: "/",
         NODE_ENV: "production",
       },
     },
     {
-      name: "ishield-api",
-      script: "node",
-      args: "start-api-win.mjs",
+      name: "ishield-tunnel",
+      script: "C:\\ishield\\ngrok.exe",
+      args: "http 192.168.0.118:80 --url=hardwired-esquire-yapping.ngrok-free.dev",
       cwd: "C:\\ishield",
       env: {
-        PORT: "8080",
         NODE_ENV: "production",
       },
     },
