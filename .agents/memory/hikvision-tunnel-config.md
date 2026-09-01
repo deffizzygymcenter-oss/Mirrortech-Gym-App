@@ -22,7 +22,7 @@ The Render cloud API (and the local gym PC API) cannot reach `192.168.0.122` dir
   "apps": [{
     "name": "ishield-tunnel",
     "script": "C:\\Users\\iSHIELD\\AppData\\Local\\Microsoft\\WinGet\\Links\\ngrok.exe",
-    "args": "http 192.168.0.122:80 --domain=croak-uselessly-habitat.ngrok-free.dev --authtoken 3FzhE8GDWZd8FJahLE3px1GDlTi_7PF4ws9W71PPw5phwDDDk",
+   "args": "http <device-lan-ip>:80 --domain=<approved-ngrok-host> --authtoken <registered-locally; never store the token here>",
     "exec_mode": "fork",
     "watch": false
   }]
