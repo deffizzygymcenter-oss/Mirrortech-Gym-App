@@ -29,3 +29,7 @@ export function decodeToken(token: string): TokenPayload | null {
     return null;
   }
 }
+
+export function isLocalSyncRole(role: string | undefined): boolean {
+  return role === "cashier" || role === "frontDesk";
+}
