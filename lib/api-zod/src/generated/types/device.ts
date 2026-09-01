@@ -16,5 +16,7 @@ export interface Device {
   protocol?: string;
   /** Optional local LAN IP for on-site direct access when cloud link is down */
   localIp?: string;
+  /** Optional local LAN port; defaults to the device port */
+  localPort?: number;
   addedAt?: string;
 }
