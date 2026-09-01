@@ -40,21 +40,38 @@ Write-Host "Gym PC commit: $LocalCommit"
 Write-Host "Local sync API: http://127.0.0.1:8080"
 Write-Host "Tunnel: $TunnelDomain -> $DeviceHost`:80"
 
+Write-Host "`nInstalling locked workspace dependencies..."
+pnpm install --frozen-lockfile
+if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed with exit code $LASTEXITCODE" }
+
 Write-Host "`nBuilding the local sync API..."
 pnpm run build:api
+if ($LASTEXITCODE -ne 0) { throw "Local sync API build failed with exit code $LASTEXITCODE" }
 
 Write-Host "`nBuilding the frontend for local sync..."
 $env:VITE_LOCAL_SYNC_MODE = "true"
 $env:BASE_PATH = "/"
-pnpm --filter @workspace/gym-app run build
-Remove-Item Env:VITE_LOCAL_SYNC_MODE -ErrorAction SilentlyContinue
-Remove-Item Env:BASE_PATH -ErrorAction SilentlyContinue
+try {
+  pnpm --filter @workspace/gym-app run build
+  if ($LASTEXITCODE -ne 0) { throw "Frontend build failed with exit code $LASTEXITCODE" }
+} finally {
+  Remove-Item Env:VITE_LOCAL_SYNC_MODE -ErrorAction SilentlyContinue
+  Remove-Item Env:BASE_PATH -ErrorAction SilentlyContinue
+}
 
 Write-Host "`nReplacing the local API, frontend, and tunnel processes..."
-pm2 delete ishield-api 2>$null
-pm2 delete ishield-web 2>$null
-pm2 delete ishield-tunnel 2>$null
+function Remove-Pm2Process($Name) {
+  try {
+    pm2 delete $Name 2>$null | Out-Null
+  } catch {
+    Write-Host "PM2 process '$Name' was not running; continuing."
+  }
+}
+Remove-Pm2Process "ishield-api"
+Remove-Pm2Process "ishield-web"
+Remove-Pm2Process "ishield-tunnel"
 pm2 start ecosystem.config.cjs --only ishield-api,ishield-web,ishield-tunnel
+if ($LASTEXITCODE -ne 0) { throw "PM2 startup failed with exit code $LASTEXITCODE" }
 pm2 save
 
 Write-Host "`nPM2 process details:"
