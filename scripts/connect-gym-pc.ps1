@@ -74,6 +74,25 @@ function Remove-Pm2Process($Name) {
     Write-Host "PM2 process '$Name' was not running; continuing."
   }
 }
+
+function Wait-ForHttp($Url, $Label, $TimeoutSec = 60) {
+  $deadline = (Get-Date).AddSeconds($TimeoutSec)
+  $lastError = $null
+  while ((Get-Date) -lt $deadline) {
+    try {
+      $response = Invoke-WebRequest -UseBasicParsing $Url -TimeoutSec 5
+      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) {
+        return $response
+      }
+      $lastError = "HTTP $($response.StatusCode)"
+    } catch {
+      $lastError = $_.Exception.Message
+    }
+    Start-Sleep -Seconds 2
+  }
+  throw "$Label did not become available at $Url within $TimeoutSec seconds. Last error: $lastError"
+}
+
 Remove-Pm2Process "ishield-api"
 Remove-Pm2Process "ishield-web"
 Remove-Pm2Process "ishield-tunnel"
@@ -87,7 +106,7 @@ pm2 show ishield-web
 pm2 show ishield-tunnel
 
 Write-Host "`nChecking local sync API..."
-$localHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18081/api/healthz" -TimeoutSec 30
+$localHealth = Wait-ForHttp "http://127.0.0.1:18081/api/healthz" "Local sync API"
 if ($localHealth.StatusCode -ne 200) { throw "Local API health check failed with HTTP $($localHealth.StatusCode)" }
 $localHealthPayload = $localHealth.Content | ConvertFrom-Json
 if ($localHealthPayload.status -ne "ok") {
@@ -95,9 +114,9 @@ if ($localHealthPayload.status -ne "ok") {
 }
 
 Write-Host "`nChecking local frontend..."
-$web = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:3000/" -TimeoutSec 15
+$web = Wait-ForHttp "http://127.0.0.1:3000/" "Local frontend"
 if ($web.StatusCode -ne 200) { throw "Frontend check failed with HTTP $($web.StatusCode)" }
-$webHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:3000/api/healthz" -TimeoutSec 30
+$webHealth = Wait-ForHttp "http://127.0.0.1:3000/api/healthz" "Frontend API proxy"
 if ($webHealth.StatusCode -ne 200) { throw "Frontend API proxy health check failed with HTTP $($webHealth.StatusCode)" }
 $webHealthPayload = $webHealth.Content | ConvertFrom-Json
 if ($webHealthPayload.status -ne "ok") {
