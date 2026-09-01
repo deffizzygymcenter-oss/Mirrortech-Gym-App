@@ -16,7 +16,7 @@ module.exports = {
       args: "start-api-win.mjs",
       cwd: "C:\\ishield",
       env: {
-        PORT: "8081",
+        PORT: "18081",
         API_BIND_HOST: "127.0.0.1",
         LOCAL_SYNC_ONLY: "true",
         HIKVISION_LOCAL_MODE: "true",
@@ -31,7 +31,7 @@ module.exports = {
       cwd: "C:\\ishield",
       env: {
         PORT: "3000",
-        API_PORT: "8081",
+        API_PORT: "18081",
         NODE_ENV: "production",
       },
     },
