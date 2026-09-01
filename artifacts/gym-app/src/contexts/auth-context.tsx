@@ -3,6 +3,7 @@ import type { AuthUser, TabKey, UserPermissions } from "@/lib/permissions";
 import { canView, canEdit, canManage } from "@/lib/permissions";
 
 const TOKEN_KEY = "deffizzy_token";
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -53,7 +54,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     } catch (networkErr) {
       throw new Error(
-        "Cannot reach the API server. Check that deffizzy-api is deployed and running on Render."
+        localSyncMode
+          ? "Cannot reach the local sync service. Check that the front-desk service is running."
+          : "Cannot reach the API server. Check that the production API is running."
       );
     }
 
@@ -63,7 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(
         `API returned HTML instead of JSON (status ${res.status}). ` +
         `The API service may be down or the URL is wrong. ` +
-        `Check that deffizzy-api is running on Render.`
+        (localSyncMode
+          ? `Check that the local sync service is running.`
+          : `Check that the production API is running.`)
       );
     }
 
