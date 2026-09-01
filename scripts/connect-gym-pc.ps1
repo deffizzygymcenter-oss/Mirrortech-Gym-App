@@ -37,7 +37,7 @@ if (-not (Test-Path $Ngrok)) {
 Write-Host "Repository: $Repo"
 $LocalCommit = (git rev-parse HEAD).Trim()
 Write-Host "Gym PC commit: $LocalCommit"
-Write-Host "Local sync API: http://127.0.0.1:8081"
+Write-Host "Local sync API: http://127.0.0.1:18081"
 Write-Host "Tunnel: $TunnelDomain -> $DeviceHost`:80"
 
 Write-Host "`nInstalling locked workspace dependencies..."
@@ -80,7 +80,7 @@ pm2 show ishield-web
 pm2 show ishield-tunnel
 
 Write-Host "`nChecking local sync API..."
-$localHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8081/api/healthz" -TimeoutSec 30
+$localHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18081/api/healthz" -TimeoutSec 30
 if ($localHealth.StatusCode -ne 200) { throw "Local API health check failed with HTTP $($localHealth.StatusCode)" }
 $localHealthPayload = $localHealth.Content | ConvertFrom-Json
 if ($localHealthPayload.status -ne "ok") {
@@ -92,7 +92,7 @@ $web = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:3000/" -TimeoutSec 1
 if ($web.StatusCode -ne 200) { throw "Frontend check failed with HTTP $($web.StatusCode)" }
 
 Write-Host "Checking local database health..."
-$dbHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8081/api/healthz/db" -TimeoutSec 30
+$dbHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18081/api/healthz/db" -TimeoutSec 30
 if ($dbHealth.StatusCode -ne 200) { throw "Local API database health check failed with HTTP $($dbHealth.StatusCode)" }
 $dbHealthPayload = $dbHealth.Content | ConvertFrom-Json
 if ($dbHealthPayload.db -ne "ok") {
