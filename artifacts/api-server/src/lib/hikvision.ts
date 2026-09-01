@@ -83,6 +83,28 @@ export class HikvisionClient {
     };
   }
 
+  private _parseXmlItems(raw: string, itemTag: string): Record<string, unknown>[] {
+    const items: Record<string, unknown>[] = [];
+    const itemRegex = new RegExp(`<${itemTag}[^>]*>([\\s\\S]*?)<\\/${itemTag}>`, "g");
+    let match;
+    while ((match = itemRegex.exec(raw)) !== null) {
+      const block = match[1];
+      const item: Record<string, unknown> = {};
+      const fieldRegex = /<(\w+)>([^<]*)<\/\1>/g;
+      let fieldMatch;
+      while ((fieldMatch = fieldRegex.exec(block)) !== null) {
+        item[fieldMatch[1]] = fieldMatch[2];
+      }
+      if (Object.keys(item).length > 0) items.push(item);
+    }
+    return items;
+  }
+
+  private _parseXmlInt(raw: string, tag: string): number {
+    const m = raw.match(new RegExp(`<${tag}>(\\d+)<\\/${tag}>`));
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
   private _parseResponseBody(data: string): Record<string, unknown> {
     if (!data) return {};
     const trimmed = data.trim();
@@ -174,62 +196,6 @@ export class HikvisionClient {
     });
   }
 
-
-    /** Like _request but preserves binary face-picture responses. */
-    _binaryRequest(
-      method: string,
-      reqPath: string,
-      body: unknown = null,
-    ): Promise<{ status: number; buffer: Buffer; contentType: string }> {
-      return new Promise((resolve, reject) => {
-        const transport = this.protocol === "https" ? https : http;
-        const bodyStr = body ? JSON.stringify(body) : "";
-        const baseHeaders: Record<string, string | number> = {
-          "Content-Type": "application/json",
-          Accept: "*/*",
-        };
-        if (bodyStr) baseHeaders["Content-Length"] = Buffer.byteLength(bodyStr);
-        const options = {
-          hostname: this.host, port: this.port, path: reqPath, method,
-          timeout: this.timeout, rejectUnauthorized: false,
-          headers: { ...baseHeaders },
-        };
-        const collectBuffer = (res: any) =>
-          new Promise<{ status: number; buffer: Buffer; contentType: string }>((done) => {
-            const chunks: Buffer[] = [];
-            res.on("data", (chunk: unknown) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string)));
-            res.on("end", () => done({
-              status: res.statusCode ?? 0,
-              buffer: Buffer.concat(chunks),
-              contentType: String(res.headers?.["content-type"] ?? ""),
-            }));
-          });
-        const req1 = transport.request(options, (res1: any) => {
-          if (res1.statusCode === 401) {
-            const wwwAuth = res1.headers["www-authenticate"];
-            if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
-            res1.resume();
-            const authParams = this._parseWWWAuth(Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth);
-            const authHeader = this._buildDigestAuth(method, reqPath, authParams);
-            const req2 = transport.request(
-              { ...options, headers: { ...baseHeaders, Authorization: authHeader } },
-              (res2: any) => { collectBuffer(res2).then(resolve).catch(reject); },
-            );
-            req2.on("error", reject);
-            req2.on("timeout", () => { req2.destroy(); reject(new Error("Request timed out")); });
-            if (bodyStr) req2.write(bodyStr);
-            req2.end();
-          } else {
-            collectBuffer(res1).then(resolve).catch(reject);
-          }
-        });
-        req1.on("error", reject);
-        req1.on("timeout", () => { req1.destroy(); reject(new Error("Request timed out")); });
-        if (bodyStr) req1.write(bodyStr);
-        req1.end();
-      });
-    }
-    
   async getDeviceInfo(): Promise<HikvisionResponse> {
     return this._request("GET", "/ISAPI/System/deviceInfo", null);
   }
@@ -240,18 +206,16 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const body = {
-      CardInfoSearchCond: {
-        searchID: Date.now().toString(),
-        searchResultPosition,
-        maxResults: pageSize,
-        ...(employeeNo ? { EmployeeNoList: [{ employeeNo }] } : {}),
-      },
+    const cond: Record<string, unknown> = {
+      searchID: Date.now().toString(),
+      searchResultPosition,
+      maxResults: pageSize,
     };
+    if (employeeNo) cond.EmployeeNoList = [{ employeeNo }];
     return this._request(
       "POST",
       "/ISAPI/AccessControl/CardInfo/Search?format=json",
-      body,
+      { CardInfoSearchCond: cond },
     );
   }
 
@@ -260,16 +224,12 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchCards(page, 50);
-      const list =
-        (res.data?.CardInfoSearch as Record<string, unknown>)?.CardInfo as
-          | unknown[]
-          | undefined;
+      const search = res.data?.CardInfoSearch as Record<string, unknown> | undefined;
+      const list = search?.CardInfo as unknown[] | undefined;
       if (!list?.length) break;
       cards.push(...list);
-      const total =
-        ((res.data?.CardInfoSearch as Record<string, unknown>)
-          ?.totalMatches as number) || 0;
-      if (cards.length >= total) break;
+      const total = (search?.totalMatches as number) || 0;
+      if (cards.length >= total || total === 0) break;
       page++;
     }
     return cards;
@@ -281,18 +241,16 @@ export class HikvisionClient {
     employeeNo = "",
   ): Promise<HikvisionResponse> {
     const searchResultPosition = (page - 1) * pageSize;
-    const body = {
-      UserInfoSearchCond: {
-        searchID: Date.now().toString(),
-        searchResultPosition,
-        maxResults: pageSize,
-        ...(employeeNo ? { EmployeeNoList: [{ employeeNo }] } : {}),
-      },
+    const cond: Record<string, unknown> = {
+      searchID: Date.now().toString(),
+      searchResultPosition,
+      maxResults: pageSize,
     };
+    if (employeeNo) cond.EmployeeNoList = [{ employeeNo }];
     return this._request(
       "POST",
       "/ISAPI/AccessControl/UserInfo/Search?format=json",
-      body,
+      { UserInfoSearchCond: cond },
     );
   }
 
@@ -301,16 +259,12 @@ export class HikvisionClient {
     let page = 1;
     while (true) {
       const res = await this.searchUsers(page, 30);
-      const list =
-        (res.data?.UserInfoSearch as Record<string, unknown>)?.UserInfo as
-          | unknown[]
-          | undefined;
+      const search = res.data?.UserInfoSearch as Record<string, unknown> | undefined;
+      const list = search?.UserInfo as unknown[] | undefined;
       if (!list?.length) break;
       users.push(...list);
-      const total =
-        ((res.data?.UserInfoSearch as Record<string, unknown>)
-          ?.totalMatches as number) || 0;
-      if (users.length >= total) break;
+      const total = (search?.totalMatches as number) || 0;
+      if (users.length >= total || total === 0) break;
       page++;
     }
     return users;
@@ -365,7 +319,7 @@ export class HikvisionClient {
     endTime,
     page = 1,
     pageSize = 50,
-    major = 0,
+    major = 5,
     minor = 0,
   }: {
     startTime?: string;
@@ -375,10 +329,16 @@ export class HikvisionClient {
     major?: number;
     minor?: number;
   } = {}): Promise<HikvisionResponse> {
+    // DS-K1T firmware rejects timestamps that include milliseconds.
+    // Strip them: "2026-07-17T13:23:20.123+00:00" → "2026-07-17T13:23:20+00:00"
+    const toHikTs = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "+00:00");
     const now = new Date();
     const dayAgo = new Date(now.getTime() - 86400000);
-    const start = startTime || dayAgo.toISOString().replace("Z", "+00:00");
-    const end = endTime || now.toISOString().replace("Z", "+00:00");
+    const start = startTime ? startTime.replace(/\.\d{3}/, "") : toHikTs(dayAgo);
+    const end   = endTime   ? endTime.replace(/\.\d{3}/, "")   : toHikTs(now);
+    // major is REQUIRED by DS-K1T firmware (omitting it returns HTTP 400).
+    // major=5 = Access Control events (card swipe, face, fingerprint, PIN).
+    // major=0 returns 0 results on this firmware (no such event category).
     const body = {
       AcsEventCond: {
         searchID: Date.now().toString(),
@@ -403,7 +363,7 @@ export class HikvisionClient {
         searchID: Date.now().toString(),
         searchResultPosition: 0,
         maxResults: 50,
-        ...(employeeNo ? { EmployeeNoList: [{ employeeNo }] } : {}),
+        EmployeeNoList: [{ employeeNo: employeeNo || "" }],
       },
     };
     return this._request(
@@ -576,17 +536,20 @@ export class HikvisionClient {
     endDate?: string;
   }): Promise<HikvisionResponse> {
     const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    // DS-K1T firmware requires the full Valid object even when enable=false.
+    // enable:false = "Long-Term Effective User" toggle ON (no real expiry).
+    // We still supply begin/endTime because some firmware rejects the payload
+    // without them even when enable is false.
+    const hasRealDates = !!(user.startDate || user.endDate);
+    const valid = hasRealDates
+      ? { enable: true,  beginTime: `${user.startDate || today}T00:00:00`, endTime: `${user.endDate}T23:59:59` }
+      : { enable: false, beginTime: "2000-01-01T00:00:00", endTime: "2037-12-31T23:59:59" };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo: user.employeeNo,
         name: user.name,
         userType: "normal",
-        Valid: {
-          enable: true,
-          beginTime: `${user.startDate || today}T00:00:00`,
-          endTime: `${user.endDate || nextYear}T23:59:59`,
-        },
+        Valid: valid,
         // doorRight + RightPlan are required on DS-K1T-series terminals to
         // grant actual door-opening permission. Without these the device
         // recognises the face/card but shows "No Permission" at the door.
@@ -608,16 +571,15 @@ export class HikvisionClient {
   ): Promise<HikvisionResponse> {
     // The device requires userType AND Valid even on patch-only calls.
     const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
+    const hasRealDates = !!(opts?.startDate || opts?.endDate);
+    const valid = hasRealDates
+      ? { enable: true,  beginTime: `${opts?.startDate || today}T00:00:00`, endTime: `${opts?.endDate}T23:59:59` }
+      : { enable: false, beginTime: "2000-01-01T00:00:00", endTime: "2037-12-31T23:59:59" };
     return this._request("PUT", "/ISAPI/AccessControl/UserInfo/SetUp?format=json", {
       UserInfo: {
         employeeNo,
         userType: "normal",
-        Valid: {
-          enable: true,
-          beginTime: `${opts?.startDate || today}T00:00:00`,
-          endTime: `${opts?.endDate || nextYear}T23:59:59`,
-        },
+        Valid: valid,
         doorRight: "1",
         RightPlan: [{ doorNo: 1, planTemplateNo: "1" }],
       },
@@ -685,41 +647,117 @@ export class HikvisionClient {
     return lastRes as HikvisionResponse;
   }
 
+  /** Like _request but accumulates raw Buffer chunks — needed for binary responses (face images). */
+  _binaryRequest(
+    method: string,
+    reqPath: string,
+    body: unknown = null,
+  ): Promise<{ status: number; buffer: Buffer; contentType: string }> {
+    return new Promise((resolve, reject) => {
+      const transport = this.protocol === "https" ? https : http;
+      const bodyStr = body ? JSON.stringify(body) : "";
+      const baseHeaders: Record<string, string | number> = {
+        "Content-Type": "application/json",
+        Accept: "*/*",
+      };
+      if (bodyStr) baseHeaders["Content-Length"] = Buffer.byteLength(bodyStr);
+      const options = {
+        hostname: this.host, port: this.port, path: reqPath, method,
+        timeout: this.timeout, rejectUnauthorized: false,
+        headers: { ...baseHeaders },
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const collectBuffer = (res: any) =>
+        new Promise<{ status: number; buffer: Buffer; contentType: string }>((r) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: unknown) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c as string)));
+          res.on("end", () => r({
+            status: res.statusCode ?? 0,
+            buffer: Buffer.concat(chunks),
+            contentType: String(res.headers?.["content-type"] ?? ""),
+          }));
+        });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const req1 = transport.request(options, (res1: any) => {
+        if (res1.statusCode === 401) {
+          const wwwAuth = res1.headers["www-authenticate"];
+          if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
+          res1.resume();
+          const authParams = this._parseWWWAuth(Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth);
+          const authHeader = this._buildDigestAuth(method, reqPath, authParams);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const req2 = transport.request(
+            { ...options, headers: { ...baseHeaders, Authorization: authHeader } },
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (res2: any) => { collectBuffer(res2).then(resolve).catch(reject); },
+          );
+          req2.on("error", reject);
+          req2.on("timeout", () => { req2.destroy(); reject(new Error("Request timed out")); });
+          if (bodyStr) req2.write(bodyStr);
+          req2.end();
+        } else {
+          collectBuffer(res1).then(resolve).catch(reject);
+        }
+      });
+      req1.on("error", reject);
+      req1.on("timeout", () => { req1.destroy(); reject(new Error("Request timed out")); });
+      if (bodyStr) req1.write(bodyStr);
+      req1.end();
+    });
+  }
 
-    /** Download an enrolled employee's face image when the terminal exposes it. */
-    async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
-      try {
-        const r = await this._binaryRequest(
-          "GET",
-          "/ISAPI/Intelligent/FDLib/" + FDID + "/picture?FPID=" + encodeURIComponent(employeeNo) + "&format=json",
-        );
-        if (r.status !== 200 || r.buffer.length < 200) return undefined;
-        if (r.contentType.includes("multipart")) {
-          const boundaryMatch = r.contentType.match(/boundary=([^;]+)/i);
-          const boundary = boundaryMatch ? boundaryMatch[1].trim() : null;
-          if (boundary) {
-            const parts = r.buffer.toString("binary").split("--" + boundary);
-            for (const part of parts) {
-              if (part.includes("image/") || part.includes("application/octet")) {
-                const bodyStart = part.indexOf("\r\n\r\n");
-                if (bodyStart !== -1) {
-                  const jpeg = Buffer.from(part.slice(bodyStart + 4).replace(/\r\n--$/, ""), "binary");
-                  if (jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg.length > 200) return jpeg;
-                }
+  /**
+   * Try to download the face picture for a given employee from the device.
+   * DS-K1T terminals expose face images via the FDLib picture endpoint.
+   * Returns a JPEG Buffer on success, or undefined if the device doesn't
+   * support it or has no face stored for this employee.
+   */
+  async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+    // DS-K1T face picture endpoint uses FPID (not EmployeeNo) as the query param.
+    // The response is multipart/form-data — first part is JSON metadata, second part
+    // is the raw JPEG binary. We extract the JPEG from the multipart body.
+    try {
+      const r = await this._binaryRequest(
+        "GET",
+        `/ISAPI/Intelligent/FDLib/${FDID}/picture?FPID=${encodeURIComponent(employeeNo)}&format=json`,
+      );
+      if (r.status !== 200 || r.buffer.length < 200) return undefined;
+
+      if (r.contentType.includes("multipart")) {
+        // Extract the boundary from Content-Type header, e.g. multipart/form-data; boundary=<bnd>
+        const boundaryMatch = r.contentType.match(/boundary=([^;]+)/i);
+        const boundary = boundaryMatch ? boundaryMatch[1].trim() : null;
+        if (boundary) {
+          // Split on the boundary and find the part with an image content-type
+          const raw = r.buffer.toString("binary");
+          const parts = raw.split(`--${boundary}`);
+          for (const part of parts) {
+            if (part.includes("image/") || part.includes("application/octet")) {
+              // Find the blank line separating headers from body
+              const bodyStart = part.indexOf("\r\n\r\n");
+              if (bodyStart !== -1) {
+                const jpegStr = part.slice(bodyStart + 4).replace(/\r\n--$/, "");
+                const buf = Buffer.from(jpegStr, "binary");
+                // JPEG starts with FF D8
+                if (buf[0] === 0xff && buf[1] === 0xd8 && buf.length > 200) return buf;
               }
             }
           }
-          return undefined;
         }
-        if ((r.contentType.includes("image") || r.contentType.includes("octet")) && r.buffer[0] === 0xff && r.buffer[1] === 0xd8) {
-          return r.buffer;
-        }
-        return undefined;
-      } catch {
+        // No image part found in multipart
         return undefined;
       }
+
+      // Plain binary response (some firmware versions)
+      if (r.contentType.includes("image") || r.contentType.includes("octet")) {
+        if (r.buffer[0] === 0xff && r.buffer[1] === 0xd8) return r.buffer;
+      }
+      return undefined;
+    } catch {
+      return undefined;
     }
-    
+  }
+
   async ping(): Promise<boolean> {
     try {
       const res = await this.getDeviceInfo();
