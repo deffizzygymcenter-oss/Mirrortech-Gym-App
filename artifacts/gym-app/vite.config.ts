@@ -5,8 +5,8 @@ import path from "path";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 
 // During `vite build` (NODE_ENV=production) PORT is irrelevant — only the
-// dev/preview server needs it. BASE_PATH falls back to /gym-app so the
-// gym PC can run `vite build` without setting env vars.
+// dev/preview server needs it. Vercel serves this app from the domain root,
+// so the default build base must be "/" (the gym PC can still override it).
 const isBuild = process.env.NODE_ENV === "production";
 
 const rawPort = process.env.PORT;
@@ -17,7 +17,7 @@ if (!rawPort && !isBuild) {
 }
 const port = Number(rawPort) || 3000;
 
-const basePath = process.env.BASE_PATH || "/gym-app";
+const basePath = process.env.BASE_PATH || "/";
 
 export default defineConfig({
   base: basePath,
