@@ -9,7 +9,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<AuthUser>;
   logout: () => void;
   canView: (tab: TabKey) => boolean;
   canEdit: (tab: TabKey) => boolean;
@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (username: string, password: string) => {
+  const login = useCallback(async (username: string, password: string): Promise<AuthUser> => {
     let res: Response;
     try {
       res = await fetch("/api/auth/login", {
@@ -83,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(data.user);
     /* keep legacy flag so old guards still work during transition */
     localStorage.setItem("deffizzy_auth", "1");
+    return data.user;
   }, []);
 
   const logout = useCallback(() => {
