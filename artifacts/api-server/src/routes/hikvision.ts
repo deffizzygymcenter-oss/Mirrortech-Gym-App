@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
+import { decodeToken, isLocalSyncRole } from "../lib/auth.js";
 import { db, membersTable, devicesTable, attendanceTable, eq } from "@workspace/db";
 
 /**
@@ -108,12 +109,50 @@ async function deleteDevice(id: string): Promise<void> {
   await db.delete(devicesTable).where(eq(devicesTable.id, id));
 }
 
+export function runtimeDevice(device: Device): Device {
+  if (process.env.HIKVISION_LOCAL_MODE !== "true") return device;
+
+  const localIp = device.localIp?.trim();
+  if (!localIp) {
+    throw new Error("This device has no local LAN IP configured");
+  }
+
+  return {
+    ...device,
+    host: localIp,
+    port: Number(process.env.HIKVISION_LOCAL_PORT) || device.port || 80,
+    protocol: "http",
+  };
+}
+
 async function getClient(deviceId: string | string[]): Promise<{ client: HikvisionClient; device: Device }> {
   const devices = await loadDevices();
   const id = Array.isArray(deviceId) ? deviceId[0] : deviceId;
   const device = devices.find((d) => d.id === id);
   if (!device) throw new Error("Device not found");
-  return { client: new HikvisionClient(device), device };
+  const target = runtimeDevice(device);
+  return { client: new HikvisionClient(target), device: target };
+}
+
+function requireLocalSyncUser(req: Request, res: Response): boolean {
+  if (process.env.LOCAL_SYNC_ONLY !== "true") {
+    res.status(404).json({ error: "Local sync mode is not enabled" });
+    return false;
+  }
+
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Local sync login required" });
+    return false;
+  }
+
+  const payload = decodeToken(auth.slice(7));
+  if (!payload || !isLocalSyncRole(payload.role)) {
+    res.status(403).json({ error: "Only cashier and front desk accounts can use local sync" });
+    return false;
+  }
+
+  return true;
 }
 
 // Extract a human-readable error message from a non-200 Hikvision ISAPI
@@ -1002,86 +1041,157 @@ router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Respo
 
 /* ── Bulk sync all active members to a single device ────────────────────────── */
 
+type BulkSyncRow = {
+  employeeNo: string;
+  name: string;
+  pushed: boolean;
+  cardPushed?: boolean;
+  facePushed?: boolean;
+  error?: string;
+};
+
+type BulkSyncSummary = {
+  deviceId: string;
+  deviceName: string;
+  results: BulkSyncRow[];
+  pushed: number;
+  failed: number;
+  total: number;
+};
+
+async function pushActiveMembersToDevice(deviceId: string): Promise<BulkSyncSummary> {
+  return withDeviceLock(deviceId, async () => {
+    const { client, device } = await getClient(deviceId);
+    const allMembers = await readAllMembers() as Array<Record<string, string>>;
+    const now = new Date();
+    const activeMembers = allMembers.filter((m) => {
+      if (!m.endDate) return true;
+      return new Date(m.endDate) >= now;
+    });
+
+    const results: BulkSyncRow[] = [];
+
+    for (const member of activeMembers) {
+      const r: BulkSyncRow = { employeeNo: member.employeeNo, name: member.name, pushed: false };
+      try {
+        const userRes = await client.createUser({
+          employeeNo: member.employeeNo,
+          name: member.name,
+          startDate: member.startDate,
+          endDate: member.endDate,
+        });
+        r.pushed = userRes.status === 200;
+        if (!r.pushed) r.error = describeHikError(userRes);
+
+        if (member.cardNo) {
+          const cardRes = await client.addCard({
+            employeeNo: member.employeeNo,
+            cardNo: member.cardNo,
+            cardType: "normalCard",
+            leaderCard: "0",
+            startDate: member.startDate || now.toISOString().slice(0, 10),
+            endDate: member.endDate || new Date(now.getTime() + 31536000000).toISOString().slice(0, 10),
+          });
+          r.cardPushed = cardRes.status === 200;
+          if (!r.cardPushed) r.error = describeHikError(cardRes);
+        }
+
+        const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
+        let photoB64: string | undefined;
+        if (fs.existsSync(faceFilePath)) {
+          photoB64 = fs.readFileSync(faceFilePath).toString("base64");
+        } else if (member.photoUrl) {
+          photoB64 = await fetchPhotoAsBase64(member.photoUrl);
+        }
+        // Face upload requires the user to already exist on the device. A short
+        // settle delay avoids the DS-K1T empty-503 race after user/card writes.
+        if (photoB64 && r.pushed) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64, "1", member.name);
+          r.facePushed = faceRes.status === 200;
+          if (!r.facePushed) r.error = describeHikError(faceRes);
+          if (r.facePushed) {
+            try {
+              const pureB64 = photoB64.includes(",") ? photoB64.split(",")[1] : photoB64;
+              fs.mkdirSync(FACES_DIR, { recursive: true });
+              fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
+            } catch { /* non-fatal */ }
+            await patchMember(member.employeeNo, { hasFaceEnrolled: true });
+          }
+        }
+
+        if (r.pushed) {
+          await patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+        }
+      } catch (err) {
+        r.error = (err as Error).message;
+      }
+      results.push(r);
+    }
+
+    return {
+      deviceId: device.id,
+      deviceName: device.name,
+      results,
+      pushed: results.filter((r) => r.pushed).length,
+      failed: results.filter((r) => !r.pushed).length,
+      total: results.length,
+    };
+  });
+}
+
 router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) => {
   try {
-  const { client, device } = await getClient(paramStr(req.params.id));
-  const allMembers = await readAllMembers() as Array<Record<string, string>>;
-  const now = new Date();
-  const activeMembers = allMembers.filter((m) => {
-    if (!m.endDate) return true;
-    return new Date(m.endDate) >= now;
-  });
-
-  const results: { employeeNo: string; name: string; pushed: boolean; cardPushed?: boolean; facePushed?: boolean; error?: string }[] = [];
-
-  for (const member of activeMembers) {
-    const r: (typeof results)[0] = { employeeNo: member.employeeNo, name: member.name, pushed: false };
-    try {
-      const userRes = await client.createUser({
-        employeeNo: member.employeeNo,
-        name: member.name,
-        startDate: member.startDate,
-        endDate: member.endDate,
-      });
-      r.pushed = userRes.status === 200;
-      if (!r.pushed) r.error = describeHikError(userRes);
-
-      if (member.cardNo) {
-        const cardRes = await client.addCard({
-          employeeNo: member.employeeNo,
-          cardNo: member.cardNo,
-          cardType: "normalCard",
-          leaderCard: "0",
-          startDate: member.startDate || now.toISOString().slice(0, 10),
-          endDate: member.endDate || new Date(now.getTime() + 31536000000).toISOString().slice(0, 10),
-        });
-        r.cardPushed = cardRes.status === 200;
-        if (!r.cardPushed) r.error = describeHikError(cardRes);
-      }
-
-      const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
-      let photoB64: string | undefined;
-      if (fs.existsSync(faceFilePath)) {
-        photoB64 = fs.readFileSync(faceFilePath).toString("base64");
-      } else if (member.photoUrl) {
-        photoB64 = await fetchPhotoAsBase64(member.photoUrl);
-      }
-      // Face upload requires the user to already exist on the device. A
-      // short settle delay after the user/card writes avoids a real
-      // DS-K1T-series quirk where an immediate face upload right after a
-      // user/card write can get rejected with an empty 503 response.
-      if (photoB64 && r.pushed) {
-        await new Promise((res) => setTimeout(res, 800));
-        const faceRes = await client.uploadFaceBase64(member.employeeNo, photoB64, "1", member.name);
-        r.facePushed = faceRes.status === 200;
-        if (!r.facePushed) r.error = describeHikError(faceRes);
-        if (r.facePushed) {
-          try {
-            const pureB64 = photoB64.includes(",") ? photoB64.split(",")[1] : photoB64;
-            fs.mkdirSync(FACES_DIR, { recursive: true });
-            fs.writeFileSync(faceFilePath, Buffer.from(pureB64, "base64"));
-          } catch { /* non-fatal */ }
-          await patchMember(member.employeeNo, { hasFaceEnrolled: true });
-        }
-      }
-
-      if (r.pushed) {
-        await patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
-      }
-    } catch (err) {
-      r.error = (err as Error).message;
-    }
-    results.push(r);
+    res.json(await pushActiveMembersToDevice(paramStr(req.params.id)));
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
   }
+});
 
+/* ── Restricted LAN-only sync for the front-desk workstation ──────────────── */
+
+router.get("/local-sync/devices", async (req: Request, res: Response) => {
+  if (!requireLocalSyncUser(req, res)) return;
+  const devices = await loadDevices();
   res.json({
-    deviceId: device.id,
-    deviceName: device.name,
-    results,
-    pushed: results.filter((r) => r.pushed).length,
-    failed: results.filter((r) => !r.pushed).length,
-    total: results.length,
+    devices: devices.map((device) => ({
+      id: device.id,
+      name: device.name,
+      localIp: device.localIp ?? null,
+      port: Number(process.env.HIKVISION_LOCAL_PORT) || device.port || 80,
+      location: device.location,
+      ready: Boolean(device.localIp),
+    })),
   });
+});
+
+router.get("/local-sync/devices/:id/status", async (req: Request, res: Response) => {
+  if (!requireLocalSyncUser(req, res)) return;
+  const id = paramStr(req.params.id);
+  try {
+    await withDeviceLock(id, async () => {
+      const { client, device } = await getClient(id);
+      const info = await client.getDeviceInfo();
+      const di = info.data?.DeviceInfo as Record<string, unknown> | undefined;
+      res.json({
+        online: info.status === 200,
+        deviceName: (di?.deviceName as string) || device.name,
+        model: (di?.model as string) || "Unknown",
+        localIp: device.host,
+        port: device.port,
+        error: info.status === 200 ? undefined : describeHikError(info),
+      });
+    });
+  } catch (err) {
+    res.json({ online: false, error: (err as Error).message });
+  }
+});
+
+router.post("/local-sync/devices/:id/push-members", async (req: Request, res: Response) => {
+  if (!requireLocalSyncUser(req, res)) return;
+  try {
+    const result = await pushActiveMembersToDevice(paramStr(req.params.id));
+    res.status(result.failed ? 502 : 200).json(result);
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
