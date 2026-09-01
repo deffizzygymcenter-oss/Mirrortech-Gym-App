@@ -73,8 +73,8 @@ interface Device {
   password: string;
   protocol: "http" | "https";
   location: string;
-  localIp?: string;
-  localPort?: number;
+  localIp?: string | null;
+  localPort?: number | null;
   addedAt: string;
 }
 
@@ -319,10 +319,10 @@ router.put("/hik/devices/:id/local-network", async (req: Request, res: Response)
 
   const rawIp = req.body?.localIp;
   const rawPort = req.body?.localPort;
-  const localIp = rawIp == null || String(rawIp).trim() === "" ? undefined : String(rawIp).trim();
-  const localPort = rawPort == null || rawPort === "" ? undefined : Number(rawPort);
+  const localIp = rawIp == null || String(rawIp).trim() === "" ? null : String(rawIp).trim();
+  const localPort = rawPort == null || rawPort === "" ? null : Number(rawPort);
 
-  if (localPort !== undefined && (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535)) {
+  if (localPort !== null && (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535)) {
     res.status(400).json({ error: "localPort must be an integer between 1 and 65535" });
     return;
   }
