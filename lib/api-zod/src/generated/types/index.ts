@@ -42,6 +42,7 @@ export * from './fingerprintPushResults';
 export * from './healthStatus';
 export * from './hikUserInput';
 export * from './importResult';
+export * from './localNetworkInput';
 export * from './lockSettings';
 export * from './member';
 export * from './memberComputedStatus';
