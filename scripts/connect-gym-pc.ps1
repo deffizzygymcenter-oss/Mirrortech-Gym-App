@@ -90,6 +90,12 @@ if ($localHealthPayload.status -ne "ok") {
 Write-Host "`nChecking local frontend..."
 $web = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:3000/" -TimeoutSec 15
 if ($web.StatusCode -ne 200) { throw "Frontend check failed with HTTP $($web.StatusCode)" }
+$webHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:3000/api/healthz" -TimeoutSec 30
+if ($webHealth.StatusCode -ne 200) { throw "Frontend API proxy health check failed with HTTP $($webHealth.StatusCode)" }
+$webHealthPayload = $webHealth.Content | ConvertFrom-Json
+if ($webHealthPayload.status -ne "ok") {
+  throw "Frontend API proxy returned an unexpected response: $($webHealth.Content)"
+}
 
 Write-Host "Checking local database health..."
 $dbHealth = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:18081/api/healthz/db" -TimeoutSec 30
