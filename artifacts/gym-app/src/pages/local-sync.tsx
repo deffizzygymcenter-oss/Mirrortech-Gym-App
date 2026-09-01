@@ -7,18 +7,12 @@ import { useAuth } from "@/contexts/auth-context";
 type LocalDevice = {
   id: string;
   name: string;
-  localIp: string | null;
-  port: number;
-  location?: string;
   ready: boolean;
 };
 
 type DeviceStatus = {
   online: boolean;
-  deviceName?: string;
   model?: string;
-  localIp?: string;
-  port?: number;
   error?: string;
 };
 
@@ -151,8 +145,7 @@ export default function LocalSyncPage() {
               <h2 className="font-semibold">LAN-only sync channel</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Signed in as <span className="font-medium text-foreground">{user.username}</span>. This workstation
-                sends member records, cards, and face photos directly to the gym terminal over the local network.
-                Cloud admin traffic is unchanged.
+                sends member records, cards, and face photos to the configured local terminal. Cloud admin traffic is unchanged.
               </p>
             </div>
           </div>
@@ -168,8 +161,8 @@ export default function LocalSyncPage() {
         <section className="border border-border/60 bg-card">
           <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
             <div>
-              <h2 className="font-semibold">Hikvision terminals</h2>
-              <p className="text-xs text-muted-foreground">Only configured local LAN addresses are used here.</p>
+              <h2 className="font-semibold">Local sync terminal</h2>
+              <p className="text-xs text-muted-foreground">The terminal address is managed by an administrator.</p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => void loadDevices()} disabled={loading}>
               <RefreshCw className={loading ? "animate-spin" : ""} /> Refresh
@@ -198,14 +191,10 @@ export default function LocalSyncPage() {
                         )}
                         <div>
                           <h3 className="font-medium">{device.name}</h3>
-                          <p className="font-mono text-xs text-muted-foreground">
-                            {device.localIp ? `${device.localIp}:${device.port}` : "No local IP configured"}
-                            {device.location ? ` · ${device.location}` : ""}
-                          </p>
                           {status && (
                             <p className={`mt-1 text-xs ${status.online ? "text-emerald-500" : "text-destructive"}`}>
                               {status.online
-                                ? `Online${status.model ? ` · ${status.model}` : ""}`
+                                 ? `Online${status.model ? ` · ${status.model}` : ""}`
                                 : status.error || "Offline"}
                             </p>
                           )}
