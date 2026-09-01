@@ -486,9 +486,10 @@ interface MemberFormDialogProps {
   onClose: () => void;
   onSaved: () => void;
   editMember?: Member;
+  phoneOnlyEdit?: boolean;
 }
 
-function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDialogProps) {
+function MemberFormDialog({ open, onClose, onSaved, editMember, phoneOnlyEdit = false }: MemberFormDialogProps) {
   const isEdit = !!editMember;
   const upsertMember = useUpsertMember();
   const [form, setForm] = useState({
@@ -532,12 +533,16 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
         const res = await fetch(`/api/members/${editMember.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-          body: JSON.stringify({
-            name: form.name, phone: form.phone, email: form.email,
-            packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined,
-            emergencyName: form.emergencyName, emergencyPhone: form.emergencyPhone,
-            dateOfBirth: form.dateOfBirth || undefined,
-          }),
+          body: JSON.stringify(
+            phoneOnlyEdit
+              ? { phone: form.phone }
+              : {
+                  name: form.name, phone: form.phone, email: form.email,
+                  packageName: form.packageName, startDate: form.startDate || undefined, endDate: form.endDate || undefined,
+                  emergencyName: form.emergencyName, emergencyPhone: form.emergencyPhone,
+                  dateOfBirth: form.dateOfBirth || undefined,
+                },
+          ),
         });
         if (!res.ok) { const d = await res.json(); throw new Error((d as { error?: string }).error || "Save failed"); }
         handleClose();
@@ -577,9 +582,23 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
       <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary flex items-center gap-2">
-            {isEdit ? <><Pencil className="h-5 w-5" /> EDIT MEMBER</> : <><Plus className="h-5 w-5" /> NEW PERSONNEL</>}
+            {phoneOnlyEdit
+              ? <><Pencil className="h-5 w-5" /> UPDATE PHONE NUMBER</>
+              : isEdit ? <><Pencil className="h-5 w-5" /> EDIT MEMBER</> : <><Plus className="h-5 w-5" /> NEW PERSONNEL</>}
           </DialogTitle>
         </DialogHeader>
+        {phoneOnlyEdit && editMember ? (
+          <div className="space-y-4 py-2">
+            <div className="border border-border/60 bg-background/40 p-3">
+              <div className="font-display font-bold text-foreground">{editMember.name}</div>
+              <div className="mt-1 font-mono text-xs text-muted-foreground">{editMember.employeeNo}</div>
+            </div>
+            {field("phone", "Phone number", "tel", "+233 XX XXX XXXX")}
+            <p className="text-xs font-mono text-muted-foreground">
+              Front Desk can update this member’s phone number only.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-3 py-2">
           <div className="col-span-1">
             <div className="space-y-1.5">
@@ -623,6 +642,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
           <div className="col-span-1">{field("startDate", "Start Date", "date")}</div>
           <div className="col-span-1">{field("endDate", "Expiry Date", "date")}</div>
         </div>
+        )}
         {saveError && (
           <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-2 flex items-center gap-2 text-xs font-mono text-destructive">
             <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" /> {saveError}
@@ -647,7 +667,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
 
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
-export default function MembersTab({ readOnly = false }: { readOnly?: boolean }) {
+export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: { readOnly?: boolean; phoneOnlyEdit?: boolean }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
   const [packageFilter, setPackageFilter] = useState<string>("all");
@@ -742,7 +762,11 @@ export default function MembersTab({ readOnly = false }: { readOnly?: boolean })
           <p className="text-muted-foreground font-mono text-sm">
             Roster · search, filter, and view attendance history
           </p>
-          {readOnly && (
+          {phoneOnlyEdit ? (
+            <p className="mt-1 text-xs font-mono uppercase tracking-wider text-amber-400">
+              Phone-only edit access · all other member details are locked
+            </p>
+          ) : readOnly && (
             <p className="mt-1 text-xs font-mono uppercase tracking-wider text-amber-400">
               View only · use Onboarding, QR Studio, or Face ID for changes
             </p>
@@ -951,7 +975,7 @@ export default function MembersTab({ readOnly = false }: { readOnly?: boolean })
               className="border border-border bg-card rounded-sm p-4 hover:border-primary/40 transition-colors relative group"
               data-testid={`card-member-${m.id}`}
             >
-              {/* Mutating actions are intentionally absent for Front Desk view-only access. */}
+              {/* Delete remains unavailable to Front Desk; phone edit is granted separately below. */}
               {!readOnly && (
                 <button
                   onClick={() => handleDelete(m.id)}
@@ -993,17 +1017,17 @@ export default function MembersTab({ readOnly = false }: { readOnly?: boolean })
                 <History className="h-3 w-3" />
               </button>
 
-              {!readOnly && (
+              {(!readOnly || phoneOnlyEdit) && (
                 <>
                   {/* Credential button */}
-                  <button
+                  {!readOnly && <button
                     onClick={() => { setCredentialMember(m); setCredentialOpen(true); }}
                     className="absolute top-3 right-[68px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-amber-400/40 hover:bg-amber-400/10 flex items-center justify-center transition-all text-muted-foreground hover:text-amber-400"
                     title="Enroll credentials"
                     data-testid={`button-credential-${m.id}`}
                   >
                     <Key className="h-3 w-3" />
-                  </button>
+                  </button>}
 
                   {/* Edit button */}
                   <button
@@ -1082,30 +1106,31 @@ export default function MembersTab({ readOnly = false }: { readOnly?: boolean })
       )}
 
       {/* Dialogs */}
-      {!readOnly && (
+      {(!readOnly || phoneOnlyEdit) && (
         <>
-          <MemberFormDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
+          {!readOnly && <MemberFormDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />}
           <MemberFormDialog
             open={editOpen}
             editMember={editMember ?? undefined}
+            phoneOnlyEdit={phoneOnlyEdit}
             onClose={() => { setEditOpen(false); setEditMember(null); }}
             onSaved={refresh}
           />
-          <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
-          <CredentialEnrollmentDialog
-            member={credentialMember}
-            open={credentialOpen}
-            onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
-          />
-          {renewMember && (
-            <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) { setRenewOpen(false); setRenewMember(null); } }}>
-              <RenewDialog
-                member={renewMember}
-                onClose={() => { setRenewOpen(false); setRenewMember(null); }}
-                onRenewed={refresh}
-              />
-            </Dialog>
-          )}
+          {!readOnly && <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />}
+          {!readOnly && <CredentialEnrollmentDialog
+              member={credentialMember}
+              open={credentialOpen}
+              onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
+            />}
+          {!readOnly && renewMember && (
+              <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) { setRenewOpen(false); setRenewMember(null); } }}>
+                <RenewDialog
+                  member={renewMember}
+                  onClose={() => { setRenewOpen(false); setRenewMember(null); }}
+                  onRenewed={refresh}
+                />
+              </Dialog>
+            )}
         </>
       )}
 
