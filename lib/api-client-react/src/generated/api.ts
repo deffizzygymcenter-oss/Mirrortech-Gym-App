@@ -44,6 +44,7 @@ import type {
   HealthStatus,
   HikUserInput,
   ImportResult,
+  LocalNetworkInput,
   LockSettings,
   MemberImport,
   MemberInput,
@@ -1887,6 +1888,77 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getRemoveDeviceMutationOptions(options));
+    }
+
+export const getUpdateDeviceLocalNetworkUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/hik/devices/${deviceId}/local-network`
+}
+
+/**
+ * @summary Configure the separate on-site LAN endpoint for a Hikvision device
+ */
+export const updateDeviceLocalNetwork = async (deviceId: string,
+    localNetworkInput: LocalNetworkInput, options?: RequestInit): Promise<DeviceResult> => {
+
+  return customFetch<DeviceResult>(getUpdateDeviceLocalNetworkUrl(deviceId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(localNetworkInput)
+  }
+);}
+
+
+
+
+export const getUpdateDeviceLocalNetworkMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDeviceLocalNetwork>>, TError,{deviceId: string;data: BodyType<LocalNetworkInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDeviceLocalNetwork>>, TError,{deviceId: string;data: BodyType<LocalNetworkInput>}, TContext> => {
+
+const mutationKey = ['updateDeviceLocalNetwork'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDeviceLocalNetwork>>, {deviceId: string;data: BodyType<LocalNetworkInput>}> = (props) => {
+          const {deviceId,data} = props ?? {};
+
+          return  updateDeviceLocalNetwork(deviceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDeviceLocalNetworkMutationResult = NonNullable<Awaited<ReturnType<typeof updateDeviceLocalNetwork>>>
+    export type UpdateDeviceLocalNetworkMutationBody = BodyType<LocalNetworkInput>
+    export type UpdateDeviceLocalNetworkMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Configure the separate on-site LAN endpoint for a Hikvision device
+ */
+export const useUpdateDeviceLocalNetwork = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDeviceLocalNetwork>>, TError,{deviceId: string;data: BodyType<LocalNetworkInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDeviceLocalNetwork>>,
+        TError,
+        {deviceId: string;data: BodyType<LocalNetworkInput>},
+        TContext
+      > => {
+      return useMutation(getUpdateDeviceLocalNetworkMutationOptions(options));
     }
 
 export const getGetDeviceStatusUrl = (deviceId: string,) => {
