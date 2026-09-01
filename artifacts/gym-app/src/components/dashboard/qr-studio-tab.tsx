@@ -5,14 +5,14 @@ import {
   Clock, Package, Phone, Mail, Heart, ChevronDown, ChevronUp,
   Wand2, Shield, Banknote, Smartphone, CreditCard, Wallet, Hash,
   AlertTriangle, Printer, ExternalLink, SlidersHorizontal, Fingerprint, Search,
-  Pencil, Check, X as XIcon, DoorOpen, Zap, Wifi, WifiOff, ImageOff,
+  Check, X as XIcon, DoorOpen, Zap, Wifi, WifiOff, ImageOff,
   Link2, UserCheck, Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useGetSettings, useUpdateSettings, getGetSettingsQueryKey } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
+import { useGetSettings } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 import { PACKAGES, usePackages, addDuration, isWalkIn, type PackageDef } from "@/lib/packages-store";
 
@@ -208,6 +208,7 @@ interface ApproveDialogProps {
 
 function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
   const today = new Date().toISOString().slice(0, 10);
+  const isRenewal = Boolean(app.renewalMemberId);
   const [selectedPackageName, setSelectedPackageName] = useState(app.packagePreference || "");
   const pkg = PACKAGES.find((p) => p.name === selectedPackageName);
   const pkgPrice = pkg?.price ?? 0;
@@ -217,27 +218,16 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     setEndDate(addDuration(startDate || today, p));
     setSelectedDiscountId(null);
     amountEditedRef.current = false;
-    const regFee = isWalkIn(p) ? 0 : registrationFee;
+    const regFee = isRenewal || isWalkIn(p) ? 0 : registrationFee;
     setPaymentAmount(String(p.price + regFee));
   };
 
-  const queryClient = useQueryClient();
   const { data: settings } = useGetSettings();
   const registrationFee = settings?.registrationFee ?? 200;
   const isSelectedWalkIn = pkg ? isWalkIn(pkg) : false;
-  const effectiveRegFee = isSelectedWalkIn ? 0 : registrationFee;
+  const effectiveRegFee = isRenewal || isSelectedWalkIn ? 0 : registrationFee;
   const allDiscounts: DiscountDef[] = ((settings as unknown as { discounts?: DiscountDef[] })?.discounts ?? []);
-  const updateSettingsMutation = useUpdateSettings({
-    mutation: {
-      onSuccess: (data) => {
-        queryClient.setQueryData(getGetSettingsQueryKey(), data);
-        queryClient.invalidateQueries({ queryKey: getGetSettingsQueryKey() });
-      },
-    },
-  });
 
-  const [editingFee, setEditingFee] = useState(false);
-  const [feeInput, setFeeInput] = useState("");
   const [chargedRegFee, setChargedRegFee] = useState(0);
 
   const [employeeNo, setEmployeeNo] = useState("…");
@@ -342,13 +332,6 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
     }
   };
 
-  const handleSaveFee = () => {
-    const value = Number(feeInput);
-    if (Number.isNaN(value) || value < 0) return;
-    updateSettingsMutation.mutate({ data: { registrationFee: value } });
-    setEditingFee(false);
-  };
-
   const handleApprove = async () => {
     setApproving(true);
     setError(null);
@@ -364,7 +347,6 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           endDate,
           paymentMethod,
           paymentAmount: Number(paymentAmount),
-          registrationFeeCharged: effectiveRegFee,
           paymentRef,
           packageName: selectedPackageName,
           ...(primaryMemberId ? { primaryMemberId } : {}),
@@ -374,7 +356,8 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
       const result = await res.json();
       setNewMember(result.member ?? null);
       setAutoLinkedPayer(result.autoLinkedPayerName ?? null);
-      setChargedRegFee(effectiveRegFee);
+      const serverRegFee = Number(result.member?.registrationFeeCharged);
+      setChargedRegFee(isRenewal ? 0 : Number.isFinite(serverRegFee) ? serverRegFee : effectiveRegFee);
       setApproved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -414,7 +397,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
                 { label: "Expires", value: endDate ? new Date(endDate).toLocaleDateString("en-GH") : "—" },
                 { label: "Credential", value: credentialType.toUpperCase() },
                 { label: "Package Price", value: `GH₵${pkgPrice.toLocaleString()}` },
-                { label: "Registration Fee (one-time)", value: `GH₵${chargedRegFee.toLocaleString()}` },
+                 { label: "Registration Fee (one-time)", value: isRenewal ? "GH₵0 — renewal" : `GH₵${chargedRegFee.toLocaleString()}` },
                 { label: "Total Paid", value: `GH₵${feeCharged.toLocaleString()} · ${PAYMENT_METHODS.find((p) => p.key === paymentMethod)?.label}` },
               ].map(({ label, value }) => (
                 <div key={label} className="flex justify-between px-3 py-2">
@@ -783,28 +766,12 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
           </div>
           <div className="flex items-center justify-between text-xs font-mono">
             <span className="text-muted-foreground">Registration Fee (one-time)</span>
-            {editingFee ? (
-              <div className="flex items-center gap-1.5">
-                <Input type="number" value={feeInput} onChange={(e) => setFeeInput(e.target.value)}
-                  autoFocus onKeyDown={(e) => { if (e.key === "Enter") handleSaveFee(); if (e.key === "Escape") setEditingFee(false); }}
-                  className="h-6 w-20 bg-background border-border font-mono text-xs px-1.5 focus-visible:border-primary" />
-                <button onClick={handleSaveFee} className="text-primary hover:text-primary/80"><Check className="h-3.5 w-3.5" /></button>
-                <button onClick={() => setEditingFee(false)} className="text-muted-foreground hover:text-foreground"><XIcon className="h-3.5 w-3.5" /></button>
-              </div>
+            {isRenewal ? (
+              <span className="text-sky-400 font-bold font-mono text-xs">GH₵0 — renewal</span>
+            ) : isSelectedWalkIn ? (
+              <span className="text-sky-400 font-bold font-mono text-xs">GH₵0 — walk-in waiver</span>
             ) : (
-              <div className="flex items-center gap-1.5">
-                {isSelectedWalkIn ? (
-                  <span className="text-sky-400 font-bold font-mono text-xs">GH₵0 — walk-in waiver</span>
-                ) : (
-                  <>
-                    <span className="text-foreground font-bold">GH₵{registrationFee.toLocaleString()}</span>
-                    <button onClick={() => { setFeeInput(String(registrationFee)); setEditingFee(true); }}
-                      title="Edit default registration fee" className="text-muted-foreground/50 hover:text-primary">
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                  </>
-                )}
-              </div>
+              <span className="text-foreground font-bold">GH₵{registrationFee.toLocaleString()} — auto-applied</span>
             )}
           </div>
 
