@@ -6,6 +6,8 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "migrate-gym-pc": "tsx ./src/migrate-gym-pc-json-to-db.ts",
+    "migrate-db": "tsx ./src/apply-database-migrations.ts",
+    "verify-db-snapshot": "tsx ./src/verify-database-snapshot.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
