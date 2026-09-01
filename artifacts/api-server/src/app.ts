@@ -11,6 +11,20 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
+export function isLocalSyncPathAllowed(pathname: string): boolean {
+  return (
+    pathname === "/auth/login" ||
+    pathname === "/auth/me" ||
+    pathname === "/auth/logout" ||
+    pathname === "/users/stats" ||
+    pathname === "/members/stats" ||
+    pathname === "/healthz" ||
+    pathname === "/healthz/db" ||
+    pathname === "/local-sync/devices" ||
+    pathname.startsWith("/local-sync/devices/")
+  );
+}
+
 app.use(
   pinoHttp({
     logger,
@@ -52,6 +66,22 @@ app.use("/api", (_req: Request, res: Response, next: NextFunction) => {
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
+  next();
+});
+
+// The front-desk maintenance API is intentionally not a second general-purpose
+// API. Keep its loopback service limited to authentication, health checks, and
+// the dedicated LAN sync endpoints.
+app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+  if (process.env.LOCAL_SYNC_ONLY !== "true") {
+    next();
+    return;
+  }
+
+  if (!isLocalSyncPathAllowed(req.path)) {
+    res.status(404).json({ error: "Endpoint unavailable in local sync mode" });
+    return;
+  }
   next();
 });
 
