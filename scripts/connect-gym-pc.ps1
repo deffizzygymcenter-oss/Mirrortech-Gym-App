@@ -50,12 +50,19 @@ if ($LASTEXITCODE -ne 0) { throw "Local sync API build failed with exit code $LA
 
 Write-Host "`nBuilding the frontend for local sync..."
 $env:VITE_LOCAL_SYNC_MODE = "true"
+$previousViteApiUrl = [Environment]::GetEnvironmentVariable("VITE_API_URL", "Process")
+$env:VITE_API_URL = ""
 $env:BASE_PATH = "/"
 try {
   pnpm --filter @workspace/gym-app run build
   if ($LASTEXITCODE -ne 0) { throw "Frontend build failed with exit code $LASTEXITCODE" }
 } finally {
   Remove-Item Env:VITE_LOCAL_SYNC_MODE -ErrorAction SilentlyContinue
+  if ($null -eq $previousViteApiUrl) {
+    Remove-Item Env:VITE_API_URL -ErrorAction SilentlyContinue
+  } else {
+    $env:VITE_API_URL = $previousViteApiUrl
+  }
   Remove-Item Env:BASE_PATH -ErrorAction SilentlyContinue
 }
 
