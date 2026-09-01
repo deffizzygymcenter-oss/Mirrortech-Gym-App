@@ -25,6 +25,8 @@ export interface Member {
   email?: string;
   emergencyName?: string;
   emergencyPhone?: string;
+  /** Member date of birth in YYYY-MM-DD format */
+  dateOfBirth?: string;
   packageName?: string;
   startDate?: string;
   endDate?: string;
@@ -54,6 +56,8 @@ export interface MemberInput {
   email?: string;
   emergencyName?: string;
   emergencyPhone?: string;
+  /** Member date of birth in YYYY-MM-DD format */
+  dateOfBirth?: string;
   packageName?: string;
   startDate?: string;
   endDate?: string;
@@ -64,7 +68,6 @@ export interface MemberInput {
   registrationFeeCharged?: number | null;
   paymentRef?: string;
   paymentDate?: string;
-  dateOfBirth?: string;
 }
 
 export interface MemberList {
@@ -148,6 +151,8 @@ export interface Device {
   protocol?: string;
   /** Optional local LAN IP for on-site direct access when cloud link is down */
   localIp?: string;
+  /** Optional local LAN port; defaults to the device port */
+  localPort?: number;
   addedAt?: string;
 }
 
@@ -161,6 +166,23 @@ export interface DeviceInput {
   location?: string;
   /** Optional local LAN IP for on-site direct access */
   localIp?: string;
+  /** Optional local LAN port; defaults to the device port */
+  localPort?: number;
+}
+
+export interface LocalNetworkInput {
+  /**
+     * On-site LAN IP address
+     * @nullable
+     */
+  localIp?: string | null;
+  /**
+     * On-site LAN port; defaults to the production device port
+     * @minimum 1
+     * @maximum 65535
+     * @nullable
+     */
+  localPort?: number | null;
 }
 
 export interface DeviceList {
