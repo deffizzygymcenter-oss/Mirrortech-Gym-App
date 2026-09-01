@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { getListAttendanceQueryKey } from "@workspace/api-client-react";
+import { getBaseUrl, getListAttendanceQueryKey } from "@workspace/api-client-react";
 
 interface AttendanceRecord {
   id: string;
@@ -29,7 +29,8 @@ export function useAttendanceNotifications() {
   useEffect(() => {
     readyRef.current = false;
 
-    const sse = new EventSource("/api/attendance/stream");
+    const apiBase = getBaseUrl() ?? "";
+    const sse = new EventSource(`${apiBase}/api/attendance/stream`);
 
     const readyTimer = setTimeout(() => {
       readyRef.current = true;
