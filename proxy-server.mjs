@@ -5,7 +5,7 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STATIC_DIR = path.join(__dirname, "artifacts", "gym-app", "dist", "public");
-const API_HOST = process.env.API_HOST || "localhost";
+const API_HOST = process.env.API_HOST || "127.0.0.1";
 const API_PORT = parseInt(process.env.API_PORT || "18081", 10);
 const PORT = parseInt(process.env.PORT || "3000", 10);
 
