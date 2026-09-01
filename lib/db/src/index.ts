@@ -42,9 +42,14 @@ function createDb() {
       "DATABASE_URL is not set. Add your Neon connection string as DATABASE_URL in environment secrets.",
     );
   }
+  const databaseUrl = new URL(process.env.DATABASE_URL);
+  const usesSupabasePooler = databaseUrl.hostname.endsWith(".pooler.supabase.com");
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
+    // Supabase session-pooler connections may omit public from their default
+    // search path. Neon rejects this startup option, so scope it to Supabase.
+    ...(usesSupabasePooler ? { options: "-c search_path=public" } : {}),
   });
   return { pool, db: drizzle(pool, { schema }) };
 }
@@ -56,6 +61,22 @@ const { pool, db } = createDb();
  *  environment (Render, Replit, local) without relying on migration state. */
 async function runSchemaPatches(): Promise<void> {
   const patches: string[] = [
+    // Existing installations initialized before Drizzle migrations may have
+    // members without the migration journal. Create settings first so every
+    // following additive patch is safe in that recovery path.
+    `CREATE TABLE IF NOT EXISTS app_settings (
+      id text PRIMARY KEY DEFAULT 'global',
+      registration_fee numeric(12,2) NOT NULL DEFAULT '200',
+      tax_rate numeric(5,2) NOT NULL DEFAULT '0',
+      discounts jsonb NOT NULL DEFAULT '[]',
+      gym_name text NOT NULL DEFAULT '',
+      whatsapp_template_name text NOT NULL DEFAULT '',
+      schedule_config jsonb,
+      birthday_config jsonb,
+      payment_config jsonb,
+      promo_schedule_config jsonb,
+      updated_at timestamptz
+    )`,
     // 2026-07-13: date_of_birth added to members
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS date_of_birth text NOT NULL DEFAULT ''`,
     // 2026-07-13: registration_fee_charged added to members (nullable numeric)
@@ -134,9 +155,24 @@ async function runSchemaPatches(): Promise<void> {
 }
 
 export async function runMigrations(): Promise<void> {
-  await runSchemaPatches();
   const migrationsFolder = path.join(findWorkspaceRoot(process.cwd()), "lib/db/drizzle");
-  await migrate(db, { migrationsFolder });
+  // Some existing deployments were initialized with `drizzle-kit push`, which
+  // creates the baseline tables without creating Drizzle's migration journal.
+  // Replaying 0000 in that state fails with "relation already exists". A
+  // genuinely fresh database still needs the normal migration path.
+  const { rows } = await pool.query<{ baseline_exists: boolean }>(`
+    SELECT to_regclass('public.members') IS NOT NULL AS baseline_exists
+  `);
+  const baselineExists = Boolean(rows[0]?.baseline_exists);
+
+  // Older deployments can contain a partial or non-contiguous migration
+  // journal from a prior `drizzle-kit push`. Replaying 0000 against their
+  // existing baseline creates duplicate-table failures, so only use the
+  // migration runner for genuinely fresh databases.
+  if (!baselineExists) {
+    await migrate(db, { migrationsFolder });
+  }
+  await runSchemaPatches();
 }
 
 export { pool, db };
