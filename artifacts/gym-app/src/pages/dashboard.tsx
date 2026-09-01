@@ -391,7 +391,7 @@ export default function Dashboard() {
             {activeTab === "forecasting" && <ForecastingTab />}
             {activeTab === "access" && (localSyncUser ? <LocalSyncPage /> : <AccessControlTab />)}
             {activeTab === "attendance" && <AttendanceTab />}
-            {activeTab === "members" && <MembersTab readOnly={frontDeskUser} />}
+            {activeTab === "members" && <MembersTab readOnly={frontDeskUser} phoneOnlyEdit={frontDeskUser} />}
             {activeTab === "cards" && <FaceTab />}
             {activeTab === "marketing" && <TabErrorBoundary tabName="Marketing"><MarketingTab /></TabErrorBoundary>}
             {activeTab === "change-requests" && <ChangeRequestsTab />}
