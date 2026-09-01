@@ -3,7 +3,7 @@ import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 import { db, membersTable, applicationsTable, eq, or, desc } from "@workspace/db";
-import { decodeToken } from "../lib/auth.js";
+import { decodeToken, isFrontDeskRole } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
@@ -56,6 +56,19 @@ function requireStaff(req: Request, res: Response, next: NextFunction): void {
   if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
   const payload = decodeToken(auth.slice(7));
   if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
+  next();
+}
+
+/** Front Desk can view members, but Member Management itself is read-only. */
+function requireMemberManagementWrite(req: Request, res: Response, next: NextFunction): void {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
+  if (isFrontDeskRole(payload.role)) {
+    res.status(403).json({ error: "Front Desk Member Management is view-only" });
+    return;
+  }
   next();
 }
 
@@ -213,7 +226,7 @@ router.get("/members/:id", async (req: Request, res: Response) => {
 });
 
 /* ── CSV import ─────────────────────────────────────────────────────────── */
-router.post("/members/import", async (req: Request, res: Response) => {
+router.post("/members/import", requireMemberManagementWrite, async (req: Request, res: Response) => {
   const incoming: Partial<Member>[] = req.body.members || [];
   const existing = await db.select({ employeeNo: membersTable.employeeNo }).from(membersTable);
   const existingNos = new Set(existing.map((r) => r.employeeNo));
@@ -237,7 +250,7 @@ router.post("/members/import", async (req: Request, res: Response) => {
 });
 
 /* ── Renew membership ───────────────────────────────────────────────────── */
-router.post("/members/:id/renew", async (req: Request, res: Response) => {
+router.post("/members/:id/renew", requireMemberManagementWrite, async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));
   if (!row) return void res.status(404).json({ error: "Not found" });
   const { packageName, startDate, endDate, paymentAmount, paymentMethod, paymentRef } = req.body;
@@ -451,7 +464,7 @@ router.post("/members", async (req: Request, res: Response) => {
 });
 
 /* ── Update ─────────────────────────────────────────────────────────────── */
-router.put("/members/:id", async (req: Request, res: Response) => {
+router.put("/members/:id", requireMemberManagementWrite, async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));
   if (!row) return void res.status(404).json({ error: "Not found" });
   const allowed = ["name","phone","email","emergencyName","emergencyPhone","packageName",
@@ -483,7 +496,7 @@ router.put("/members/:id", async (req: Request, res: Response) => {
 });
 
 /* ── Bulk delete by filter ──────────────────────────────────────────────── */
-router.delete("/members/bulk", async (req: Request, res: Response) => {
+router.delete("/members/bulk", requireMemberManagementWrite, async (req: Request, res: Response) => {
   try {
     const { status, package: pkg, search } = req.query as Record<string, string>;
     let members = (await db.select().from(membersTable))
@@ -515,7 +528,7 @@ router.delete("/members/bulk", async (req: Request, res: Response) => {
 });
 
 /* ── Delete ─────────────────────────────────────────────────────────────── */
-router.delete("/members/:id", async (req: Request, res: Response) => {
+router.delete("/members/:id", requireMemberManagementWrite, async (req: Request, res: Response) => {
   const row = await findMember(paramStr(req.params.id));
   if (!row) return void res.json({ success: false });
   await db.delete(membersTable).where(eq(membersTable.id, row.id));
@@ -632,7 +645,7 @@ router.get("/members/:id/approvals", requireStaff, async (req: Request, res: Res
 });
 
 /* ── PATCH /members/group-link — link/unlink group members (staff) ─────── */
-router.patch("/members/group-link", async (req: Request, res: Response) => {
+router.patch("/members/group-link", requireMemberManagementWrite, async (req: Request, res: Response) => {
   try {
     const { primaryMemberId, subMemberIds, action } = req.body as {
       primaryMemberId?: string;
