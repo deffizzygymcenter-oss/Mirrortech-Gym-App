@@ -96,8 +96,7 @@ export const ApproveApplicationBody = zod.object({
   "endDate": zod.string().nullish(),
   "paymentMethod": zod.string().optional(),
   "paymentAmount": zod.number().optional(),
-  "paymentRef": zod.string().nullish(),
-  "registrationFeeCharged": zod.number().nullish()
+  "paymentRef": zod.string().nullish()
 })
 
 export const ApproveApplicationResponse = zod.object({
