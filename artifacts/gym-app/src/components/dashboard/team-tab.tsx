@@ -66,7 +66,7 @@ const ROLE_CONFIG: Record<Role, {
   "Front Desk": {
     color: "text-blue-400", bgColor: "bg-blue-400/10", borderColor: "border-blue-400/40",
     desc: "Reception & check-ins",
-    permissions: ["Onboarding", "QR Studio", "Face ID", "Access Control", "Expenses", "Marketing"],
+    permissions: ["Onboarding", "QR Studio", "Expenses", "Local member sync", "Member Management (view only)", "Face ID", "Marketing"],
   },
   "Cashier": {
     color: "text-green-400", bgColor: "bg-green-400/10", borderColor: "border-green-400/40",
@@ -819,7 +819,7 @@ export default function TeamTab() {
                 { label: "Face ID / Cards",      perms: [true,  true,  false, true,  false] },
                 { label: "Member Management",    perms: [true,  true,  true,  false, false] },
                 { label: "Attendance",           perms: [true,  true,  true,  false, false] },
-                { label: "Access Control",       perms: [true,  true,  false, true,  false] },
+                { label: "Local member sync",     perms: [true,  true,  false, true,  false] },
                 { label: "Financials View",      perms: [true,  true,  false, false, true]  },
                 { label: "Cash Audit",           perms: [true,  true,  false, false, true]  },
                 { label: "Expenses",             perms: [true,  false, false, true,  true]  },
