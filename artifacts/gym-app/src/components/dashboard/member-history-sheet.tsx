@@ -112,7 +112,6 @@ const EMPTY_APPROVE_FORM = {
   paymentMethod: "cash",
   paymentAmount: "",
   paymentRef: "",
-  registrationFeeCharged: "",
 };
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
@@ -377,9 +376,6 @@ export function MemberHistorySheet({
           paymentMethod: approveForm.paymentMethod || "cash",
           paymentAmount: approveForm.paymentAmount ? Number(approveForm.paymentAmount) : 0,
           paymentRef: approveForm.paymentRef || "",
-          ...(approveForm.registrationFeeCharged
-            ? { registrationFeeCharged: Number(approveForm.registrationFeeCharged) }
-            : {}),
         }),
       });
       if (!r.ok) {
@@ -1132,25 +1128,10 @@ export function MemberHistorySheet({
                                       className="h-8 rounded-none font-mono text-xs border-border bg-background"
                                     />
                                   </div>
-                                  <div className="space-y-1">
-                                    <label className="font-mono text-[10px] text-muted-foreground uppercase tracking-wider">
-                                      Reg Fee (GH₵)
-                                    </label>
-                                    <Input
-                                      type="number"
-                                      min="0"
-                                      placeholder="0"
-                                      value={approveForm.registrationFeeCharged}
-                                      onChange={(e) =>
-                                        setApproveForm((f) => ({
-                                          ...f,
-                                          registrationFeeCharged: e.target.value,
-                                        }))
-                                      }
-                                      className="h-8 rounded-none font-mono text-xs border-border bg-background"
-                                    />
-                                  </div>
                                 </div>
+                                <p className="font-mono text-[10px] text-muted-foreground">
+                                  Registration fee is applied automatically for new members. Renewals do not include it.
+                                </p>
                                 <div className="flex gap-2">
                                   <Button
                                     size="sm"
