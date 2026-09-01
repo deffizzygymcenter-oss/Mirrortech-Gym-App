@@ -53,7 +53,7 @@ interface StaffAlert {
   createdAt: string;
 }
 
-type DatePreset = "today" | "week" | "month" | "quarter" | "year" | "all" | "custom";
+type DatePreset = "today" | "yesterday" | "twoDaysAgo" | "threeDaysAgo" | "fourDaysAgo" | "fiveDaysAgo" | "all" | "custom";
 type StatusFilter = "all" | "active" | "expired";
 type MemberTypeFilter = "all" | "new" | "renewed";
 
@@ -105,23 +105,18 @@ function presetRange(preset: DatePreset): { from: string; to: string } | null {
   if (preset === "all" || preset === "custom") return null;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
-  if (preset === "today") return { from: today, to: today };
-  if (preset === "week") {
-    const d = new Date(now); d.setDate(d.getDate() - 6);
-    return { from: d.toISOString().slice(0, 10), to: today };
-  }
-  if (preset === "month") {
-    const d = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { from: d.toISOString().slice(0, 10), to: today };
-  }
-  if (preset === "quarter") {
-    const d = new Date(now); d.setMonth(d.getMonth() - 3);
-    return { from: d.toISOString().slice(0, 10), to: today };
-  }
-  if (preset === "year") {
-    return { from: `${now.getFullYear()}-01-01`, to: today };
-  }
-  return null;
+  const daysAgo: Record<Exclude<DatePreset, "all" | "custom">, number> = {
+    today: 0,
+    yesterday: 1,
+    twoDaysAgo: 2,
+    threeDaysAgo: 3,
+    fourDaysAgo: 4,
+    fiveDaysAgo: 5,
+  };
+  const d = new Date(now);
+  d.setDate(d.getDate() - daysAgo[preset]);
+  const date = d.toISOString().slice(0, 10);
+  return { from: date, to: date };
 }
 
 interface TooltipProps {
@@ -148,11 +143,11 @@ function CustomTooltip({ active, payload, label }: TooltipProps) {
 /* ── Filter bar ─────────────────────────────────────────────────────────────── */
 const DATE_PRESETS: { key: DatePreset; label: string }[] = [
   { key: "today", label: "Today" },
-  { key: "week", label: "This Week" },
-  { key: "month", label: "This Month" },
-  { key: "quarter", label: "Last 3 Months" },
-  { key: "year", label: "This Year" },
-  { key: "all", label: "All Time" },
+  { key: "yesterday", label: "Yesterday" },
+  { key: "twoDaysAgo", label: "2 Days Ago" },
+  { key: "threeDaysAgo", label: "3 Days Ago" },
+  { key: "fourDaysAgo", label: "4 Days Ago" },
+  { key: "fiveDaysAgo", label: "5 Days Ago" },
   { key: "custom", label: "Custom" },
 ];
 
@@ -609,17 +604,19 @@ export default function FinancialsTab() {
               ))}
             </div>
             {datePreset === "custom" && (
-              <div className="flex gap-3 items-center pt-1">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-muted-foreground">From</span>
-                  <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)}
-                    className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary" />
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono text-muted-foreground">To</span>
-                  <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)}
-                    className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary" />
-                </div>
+              <div className="flex flex-wrap gap-2 items-center pt-1">
+                <span className="text-[10px] font-mono text-muted-foreground">Select date</span>
+                <input
+                  type="date"
+                  value={customFrom}
+                  aria-label="Select a record date"
+                  onChange={(e) => {
+                    setCustomFrom(e.target.value);
+                    setCustomTo(e.target.value);
+                  }}
+                  className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary"
+                />
+                <span className="text-[10px] font-mono text-muted-foreground">One day only</span>
               </div>
             )}
           </div>
