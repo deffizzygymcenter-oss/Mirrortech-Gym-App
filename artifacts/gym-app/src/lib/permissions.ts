@@ -23,7 +23,8 @@ export interface AuthUser {
 }
 
 export function isLocalSyncRole(role: string | undefined): boolean {
-  return role === "frontDesk" || role === "cashier";
+  const normalized = (role ?? "").replace(/[\s_-]/g, "").toLowerCase();
+  return normalized === "frontdesk" || normalized === "cashier";
 }
 
 export const ROLE_LABELS: Record<RoleName, string> = {
