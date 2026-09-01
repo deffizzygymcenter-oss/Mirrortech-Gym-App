@@ -12,3 +12,7 @@
 - [Hikvision sync always-200 bug](hikvision-sync-always-200.md) — device sync routes returned HTTP 200 even when every device push failed; frontend only checked res.ok, so failures showed as false "success" toasts.
 - [Hikvision face upload endpoint](hikvision-face-upload-endpoint.md) — DS-K1T terminals need `PUT /ISAPI/Intelligent/FDLib/FDSetUp` (not the picture/Snapshot endpoints); user must exist first; retry on transient 401/503.
 - [Group / Family Package System](group-family-packages.md) — two nullable columns on members (group_id, primary_payer_id); packages get package_type/min_members/max_members; Group Linker tab + QR flow + ApproveDialog all wired.
+- [pnpm container deployment](pnpm-container-deployment.md) — pnpm 10 workspace deploys need legacy mode unless injected workspace packages are enabled.
+- [Production hosting split](production-hosting-split.md) — Vercel serves the frontend while Railway runs the persistent API, SSE attendance stream, pollers, and schedulers.
+- [Remote GitHub publishing](remote-github-publishing.md) — check the live GitHub ref before publishing; a stale local origin and expired Git credentials can diverge from main.
+- [Vercel frontend release rules](vercel-frontend-release-rules.md) — production uses same-origin API proxying; keep SPA fallback free of Vercel clean-URL redirects.
