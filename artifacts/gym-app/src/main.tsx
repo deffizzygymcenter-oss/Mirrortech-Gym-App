@@ -5,7 +5,13 @@ import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 
 setAuthTokenGetter(() => localStorage.getItem("deffizzy_token"));
 
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
+
 function resolveApiUrl(): string | undefined {
+  // Local sync must always use the same-origin LAN proxy, even if a
+  // production VITE_API_URL is present in the machine environment or .env file.
+  if (localSyncMode) return undefined;
+
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
   if (envUrl) return envUrl;
 
