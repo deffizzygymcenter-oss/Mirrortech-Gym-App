@@ -27,6 +27,10 @@ export function isLocalSyncRole(role: string | undefined): boolean {
   return normalized === "frontdesk" || normalized === "cashier";
 }
 
+export function isFrontDeskRole(role: string | undefined): boolean {
+  return (role ?? "").replace(/[\s_-]/g, "").toLowerCase() === "frontdesk";
+}
+
 export const ROLE_LABELS: Record<RoleName, string> = {
   admin: "Administrator",
   manager: "Manager",
