@@ -10,14 +10,17 @@ import Dashboard from "@/pages/dashboard";
 import JoinPage from "@/pages/join";
 import RenewPage from "@/pages/renew";
 import StaffControl from "@/pages/staff-control";
+import LocalSyncPage from "@/pages/local-sync";
 
 const queryClient = new QueryClient();
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Login} />
-      <Route path="/dashboard" component={Dashboard} />
+      <Route path="/dashboard" component={localSyncMode ? LocalSyncPage : Dashboard} />
+      <Route path="/local-sync" component={LocalSyncPage} />
       <Route path="/join" component={JoinPage} />
       <Route path="/renew" component={RenewPage} />
       <Route path="/control" component={StaffControl} />
