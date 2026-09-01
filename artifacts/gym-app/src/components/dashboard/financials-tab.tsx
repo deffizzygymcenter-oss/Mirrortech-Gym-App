@@ -14,6 +14,22 @@ import { useListMembers, useGetAttendanceStats, getListMembersQueryKey, getGetAt
 import { Button } from "@/components/ui/button";
 
 /* ── Helpers ─────────────────────────────────────────────────────────────── */
+const GYM_TIME_ZONE = "Africa/Accra";
+
+function dateKey(value: string | Date): string {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return typeof value === "string" ? value.slice(0, 10) : "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: GYM_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function memberRevenue(m: unknown): number {
   const r = m as Record<string, unknown>;
   return typeof r.paymentAmount === "number" ? r.paymentAmount : 0;
@@ -24,7 +40,7 @@ function getLast12Months(): { key: string; label: string }[] {
   const now = new Date();
   for (let i = 11; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    out.push({ key: d.toISOString().slice(0, 7), label: d.toLocaleString("default", { month: "short", year: "2-digit" }) });
+    out.push({ key: dateKey(d).slice(0, 7), label: d.toLocaleString("default", { month: "short", year: "2-digit" }) });
   }
   return out;
 }
@@ -34,7 +50,7 @@ function getLast30Days(): { key: string; label: string }[] {
   const now = new Date();
   for (let i = 29; i >= 0; i--) {
     const d = new Date(now); d.setDate(d.getDate() - i);
-    out.push({ key: d.toISOString().slice(0, 10), label: d.getDate().toString() });
+    out.push({ key: dateKey(d), label: d.getDate().toString() });
   }
   return out;
 }
@@ -59,9 +75,21 @@ type StatusFilter = "all" | "active" | "expired";
 type MemberTypeFilter = "all" | "new" | "renewed";
 
 interface Member {
-  employeeNo: string; name: string;
+  id: string; employeeNo: string; name: string;
   packageName?: string; startDate?: string; endDate?: string; computedStatus?: string;
-  primaryPayerId?: string | null; id?: string;
+  paymentAmount?: number; paymentMethod?: string; paymentRef?: string;
+  registrationFeeCharged?: number | null;
+  primaryPayerId?: string | null; groupId?: string | null;
+  createdAt?: string; paymentDate?: string;
+  renewalHistory?: RenewalRecord[];
+}
+
+interface RenewalRecord {
+  date?: string;
+  packageName?: string;
+  paymentAmount?: number;
+  paymentMethod?: string;
+  paymentRef?: string;
 }
 
 interface PaystackLedgerOrder {
@@ -105,7 +133,7 @@ interface LedgerRow {
 function presetRange(preset: DatePreset): { from: string; to: string } | null {
   if (preset === "all" || preset === "custom") return null;
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
+  const today = dateKey(now);
   const daysAgo: Record<Exclude<DatePreset, "all" | "custom">, number> = {
     today: 0,
     yesterday: 1,
@@ -116,8 +144,17 @@ function presetRange(preset: DatePreset): { from: string; to: string } | null {
   };
   const d = new Date(now);
   d.setDate(d.getDate() - daysAgo[preset]);
-  const date = d.toISOString().slice(0, 10);
+  const date = dateKey(d);
   return { from: date, to: date };
+}
+
+function latestRenewal(member: Pick<Member, "renewalHistory">): RenewalRecord | undefined {
+  const history = Array.isArray(member.renewalHistory) ? member.renewalHistory : [];
+  return history.length > 0 ? history[history.length - 1] : undefined;
+}
+
+function memberTransactionTimestamp(member: Member): string {
+  return latestRenewal(member)?.date ?? member.createdAt ?? member.paymentDate ?? member.startDate ?? "";
 }
 
 interface TooltipProps {
@@ -178,14 +215,14 @@ function exportCsv(rows: LedgerRow[]) {
     r.status,
     r.source === "paystack" ? channelLabel(r.channel) : r.paymentMethod,
     r.paymentRef,
-    r.enrolledAt.slice(0, 10),
+    dateKey(r.enrolledAt),
   ].join(","));
   const csv = [headers.join(","), ...lines].join("\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `ledger-${dateKey(new Date())}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -290,8 +327,9 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
   // Filtered members
   const members = useMemo(() => {
     return allMembers.filter((m) => {
-      if (activeDateRange && m.startDate) {
-        if (m.startDate < activeDateRange.from || m.startDate > activeDateRange.to) return false;
+      if (activeDateRange) {
+        const transactionDate = dateKey(memberTransactionTimestamp(m));
+        if (transactionDate < activeDateRange.from || transactionDate > activeDateRange.to) return false;
       }
       if (packageFilter && m.packageName !== packageFilter) return false;
       if (statusFilter !== "all" && m.computedStatus !== statusFilter) return false;
@@ -309,8 +347,8 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
   const filteredPaystackOrders = useMemo(() => {
     return allPaystackOrders.filter((o) => {
       if (activeDateRange) {
-        const dateKey = o.createdAt.slice(0, 10);
-        if (dateKey < activeDateRange.from || dateKey > activeDateRange.to) return false;
+        const transactionDate = dateKey(o.createdAt);
+        if (transactionDate < activeDateRange.from || transactionDate > activeDateRange.to) return false;
       }
       if (packageFilter && o.packageName !== packageFilter) return false;
       // When statusFilter is "expired", exclude paystack rows (they are always "Paid")
@@ -333,7 +371,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
 
   const months = getLast12Months();
   const days = getLast30Days();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dateKey(new Date());
   const thisMonth = today.slice(0, 7);
 
   const monthlyData = useMemo(() => {
@@ -346,7 +384,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
     });
     // Add Paystack revenue to monthly buckets
     allPaystackOrders.forEach((o) => {
-      const mk = o.createdAt.slice(0, 7);
+      const mk = dateKey(o.createdAt).slice(0, 7);
       if (buckets[mk]) { buckets[mk].revenue += o.amount; }
     });
     let running = 0;
@@ -366,7 +404,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
     });
     // Add Paystack revenue to daily buckets
     allPaystackOrders.forEach((o) => {
-      const dk = o.createdAt.slice(0, 10);
+      const dk = dateKey(o.createdAt);
       if (buckets[dk] !== undefined) buckets[dk] += o.amount;
     });
     return days.map((d) => ({ label: d.label, Revenue: buckets[d.key], isToday: d.key === today }));
@@ -405,43 +443,40 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
 
   // ── Build unified transaction list ─────────────────────────────────────────
   const transactions = useMemo((): LedgerRow[] => {
-    interface MemberRow {
-      id: string; name: string; employeeNo: string; packageName?: string;
-      startDate?: string; computedStatus: string;
-      createdAt?: string; paymentMethod?: string; paymentRef?: string;
-      paymentAmount?: number; registrationFeeCharged?: number | null;
-      primaryPayerId?: string | null; groupId?: string | null;
-      renewalHistory?: unknown[];
-    }
-    const rows = (members as unknown as MemberRow[]).filter((m) => m.startDate);
+    const rows = members.filter((m) => m.startDate);
 
     const joinersMap = new Map<string, { name: string; employeeNo: string; status: string }[]>();
     rows.filter((m) => m.primaryPayerId).forEach((m) => {
       const pid = m.primaryPayerId as string;
       if (!joinersMap.has(pid)) joinersMap.set(pid, []);
-      joinersMap.get(pid)!.push({ name: m.name, employeeNo: m.employeeNo, status: m.computedStatus });
+      joinersMap.get(pid)!.push({ name: m.name, employeeNo: m.employeeNo, status: m.computedStatus ?? "unknown" });
     });
 
     // Member rows (primary payers and standalone)
     const memberRows: LedgerRow[] = rows
       .filter((m) => !m.primaryPayerId)
-      .map((m, i) => ({
-        id: `TXN-${String(i + 1).padStart(3, "0")}`,
-        source: "member" as const,
-        member: m.name || m.employeeNo,
-        memberNo: m.employeeNo,
-        type: m.packageName || "Membership",
-        amount: m.paymentAmount ?? 0,
-        status: m.computedStatus === "active" ? "Paid" : "Expired",
-        date: m.startDate ?? "",
-        enrolledAt: m.createdAt ?? m.startDate ?? "",
-        paymentMethod: m.paymentMethod ?? "—",
-        paymentRef: m.paymentRef ?? "—",
-        regFee: m.registrationFeeCharged ?? 0,
-        isGroupPrimary: !!(m.groupId && !m.primaryPayerId),
-        joiners: joinersMap.get(m.id) ?? [],
-        memberType: (Array.isArray(m.renewalHistory) && m.renewalHistory.length > 0) ? "renewed" : "new" as "new" | "renewed",
-      }));
+      .map((m, i) => {
+        const renewal = latestRenewal(m);
+        const enrolledAt = memberTransactionTimestamp(m);
+        const isRenewed = !!renewal;
+        return {
+          id: `TXN-${String(i + 1).padStart(3, "0")}`,
+          source: "member" as const,
+          member: m.name || m.employeeNo,
+          memberNo: m.employeeNo,
+          type: renewal?.packageName || m.packageName || "Membership",
+          amount: isRenewed ? (renewal.paymentAmount ?? 0) : (m.paymentAmount ?? 0),
+          status: m.computedStatus === "active" ? "Paid" : "Expired",
+          date: dateKey(enrolledAt),
+          enrolledAt,
+          paymentMethod: renewal?.paymentMethod ?? m.paymentMethod ?? "—",
+          paymentRef: renewal?.paymentRef ?? m.paymentRef ?? "—",
+          regFee: isRenewed ? 0 : (m.registrationFeeCharged ?? 0),
+          isGroupPrimary: !!(m.groupId && !m.primaryPayerId),
+          joiners: joinersMap.get(m.id) ?? [],
+          memberType: isRenewed ? "renewed" as const : "new" as const,
+        };
+      });
 
     // Paystack rows
     const paystackRows: LedgerRow[] = filteredPaystackOrders.map((o, i) => ({
@@ -452,7 +487,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
       type: o.packageName || o.itemName || "Paystack Payment",
       amount: o.amount,
       status: "Paid",
-      date: o.createdAt.slice(0, 10),
+      date: dateKey(o.createdAt),
       enrolledAt: o.createdAt,
       paymentMethod: channelLabel(o.channel),
       paymentRef: o.reference,
