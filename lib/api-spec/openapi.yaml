@@ -1433,8 +1433,6 @@ components:
           type: number
         paymentRef:
           type: ["string", "null"]
-        registrationFeeCharged:
-          type: ["number", "null"]
 
     ApproveApplicationResult:
       type: object
