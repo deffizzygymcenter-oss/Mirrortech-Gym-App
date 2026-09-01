@@ -13,6 +13,8 @@ export interface MemberInput {
   email?: string;
   emergencyName?: string;
   emergencyPhone?: string;
+  /** Member date of birth in YYYY-MM-DD format */
+  dateOfBirth?: string;
   packageName?: string;
   startDate?: string;
   endDate?: string;
