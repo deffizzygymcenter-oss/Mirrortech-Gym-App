@@ -26,7 +26,7 @@ try {
   process.exit(1);
 }
 
-process.env.PORT = process.env.PORT || "8080";
+process.env.PORT = process.env.PORT || "8081";
 process.env.NODE_ENV = process.env.NODE_ENV || "production";
 
 // This entry point is only for the front-desk workstation. Keep it safe even
