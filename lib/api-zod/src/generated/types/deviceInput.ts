@@ -16,4 +16,6 @@ export interface DeviceInput {
   location?: string;
   /** Optional local LAN IP for on-site direct access */
   localIp?: string;
+  /** Optional local LAN port; defaults to the device port */
+  localPort?: number;
 }
