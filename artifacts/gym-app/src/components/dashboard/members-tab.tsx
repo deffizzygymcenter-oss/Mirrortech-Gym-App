@@ -647,7 +647,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember }: MemberFormDial
 
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
-export default function MembersTab() {
+export default function MembersTab({ readOnly = false }: { readOnly?: boolean }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
   const [packageFilter, setPackageFilter] = useState<string>("all");
@@ -742,6 +742,11 @@ export default function MembersTab() {
           <p className="text-muted-foreground font-mono text-sm">
             Roster · search, filter, and view attendance history
           </p>
+          {readOnly && (
+            <p className="mt-1 text-xs font-mono uppercase tracking-wider text-amber-400">
+              View only · use Onboarding, QR Studio, or Face ID for changes
+            </p>
+          )}
         </div>
         <div className="flex gap-2 flex-wrap">
           <Button
@@ -754,23 +759,27 @@ export default function MembersTab() {
           >
             <Download className="h-3 w-3 mr-1.5" /> Export CSV
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setImportOpen(true)}
-            className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs"
-            data-testid="button-open-import"
-          >
-            <Upload className="h-3 w-3 mr-1.5" /> Import CSV
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => setAddOpen(true)}
-            className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
-            data-testid="button-add-member"
-          >
-            <Plus className="h-3 w-3 mr-1.5" /> Add Member
-          </Button>
+          {!readOnly && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+                className="rounded-none border-primary/40 text-primary hover:bg-primary/10 font-mono text-xs"
+                data-testid="button-open-import"
+              >
+                <Upload className="h-3 w-3 mr-1.5" /> Import CSV
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setAddOpen(true)}
+                className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
+                data-testid="button-add-member"
+              >
+                <Plus className="h-3 w-3 mr-1.5" /> Add Member
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -849,7 +858,7 @@ export default function MembersTab() {
               {filtered.length} of {members.length}
             </span>
           )}
-          {filtered.length > 0 && (
+          {filtered.length > 0 && !readOnly && (
             <button
               onClick={() => setDeleteAllOpen(true)}
               className="ml-auto px-3 py-1.5 text-xs font-mono uppercase tracking-wider rounded-sm border border-destructive/30 text-destructive/60 hover:text-destructive hover:border-destructive/60 hover:bg-destructive/5 transition-all"
@@ -923,7 +932,7 @@ export default function MembersTab() {
               {members.length === 0 ? "Import a CSV or add members manually to get started" : "Try adjusting your search or filter"}
             </div>
           </div>
-          {members.length === 0 && (
+          {members.length === 0 && !readOnly && (
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => setImportOpen(true)} className="rounded-none border-primary/40 text-primary font-mono text-xs">
                 <Upload className="h-3 w-3 mr-1.5" /> Import CSV
@@ -942,14 +951,16 @@ export default function MembersTab() {
               className="border border-border bg-card rounded-sm p-4 hover:border-primary/40 transition-colors relative group"
               data-testid={`card-member-${m.id}`}
             >
-              {/* Delete */}
-              <button
-                onClick={() => handleDelete(m.id)}
-                className="absolute top-3 right-3 w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-destructive hover:bg-destructive/10 flex items-center justify-center transition-all text-muted-foreground hover:text-destructive"
-                data-testid={`button-delete-${m.id}`}
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
+              {/* Mutating actions are intentionally absent for Front Desk view-only access. */}
+              {!readOnly && (
+                <button
+                  onClick={() => handleDelete(m.id)}
+                  className="absolute top-3 right-3 w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-destructive hover:bg-destructive/10 flex items-center justify-center transition-all text-muted-foreground hover:text-destructive"
+                  data-testid={`button-delete-${m.id}`}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
 
               <div className="flex items-start gap-3 pr-8">
                 {/* Avatar */}
@@ -982,25 +993,29 @@ export default function MembersTab() {
                 <History className="h-3 w-3" />
               </button>
 
-              {/* Credential button */}
-              <button
-                onClick={() => { setCredentialMember(m); setCredentialOpen(true); }}
-                className="absolute top-3 right-[68px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-amber-400/40 hover:bg-amber-400/10 flex items-center justify-center transition-all text-muted-foreground hover:text-amber-400"
-                title="Enroll credentials"
-                data-testid={`button-credential-${m.id}`}
-              >
-                <Key className="h-3 w-3" />
-              </button>
+              {!readOnly && (
+                <>
+                  {/* Credential button */}
+                  <button
+                    onClick={() => { setCredentialMember(m); setCredentialOpen(true); }}
+                    className="absolute top-3 right-[68px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-amber-400/40 hover:bg-amber-400/10 flex items-center justify-center transition-all text-muted-foreground hover:text-amber-400"
+                    title="Enroll credentials"
+                    data-testid={`button-credential-${m.id}`}
+                  >
+                    <Key className="h-3 w-3" />
+                  </button>
 
-              {/* Edit button */}
-              <button
-                onClick={() => { setEditMember(m); setEditOpen(true); }}
-                className="absolute top-3 right-[102px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-primary/40 hover:bg-primary/10 flex items-center justify-center transition-all text-muted-foreground hover:text-primary"
-                title="Edit member"
-                data-testid={`button-edit-${m.id}`}
-              >
-                <Pencil className="h-3 w-3" />
-              </button>
+                  {/* Edit button */}
+                  <button
+                    onClick={() => { setEditMember(m); setEditOpen(true); }}
+                    className="absolute top-3 right-[102px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-primary/40 hover:bg-primary/10 flex items-center justify-center transition-all text-muted-foreground hover:text-primary"
+                    title="Edit member"
+                    data-testid={`button-edit-${m.id}`}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                </>
+              )}
 
               <div className="mt-3 grid grid-cols-2 gap-2 pt-3 border-t border-border">
                 <div>
@@ -1021,14 +1036,16 @@ export default function MembersTab() {
                 >
                   {(m.computedStatus ?? "").toUpperCase()}
                 </Badge>
-                <button
-                  onClick={() => { setRenewMember(m); setRenewOpen(true); }}
-                  title="Renew membership"
-                  data-testid={`button-renew-${m.id}`}
-                  className="flex items-center gap-1 px-2 py-1 rounded-sm border border-primary/20 text-primary/70 hover:border-primary/50 hover:text-primary hover:bg-primary/5 transition-colors font-mono text-[9px] font-bold"
-                >
-                  <RefreshCw className="h-2.5 w-2.5" /> RENEW
-                </button>
+                {!readOnly && (
+                  <button
+                    onClick={() => { setRenewMember(m); setRenewOpen(true); }}
+                    title="Renew membership"
+                    data-testid={`button-renew-${m.id}`}
+                    className="flex items-center gap-1 px-2 py-1 rounded-sm border border-primary/20 text-primary/70 hover:border-primary/50 hover:text-primary hover:bg-primary/5 transition-colors font-mono text-[9px] font-bold"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" /> RENEW
+                  </button>
+                )}
                 <div className="flex items-center gap-1">
                   {/* Credential type badge */}
                   {m.credentialType === "rfid" && (
@@ -1065,27 +1082,31 @@ export default function MembersTab() {
       )}
 
       {/* Dialogs */}
-      <MemberFormDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
-      <MemberFormDialog
-        open={editOpen}
-        editMember={editMember ?? undefined}
-        onClose={() => { setEditOpen(false); setEditMember(null); }}
-        onSaved={refresh}
-      />
-      <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
-      <CredentialEnrollmentDialog
-        member={credentialMember}
-        open={credentialOpen}
-        onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
-      />
-      {renewMember && (
-        <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) { setRenewOpen(false); setRenewMember(null); } }}>
-          <RenewDialog
-            member={renewMember}
-            onClose={() => { setRenewOpen(false); setRenewMember(null); }}
-            onRenewed={refresh}
+      {!readOnly && (
+        <>
+          <MemberFormDialog open={addOpen} onClose={() => setAddOpen(false)} onSaved={refresh} />
+          <MemberFormDialog
+            open={editOpen}
+            editMember={editMember ?? undefined}
+            onClose={() => { setEditOpen(false); setEditMember(null); }}
+            onSaved={refresh}
           />
-        </Dialog>
+          <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />
+          <CredentialEnrollmentDialog
+            member={credentialMember}
+            open={credentialOpen}
+            onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
+          />
+          {renewMember && (
+            <Dialog open={renewOpen} onOpenChange={(v) => { if (!v) { setRenewOpen(false); setRenewMember(null); } }}>
+              <RenewDialog
+                member={renewMember}
+                onClose={() => { setRenewOpen(false); setRenewMember(null); }}
+                onRenewed={refresh}
+              />
+            </Dialog>
+          )}
+        </>
       )}
 
       {/* History Sheet */}
