@@ -3,6 +3,7 @@ import request from "supertest";
 import app, { isLocalSyncPathAllowed } from "./app.js";
 import { signToken, isLocalSyncRole } from "./lib/auth.js";
 import { runtimeDevice } from "./routes/hikvision.js";
+import { isPhoneOnlyMemberPatch } from "./routes/members.js";
 
 const originalLocalOnly = process.env.LOCAL_SYNC_ONLY;
 const originalLocalHikvision = process.env.HIKVISION_LOCAL_MODE;
@@ -111,5 +112,19 @@ describe("Hikvision runtime target selection", () => {
       port: 80,
       protocol: "https",
     });
+  });
+});
+
+describe("Front Desk member update boundary", () => {
+  it("accepts exactly a string phone field", () => {
+    expect(isPhoneOnlyMemberPatch({ phone: "+233 20 123 4567" })).toBe(true);
+    expect(isPhoneOnlyMemberPatch({ phone: "" })).toBe(true);
+  });
+
+  it("rejects every additional or non-phone field", () => {
+    expect(isPhoneOnlyMemberPatch({ phone: "+233 20 123 4567", name: "Changed" })).toBe(false);
+    expect(isPhoneOnlyMemberPatch({ email: "changed@example.com" })).toBe(false);
+    expect(isPhoneOnlyMemberPatch({ phone: 233201234567 })).toBe(false);
+    expect(isPhoneOnlyMemberPatch({})).toBe(false);
   });
 });
