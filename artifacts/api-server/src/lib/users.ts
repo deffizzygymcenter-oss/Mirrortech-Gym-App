@@ -1,6 +1,6 @@
 import { db, usersTable } from "@workspace/db";
 import { eq } from "@workspace/db";
-import { hashPassword } from "./auth.js";
+import { hashPassword, isFrontDeskRole } from "./auth.js";
 
 export type { RoleName, TabPerms, TabPerm } from "@workspace/db";
 import type { RoleName, TabPerms } from "@workspace/db";
@@ -68,7 +68,7 @@ export function getEffectivePermissions(user: StoredUser): TabPerms {
   // Access Control tab with the restricted Local member sync experience.
   // Ignore older saved permission overrides so existing accounts receive the
   // same complete dashboard as newly created Front Desk accounts.
-  if (user.role === "frontDesk") return fullAll();
+  if (isFrontDeskRole(user.role)) return fullAll();
   const base = ROLE_PRESETS[user.role]?.defaultPermissions ?? {};
   return { ...base, ...user.customPermissions };
 }
