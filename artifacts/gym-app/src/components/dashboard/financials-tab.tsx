@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AreaChart, Area, BarChart, Bar, LineChart, Line,
@@ -195,7 +196,8 @@ function authHdr(): Record<string, string> {
 }
 
 /* ── Main component ─────────────────────────────────────────────────────────── */
-export default function FinancialsTab() {
+export default function FinancialsTab({ transactionsOnly = false }: { transactionsOnly?: boolean }) {
+  const [, setLocation] = useLocation();
   const [view, setView] = useState<"monthly" | "daily">("monthly");
 
   // Filter state
@@ -547,6 +549,332 @@ export default function FinancialsTab() {
     iframe.contentWindow!.print();
   }
 
+  const filterPanel = (
+    <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-mono uppercase tracking-widest text-primary flex items-center gap-1.5">
+          <Filter className="h-3 w-3" /> Filter Records
+        </span>
+        {activeFilterCount > 0 && (
+          <button onClick={clearFilters}
+            className="text-[10px] font-mono text-muted-foreground hover:text-destructive flex items-center gap-1 transition-colors">
+            <X className="h-3 w-3" /> Clear all
+          </button>
+        )}
+      </div>
+
+      {/* Date presets */}
+      <div className="space-y-2">
+        <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
+          <Calendar className="h-3 w-3" /> Enrollment Date Range
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {DATE_PRESETS.map((p) => (
+            <button key={p.key} onClick={() => setDatePreset(p.key)}
+              className={`px-3 py-1 text-[10px] font-mono rounded-sm border transition-all ${datePreset === p.key ? "bg-primary/15 text-primary border-primary/50" : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"}`}>
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {datePreset === "custom" && (
+          <div className="flex flex-wrap gap-2 items-center pt-1">
+            <span className="text-[10px] font-mono text-muted-foreground">Select date</span>
+            <input
+              type="date"
+              value={customFrom}
+              aria-label="Select a record date"
+              onChange={(e) => {
+                setCustomFrom(e.target.value);
+                setCustomTo(e.target.value);
+              }}
+              className="h-8 rounded-none border border-border bg-background px-2 text-xs font-mono text-foreground focus:outline-none focus:border-primary"
+            />
+            <span className="text-[10px] font-mono text-muted-foreground">One day only</span>
+          </div>
+        )}
+      </div>
+
+      {/* Package + Status + Member Type */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="space-y-2">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Package Type</label>
+          <div className="relative">
+            <select value={packageFilter} onChange={(e) => setPackageFilter(e.target.value)}
+              className="w-full h-8 appearance-none rounded-none border border-border bg-background px-3 pr-7 text-xs font-mono text-foreground focus:outline-none focus:border-primary">
+              <option value="">All Packages</option>
+              {packageNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+            <ChevronDown className="absolute right-2 top-2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Membership Status</label>
+          <div className="flex gap-1.5">
+            {(["all", "active", "expired"] as StatusFilter[]).map((s) => (
+              <button key={s} onClick={() => setStatusFilter(s)}
+                className={`flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${statusFilter === s
+                  ? s === "active" ? "bg-primary/15 text-primary border-primary/50"
+                    : s === "expired" ? "bg-destructive/15 text-destructive border-destructive/50"
+                      : "bg-muted text-foreground border-border"
+                  : "border-border text-muted-foreground hover:border-primary/40"}`}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">Member Type</label>
+          <div className="flex gap-1.5">
+            {([
+              { key: "all",     label: "All" },
+              { key: "new",     label: "New" },
+              { key: "renewed", label: "Renewed" },
+            ] as { key: MemberTypeFilter; label: string }[]).map(({ key, label }) => (
+              <button key={key} onClick={() => setMemberTypeFilter(key)}
+                className={`flex-1 py-1.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-all ${memberTypeFilter === key
+                  ? key === "renewed" ? "bg-amber-400/15 text-amber-400 border-amber-400/50"
+                    : key === "new" ? "bg-primary/15 text-primary border-primary/50"
+                      : "bg-muted text-foreground border-border"
+                  : "border-border text-muted-foreground hover:border-primary/40"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Active filter summary */}
+      {activeFilterCount > 0 && (
+        <div className="pt-1 flex flex-wrap gap-2">
+          {datePreset !== "all" && (
+            <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[10px] px-2 py-0.5 rounded-sm">
+              {DATE_PRESETS.find((p) => p.key === datePreset)?.label}
+              {datePreset === "custom" && activeDateRange ? `: ${activeDateRange.from} → ${activeDateRange.to}` : ""}
+              <button type="button" onClick={() => { setDatePreset("all"); setCustomFrom(""); setCustomTo(""); }} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
+            </span>
+          )}
+          {packageFilter && (
+            <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[10px] px-2 py-0.5 rounded-sm">
+              {packageFilter}
+              <button type="button" onClick={() => setPackageFilter("")} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
+            </span>
+          )}
+          {statusFilter !== "all" && (
+            <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${statusFilter === "active" ? "bg-primary/10 border-primary/20 text-primary" : "bg-destructive/10 border-destructive/20 text-destructive"}`}>
+              {statusFilter}
+              <button type="button" onClick={() => setStatusFilter("all")} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
+            </span>
+          )}
+          {memberTypeFilter !== "all" && (
+            <span className={`inline-flex items-center gap-1 border font-mono text-[10px] px-2 py-0.5 rounded-sm ${memberTypeFilter === "renewed" ? "bg-amber-400/10 border-amber-400/20 text-amber-400" : "bg-primary/10 border-primary/20 text-primary"}`}>
+              {memberTypeFilter === "renewed" ? "Renewed" : "New Member"}
+              <button type="button" onClick={() => setMemberTypeFilter("all")} className="hover:opacity-60 ml-0.5"><X className="h-2.5 w-2.5" /></button>
+            </span>
+          )}
+          <span className="font-mono text-[10px] text-muted-foreground self-center">
+            → {transactions.length} transactions in view
+          </span>
+        </div>
+      )}
+    </div>
+  );
+
+  const transactionTitleContent = (
+    <>
+      <Banknote className="h-4 w-4 text-primary" />
+      <span className="font-display font-bold text-primary tracking-wider uppercase text-sm">Transactions</span>
+      {activeFilterCount > 0 && (
+        <span className="text-[10px] font-mono text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-sm">
+          filtered
+        </span>
+      )}
+      {filteredPaystackOrders.length > 0 && (
+        <span className="text-[10px] font-mono text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-sm flex items-center gap-1">
+          <CreditCard className="h-2.5 w-2.5" /> {filteredPaystackOrders.length} Paystack
+        </span>
+      )}
+      <span className="ml-auto text-xs font-mono text-muted-foreground">{transactions.length} records</span>
+      {!transactionsOnly && <ExternalLink className="h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary transition-colors" />}
+    </>
+  );
+
+  const transactionTitleBar = transactionsOnly ? (
+    <div className="p-5 border-b border-border flex items-center gap-2 flex-wrap">
+      {transactionTitleContent}
+    </div>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setLocation("/transactions")}
+      title="Open the full transaction ledger"
+      aria-label="Open the full transaction ledger"
+      className="group w-full text-left p-5 border-b border-border flex items-center gap-2 flex-wrap hover:bg-primary/5 transition-colors cursor-pointer"
+    >
+      {transactionTitleContent}
+    </button>
+  );
+
+  const transactionTable = (
+    <div className="border border-border bg-card rounded-sm">
+      {transactionTitleBar}
+      <div className={`overflow-x-auto overflow-y-auto ${transactionsOnly ? "max-h-[calc(100vh-260px)]" : "max-h-96"}`}>
+        <table className="w-full">
+          <thead className="sticky top-0 bg-card z-10">
+            <tr className="border-b border-border">
+              {["Txn ID", "Member", "Package / Item", "Amount", "Method", "Status", "Enrolled", ""].map((h) => (
+                <th key={h} className="text-left p-4 text-xs font-mono text-muted-foreground tracking-wider uppercase">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
+              <tr><td colSpan={8} className="p-8 text-center">
+                <div className="flex items-center justify-center gap-2 text-primary font-mono text-xs">
+                  <RefreshCw className="h-3 w-3 animate-spin" /> Loading…
+                </div>
+              </td></tr>
+            )}
+
+            {!isLoading && transactions.length === 0 && (
+              <tr><td colSpan={8} className="p-8 text-center text-muted-foreground font-mono text-sm">
+                {activeFilterCount > 0 ? "No records match the current filters" : "No transactions recorded yet"}
+              </td></tr>
+            )}
+            {transactions.map((t) => (
+              <tr key={t.id} className={`border-b border-border/50 hover:bg-primary/5 transition-colors ${t.source === "paystack" ? "bg-primary/[0.02]" : ""}`}>
+                <td className="p-4 font-mono text-xs text-primary align-top">
+                  {t.id}
+                  {t.source === "paystack" && (
+                    <div className="mt-1">
+                      <span className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary">
+                        <CreditCard className="h-2 w-2" /> Paystack
+                      </span>
+                    </div>
+                  )}
+                </td>
+                <td className="p-4 text-sm text-foreground font-medium align-top">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>{t.member}</span>
+                    {t.source === "member" && (
+                      t.memberType === "renewed" ? (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400 flex-shrink-0">
+                          Renewed
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary flex-shrink-0">
+                          New Member
+                        </span>
+                      )
+                    )}
+                    {t.isGroupPrimary && (
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-primary/30 bg-primary/10 text-primary/80 flex-shrink-0">
+                        Primary Payer
+                      </span>
+                    )}
+                  </div>
+                  {t.joiners.map((j) => (
+                    <div key={j.employeeNo} className="flex items-center gap-1.5 mt-1.5 pl-2 border-l border-amber-400/20">
+                      <span className="text-xs font-mono text-muted-foreground">{j.name}</span>
+                      <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-sm border border-amber-400/30 bg-amber-400/10 text-amber-400/80 flex-shrink-0">
+                        Joiner
+                      </span>
+                      <span className={`text-[9px] font-mono ${j.status === "active" ? "text-primary/60" : "text-destructive/60"}`}>
+                        {j.status}
+                      </span>
+                    </div>
+                  ))}
+                </td>
+                <td className="p-4 text-sm text-muted-foreground align-top">{t.type || "—"}</td>
+                <td className="p-4 font-mono text-sm text-secondary font-bold align-top">
+                  GH₵{t.amount.toLocaleString()}
+                  {t.joiners.length > 0 && (
+                    <div className="text-[9px] font-mono text-muted-foreground/50 font-normal mt-0.5">
+                      covers {t.joiners.length + 1} member{t.joiners.length + 1 !== 1 ? "s" : ""}
+                    </div>
+                  )}
+                </td>
+                <td className="p-4 text-xs font-mono text-muted-foreground align-top">
+                  {t.source === "paystack" ? (
+                    <div>
+                      <span className="text-foreground">{channelLabel(t.channel)}</span>
+                      <div className="text-[9px] text-muted-foreground/60 mt-0.5 max-w-[120px] truncate" title={t.paymentRef}>
+                        {t.paymentRef}
+                      </div>
+                    </div>
+                  ) : (
+                    t.paymentMethod
+                  )}
+                </td>
+                <td className="p-4 align-top">
+                  <span className={`text-xs font-mono px-2 py-0.5 rounded-sm border ${t.status === "Paid" ? "bg-primary/10 text-primary border-primary/30" : "bg-destructive/10 text-destructive border-destructive/30"}`}>
+                    {t.status}
+                  </span>
+                </td>
+                <td className="p-4 text-xs font-mono text-muted-foreground whitespace-nowrap align-top">{fmtEnrolledAt(t.enrolledAt)}</td>
+                <td className="p-4 align-top">
+                  <button
+                    onClick={() => printReceipt(t)}
+                    title="Print receipt"
+                    className="flex items-center gap-1 text-xs font-mono text-muted-foreground hover:text-primary border border-transparent hover:border-primary/40 px-2 py-1 rounded-sm transition-colors"
+                  >
+                    <Printer className="h-3 w-3" /> Receipt
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+
+  if (transactionsOnly) {
+    return (
+      <main className="min-h-screen bg-background text-foreground p-4 md:p-6">
+        <div className="max-w-[1800px] mx-auto space-y-5">
+          <header className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="flex items-center gap-3">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLocation("/dashboard")}
+                className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary"
+              >
+                ← Dashboard
+              </Button>
+              <div>
+                <h1 className="text-2xl font-display font-bold text-foreground tracking-wide">Transaction Ledger</h1>
+                <p className="text-muted-foreground mt-1 font-mono text-sm">Full transaction history — cash & Paystack records</p>
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => exportCsv(transactions)}
+                className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+                <Download className="h-3 w-3 mr-1.5" /> Export CSV
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setShowFilters((v) => !v)}
+                className={`rounded-none font-mono text-xs ${showFilters || activeFilterCount > 0 ? "border-primary text-primary" : "border-border text-muted-foreground hover:text-primary hover:border-primary"}`}>
+                <Filter className="h-3 w-3 mr-1.5" />
+                Filters
+                {activeFilterCount > 0 && (
+                  <span className="ml-1.5 bg-primary text-black rounded-sm px-1 py-0 text-[9px] font-bold leading-4">{activeFilterCount}</span>
+                )}
+              </Button>
+              <Button variant="outline" size="sm" onClick={handleRefresh}
+                className="rounded-none border-border font-mono text-xs text-muted-foreground hover:text-primary hover:border-primary">
+                <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} /> Refresh
+              </Button>
+            </div>
+          </header>
+          {showFilters && filterPanel}
+          {transactionTable}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -575,8 +903,8 @@ export default function FinancialsTab() {
         </div>
       </div>
 
-      {/* Filter panel */}
-      {showFilters && (
+      {showFilters && filterPanel}
+      {false && showFilters && (
         <div className="border border-primary/20 bg-primary/5 rounded-sm p-4 space-y-4">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-widest text-primary flex items-center gap-1.5">
@@ -678,7 +1006,7 @@ export default function FinancialsTab() {
               {datePreset !== "all" && (
                 <span className="inline-flex items-center gap-1 bg-primary/10 border border-primary/20 text-primary font-mono text-[10px] px-2 py-0.5 rounded-sm">
                   {DATE_PRESETS.find((p) => p.key === datePreset)?.label}
-                  {datePreset === "custom" && activeDateRange ? `: ${activeDateRange.from} → ${activeDateRange.to}` : ""}
+                  {activeDateRange ? `: ${activeDateRange?.from ?? ""} → ${activeDateRange?.to ?? ""}` : ""}
                   <button type="button" onClick={() => { setDatePreset("all"); setCustomFrom(""); setCustomTo(""); }} className="hover:text-destructive ml-0.5"><X className="h-2.5 w-2.5" /></button>
                 </span>
               )}
@@ -840,7 +1168,8 @@ export default function FinancialsTab() {
         </div>
       </div>
 
-      {/* Transactions table — filtered */}
+      {transactionTable}
+      {false && (
       <div className="border border-border bg-card rounded-sm">
         <div className="p-5 border-b border-border flex items-center gap-2 flex-wrap">
           <Banknote className="h-4 w-4 text-primary" />
@@ -966,6 +1295,7 @@ export default function FinancialsTab() {
           </table>
         </div>
       </div>
+      )}
 
       {/* ── Billing Alerts ────────────────────────────────────────────────── */}
       <div className="border border-border rounded-sm bg-card mt-6">
