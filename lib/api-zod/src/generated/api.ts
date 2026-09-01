@@ -184,6 +184,7 @@ export const ListMembersResponse = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -214,6 +215,7 @@ export const UpsertMemberBody = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -234,6 +236,7 @@ export const UpsertMemberResponse = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -276,6 +279,7 @@ export const ListExpiredMembersResponse = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -307,6 +311,7 @@ export const ImportMembersBody = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -338,6 +343,7 @@ export const GetMemberResponse = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -391,6 +397,7 @@ export const RenewMemberResponse = zod.object({
   "email": zod.string().optional(),
   "emergencyName": zod.string().optional(),
   "emergencyPhone": zod.string().optional(),
+  "dateOfBirth": zod.string().optional().describe('Member date of birth in YYYY-MM-DD format'),
   "packageName": zod.string().optional(),
   "startDate": zod.string().optional(),
   "endDate": zod.string().optional(),
@@ -519,6 +526,7 @@ export const ListDevicesResponse = zod.object({
   "location": zod.string().optional(),
   "protocol": zod.string().optional(),
   "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access when cloud link is down'),
+  "localPort": zod.number().optional().describe('Optional local LAN port; defaults to the device port'),
   "addedAt": zod.string().optional()
 }))
 })
@@ -535,7 +543,8 @@ export const AddDeviceBody = zod.object({
   "password": zod.string(),
   "protocol": zod.string().optional(),
   "location": zod.string().optional(),
-  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access')
+  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access'),
+  "localPort": zod.number().optional().describe('Optional local LAN port; defaults to the device port')
 })
 
 export const AddDeviceResponse = zod.object({
@@ -549,6 +558,7 @@ export const AddDeviceResponse = zod.object({
   "location": zod.string().optional(),
   "protocol": zod.string().optional(),
   "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access when cloud link is down'),
+  "localPort": zod.number().optional().describe('Optional local LAN port; defaults to the device port'),
   "addedAt": zod.string().optional()
 })
 })
@@ -560,6 +570,39 @@ export const RemoveDeviceParams = zod.object({
 
 export const RemoveDeviceResponse = zod.object({
   "success": zod.boolean()
+})
+
+
+/**
+ * @summary Configure the separate on-site LAN endpoint for a Hikvision device
+ */
+export const UpdateDeviceLocalNetworkParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const updateDeviceLocalNetworkBodyLocalPortMax = 65535;
+
+
+
+export const UpdateDeviceLocalNetworkBody = zod.object({
+  "localIp": zod.string().nullish().describe('On-site LAN IP address'),
+  "localPort": zod.number().min(1).max(updateDeviceLocalNetworkBodyLocalPortMax).nullish().describe('On-site LAN port; defaults to the production device port')
+})
+
+export const UpdateDeviceLocalNetworkResponse = zod.object({
+  "success": zod.boolean(),
+  "device": zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "host": zod.string(),
+  "port": zod.number(),
+  "username": zod.string(),
+  "location": zod.string().optional(),
+  "protocol": zod.string().optional(),
+  "localIp": zod.string().optional().describe('Optional local LAN IP for on-site direct access when cloud link is down'),
+  "localPort": zod.number().optional().describe('Optional local LAN port; defaults to the device port'),
+  "addedAt": zod.string().optional()
+})
 })
 
 
