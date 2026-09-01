@@ -31,6 +31,7 @@ module.exports = {
       cwd: "C:\\ishield",
       env: {
         PORT: "3000",
+        API_HOST: "127.0.0.1",
         API_PORT: "18081",
         NODE_ENV: "production",
       },
