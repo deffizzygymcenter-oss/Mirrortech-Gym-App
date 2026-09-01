@@ -4,6 +4,8 @@ import { useAuth } from "@/contexts/auth-context";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
 
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
+
 export default function Login() {
   const { login, user, loading } = useAuth();
   const [, setLocation] = useLocation();
@@ -17,7 +19,7 @@ export default function Login() {
 
   /* Redirect if already logged in */
   useEffect(() => {
-    if (!loading && user) setLocation("/dashboard");
+    if (!loading && user) setLocation(localSyncMode ? "/local-sync" : "/dashboard");
   }, [loading, user, setLocation]);
 
   /* Live stats — same sources as dashboard */
@@ -66,7 +68,7 @@ export default function Login() {
     setSubmitting(true);
     try {
       await login(username.trim(), password);
-      setLocation("/dashboard");
+      setLocation(localSyncMode ? "/local-sync" : "/dashboard");
     } catch (err) {
       setError((err as Error).message || "Login failed");
     } finally {
