@@ -64,6 +64,11 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
 };
 
 export function getEffectivePermissions(user: StoredUser): TabPerms {
+  // Front Desk can use the full dashboard, but the frontend replaces the
+  // Access Control tab with the restricted Local member sync experience.
+  // Ignore older saved permission overrides so existing accounts receive the
+  // same complete dashboard as newly created Front Desk accounts.
+  if (user.role === "frontDesk") return fullAll();
   const base = ROLE_PRESETS[user.role]?.defaultPermissions ?? {};
   return { ...base, ...user.customPermissions };
 }
