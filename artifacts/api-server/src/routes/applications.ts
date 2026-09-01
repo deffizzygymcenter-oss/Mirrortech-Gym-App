@@ -3,12 +3,13 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { db, applicationsTable, membersTable, eq } from "@workspace/db";
+import { db, applicationsTable, membersTable, packagesTable, eq } from "@workspace/db";
 import { decodeToken } from "../lib/auth.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { sendApprovalEmail, sendRenewalEmail, sendPaymentReceiptEmail, isEmailConfigured } from "../lib/email.js";
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
+import { loadSettings } from "./settings.js";
 
 /** Normalise a Ghanaian phone to E.164-ish (strip leading 0, prepend 233). */
 function normalisePhone(raw: string): string[] {
@@ -96,6 +97,10 @@ function addMonths(dateStr: string, months: number): string {
 
 function generateMemberNo(maxNo: number): string {
   return `MBR${String(maxNo + 1).padStart(4, "0")}`;
+}
+
+export function calculateNewMemberRegistrationFee(configuredFee: number, packageType?: string): number {
+  return packageType === "walkin" ? 0 : configuredFee;
 }
 
 function requireStaff(req: Request, res: Response, next: NextFunction): void {
@@ -262,7 +267,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     const {
       employeeNo: reqEmployeeNo, credentialType, startDate, endDate: reqEndDate,
-      paymentMethod, paymentAmount, paymentRef, registrationFeeCharged,
+      paymentMethod, paymentAmount, paymentRef,
       primaryMemberId,  // optional: the existing member ID to link as primary payer
       packageName: overridePackageName, // optional: staff can override the applicant's chosen package
     } = req.body as Partial<Application> & { primaryMemberId?: string; packageName?: string };
@@ -350,6 +355,19 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
 
     /* ── NEW MEMBER PATH ─────────────────────────────────────────────────── */
     const employeeNo = reqEmployeeNo || generateMemberNo(max);
+    const [settings, packageRows] = await Promise.all([
+      loadSettings(),
+      db.select({ packageType: packagesTable.packageType })
+        .from(packagesTable)
+        .where(eq(packagesTable.name, resolvedPackageName))
+        .limit(1),
+    ]);
+    // Registration fees are server-owned: they are applied once when a new
+    // member is created and never during the renewal branch above.
+    const registrationFeeCharged = calculateNewMemberRegistrationFee(
+      settings.registrationFee,
+      packageRows[0]?.packageType,
+    );
 
     // Resolve group linkage
     let groupId: string | null = null;
@@ -389,7 +407,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       packageName: resolvedPackageName, startDate: start, endDate,
       credentialType: credentialType || "qr",
       paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
-      registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
+      registrationFeeCharged: String(registrationFeeCharged),
       paymentRef: paymentRef || "", paymentDate: new Date().toISOString().slice(0, 10),
       dateOfBirth: "",
       renewalHistory: [],
@@ -404,7 +422,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       startDate: start, endDate,
       paymentMethod: paymentMethod || "cash",
       paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
-      registrationFeeCharged: registrationFeeCharged != null ? String(registrationFeeCharged) : undefined,
+      registrationFeeCharged: String(registrationFeeCharged),
       ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
     }).where(eq(applicationsTable.id, String(req.params.id)));
 
