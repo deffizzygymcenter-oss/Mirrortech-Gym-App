@@ -30,6 +30,11 @@ export function decodeToken(token: string): TokenPayload | null {
   }
 }
 
+export function isFrontDeskRole(role: string | undefined): boolean {
+  return (role ?? "").replace(/[\s_-]/g, "").toLowerCase() === "frontdesk";
+}
+
 export function isLocalSyncRole(role: string | undefined): boolean {
-  return role === "cashier" || role === "frontDesk";
+  const normalized = (role ?? "").replace(/[\s_-]/g, "").toLowerCase();
+  return normalized === "cashier" || isFrontDeskRole(role);
 }
