@@ -6,13 +6,16 @@ import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 setAuthTokenGetter(() => localStorage.getItem("deffizzy_token"));
 
 function resolveApiUrl(): string | undefined {
-    const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
-    if (envUrl) return envUrl;
+  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
+  if (envUrl) return envUrl;
 
-    // Hosted builds use the same-origin /api proxy configured by Vercel.
-    // Gym-PC and local builds supply VITE_API_URL explicitly.
-    return undefined;
-    }
+  if (typeof window === "undefined") return undefined;
+  const host = window.location.hostname;
+  const isLocal = host === "localhost" || host === "127.0.0.1" || host.endsWith(".replit.dev") || host.endsWith(".repl.co") || host.endsWith(".replit.app");
+  if (isLocal) return undefined;
+
+  return "https://deffizzy-api.onrender.com";
+}
 
 const apiUrl = resolveApiUrl();
 
@@ -31,4 +34,3 @@ if (apiUrl) {
 }
 
 createRoot(document.getElementById("root")!).render(<App />);
-
