@@ -58,7 +58,8 @@ import TeamTab from "@/components/dashboard/team-tab";
 import LogsTab from "@/components/dashboard/logs-tab";
 import UsersTab from "@/components/dashboard/users-tab";
 import ExpensesTab from "@/components/dashboard/expenses-tab";
-import { ROLE_LABELS, ROLE_COLORS, ROLE_BADGE_COLORS, type RoleName } from "@/lib/permissions";
+import LocalSyncPage from "@/pages/local-sync";
+import { ROLE_LABELS, ROLE_COLORS, ROLE_BADGE_COLORS, isLocalSyncRole, type RoleName } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
@@ -151,16 +152,21 @@ export default function Dashboard() {
     );
   }
 
-  const visibleSections = NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter((item) => canView(item.value as Parameters<typeof canView>[0])),
-  })).filter((s) => s.items.length > 0);
-
-  const activeItem = NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.value === activeTab);
-  const activeReadOnly = activeTab !== "users" && !canEdit(activeTab as Parameters<typeof canEdit>[0]);
-
   const roleLabel = ROLE_LABELS[user.role as RoleName] ?? user.role;
   const roleBadge = ROLE_BADGE_COLORS[user.role as RoleName] ?? "bg-primary/10 text-primary border-primary/20";
+  const localSyncUser = isLocalSyncRole(user.role);
+  const tabLabel = (value: string, label: string) =>
+    value === "access" && localSyncUser ? "Local member sync" : label;
+
+  const visibleSections = NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items
+      .filter((item) => canView(item.value as Parameters<typeof canView>[0]))
+      .map((item) => ({ ...item, label: tabLabel(item.value, item.label) })),
+  })).filter((s) => s.items.length > 0);
+
+  const activeItem = visibleSections.flatMap((s) => s.items).find((i) => i.value === activeTab);
+  const activeReadOnly = activeTab !== "users" && !(activeTab === "access" && localSyncUser) && !canEdit(activeTab as Parameters<typeof canEdit>[0]);
 
   return (
     <div className="flex h-screen w-full bg-background overflow-hidden font-sans text-foreground">
@@ -382,7 +388,7 @@ export default function Dashboard() {
             {activeTab === "financials" && <FinancialsTab />}
             {activeTab === "cash-audit" && <CashAuditTab />}
             {activeTab === "forecasting" && <ForecastingTab />}
-            {activeTab === "access" && <AccessControlTab />}
+            {activeTab === "access" && (localSyncUser ? <LocalSyncPage /> : <AccessControlTab />)}
             {activeTab === "attendance" && <AttendanceTab />}
             {activeTab === "members" && <MembersTab />}
             {activeTab === "cards" && <FaceTab />}
