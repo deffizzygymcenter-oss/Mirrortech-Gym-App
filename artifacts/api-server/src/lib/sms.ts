@@ -8,6 +8,10 @@
 
 const ARKESEL_API = "https://sms.arkesel.com/api/v2/sms/send";
 
+function outboundMessagesEnabled(): boolean {
+  return process.env.OUTBOUND_MESSAGES_ENABLED !== "false";
+}
+
 export interface SmsResult {
   ok: boolean;
   messageId?: string;
@@ -31,7 +35,7 @@ export function toGhanaE164(phone: string): string {
 
 /** True when the Arkesel API key is present in the environment. */
 export function isSmsConfigured(): boolean {
-  return !!process.env.ARKESEL_API_KEY;
+  return outboundMessagesEnabled() && !!process.env.ARKESEL_API_KEY;
 }
 
 /**
@@ -48,6 +52,9 @@ export async function sendSms(
   message: string,
   sender = process.env.ARKESEL_SENDER_ID || "Deffizzy"
 ): Promise<SmsResult> {
+  if (!outboundMessagesEnabled()) {
+    return { ok: false, error: "Outbound SMS is disabled in this environment" };
+  }
   const apiKey = process.env.ARKESEL_API_KEY;
   if (!apiKey) {
     return { ok: false, error: "ARKESEL_API_KEY not configured" };
