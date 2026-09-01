@@ -10,6 +10,7 @@ export const devicesTable = pgTable("devices", {
   protocol: text("protocol").$type<"http" | "https">().notNull().default("http"),
   location: text("location").notNull().default(""),
   localIp:  text("local_ip"),
+  localPort: integer("local_port"),
   addedAt:  timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
