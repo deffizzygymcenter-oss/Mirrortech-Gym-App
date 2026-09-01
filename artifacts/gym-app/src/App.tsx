@@ -24,11 +24,10 @@ function RouteLoading() {
   );
 }
 
-function AdminDashboardRoute() {
+function DashboardRoute() {
   const { user, loading } = useAuth();
   if (loading) return <RouteLoading />;
   if (!user) return <Redirect to="/" />;
-  if (isLocalSyncRole(user.role)) return <Redirect to="/local-sync" />;
   return <Dashboard />;
 }
 
@@ -44,7 +43,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Login} />
-      <Route path="/dashboard" component={AdminDashboardRoute} />
+      <Route path="/dashboard" component={DashboardRoute} />
       <Route path="/local-sync" component={LocalSyncRoute} />
       <Route path="/join" component={JoinPage} />
       <Route path="/renew" component={RenewPage} />
