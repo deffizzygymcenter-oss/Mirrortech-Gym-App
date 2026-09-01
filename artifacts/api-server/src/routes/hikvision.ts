@@ -74,6 +74,7 @@ interface Device {
   protocol: "http" | "https";
   location: string;
   localIp?: string;
+  localPort?: number;
   addedAt: string;
 }
 
@@ -86,6 +87,7 @@ async function loadDevices(): Promise<Device[]> {
       protocol: (r.protocol as "http" | "https") ?? "http",
       location: r.location ?? "Main Entrance",
       localIp: r.localIp ?? undefined,
+      localPort: r.localPort ?? undefined,
       addedAt: r.addedAt instanceof Date ? r.addedAt.toISOString() : String(r.addedAt ?? new Date().toISOString()),
     }));
   } catch { return []; }
@@ -97,11 +99,13 @@ async function saveDevice(device: Device): Promise<void> {
     username: device.username, password: device.password,
     protocol: device.protocol, location: device.location,
     localIp: device.localIp,
+    localPort: device.localPort,
   }).onConflictDoUpdate({ target: devicesTable.id, set: {
     name: device.name, host: device.host, port: device.port,
     username: device.username, password: device.password,
     protocol: device.protocol, location: device.location,
     localIp: device.localIp,
+    localPort: device.localPort,
   }});
 }
 
@@ -120,7 +124,7 @@ export function runtimeDevice(device: Device): Device {
   return {
     ...device,
     host: localIp,
-    port: Number(process.env.HIKVISION_LOCAL_PORT) || device.port || 80,
+    port: Number(process.env.HIKVISION_LOCAL_PORT) || device.localPort || device.port || 80,
     protocol: "http",
   };
 }
@@ -152,6 +156,20 @@ function requireLocalSyncUser(req: Request, res: Response): boolean {
     return false;
   }
 
+  return true;
+}
+
+function requireAdmin(req: Request, res: Response): boolean {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Admin login required" });
+    return false;
+  }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload || payload.role !== "admin") {
+    res.status(403).json({ error: "Admin access required" });
+    return false;
+  }
   return true;
 }
 
@@ -226,6 +244,7 @@ export async function migrateDevicesFromJson(): Promise<void> {
         protocol: d.protocol ?? "http",
         location: d.location ?? "Main Entrance",
         localIp: d.localIp,
+        localPort: d.localPort,
         addedAt: d.addedAt ?? new Date().toISOString(),
       });
       imported++;
@@ -281,10 +300,54 @@ router.post("/hik/devices", async (req: Request, res: Response) => {
     protocol: protocol || "http",
     location: location || "Main Entrance",
     ...(req.body.localIp ? { localIp: String(req.body.localIp) } : {}),
+      ...(req.body.localPort ? { localPort: Number(req.body.localPort) } : {}),
     addedAt: new Date().toISOString(),
   };
   await saveDevice(device);
   res.json({ success: true, device: { ...device, password: "***" } });
+});
+
+router.put("/hik/devices/:id/local-network", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const id = paramStr(req.params.id);
+  const devices = await loadDevices();
+  const existing = devices.find((device) => device.id === id);
+  if (!existing) {
+    res.status(404).json({ error: "Device not found" });
+    return;
+  }
+
+  const rawIp = req.body?.localIp;
+  const rawPort = req.body?.localPort;
+  const localIp = rawIp == null || String(rawIp).trim() === "" ? undefined : String(rawIp).trim();
+  const localPort = rawPort == null || rawPort === "" ? undefined : Number(rawPort);
+
+  if (localPort !== undefined && (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535)) {
+    res.status(400).json({ error: "localPort must be an integer between 1 and 65535" });
+    return;
+  }
+
+  const updated: Device = {
+    ...existing,
+    localIp,
+    localPort,
+  };
+  await saveDevice(updated);
+  res.json({
+    success: true,
+    device: {
+      id: updated.id,
+      name: updated.name,
+      host: updated.host,
+      port: updated.port,
+      username: updated.username,
+      protocol: updated.protocol,
+      location: updated.location,
+      localIp: updated.localIp,
+      localPort: updated.localPort,
+      addedAt: updated.addedAt,
+    },
+  });
 });
 
 router.delete("/hik/devices/:id", async (req: Request, res: Response) => {
@@ -1156,10 +1219,7 @@ router.get("/local-sync/devices", async (req: Request, res: Response) => {
   res.json({
     devices: devices.map((device) => ({
       id: device.id,
-      name: device.name,
-      localIp: device.localIp ?? null,
-      port: Number(process.env.HIKVISION_LOCAL_PORT) || device.port || 80,
-      location: device.location,
+      name: "Local terminal",
       ready: Boolean(device.localIp),
     })),
   });
@@ -1177,8 +1237,6 @@ router.get("/local-sync/devices/:id/status", async (req: Request, res: Response)
         online: info.status === 200,
         deviceName: (di?.deviceName as string) || device.name,
         model: (di?.model as string) || "Unknown",
-        localIp: device.host,
-        port: device.port,
         error: info.status === 200 ? undefined : describeHikError(info),
       });
     });
