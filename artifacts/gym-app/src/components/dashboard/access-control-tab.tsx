@@ -8,7 +8,7 @@ import {
   Lock, Unlock, ShieldAlert, Plus, Trash2, RefreshCw, Users,
   CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp,
   Wifi, WifiOff, Info, AlertTriangle, Globe, Download, Search, Terminal,
-  Bell, ExternalLink, Smartphone, UserPlus,
+  Bell, ExternalLink, Smartphone, UserPlus, Settings2,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -110,7 +110,7 @@ export default function AccessControlTab() {
   const [showNetInfo, setShowNetInfo] = useState(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
   const [formData, setFormData] = useState({
-    name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "",
+    name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "", localPort: 80,
   });
 
   const devices = data?.devices || [];
@@ -118,11 +118,21 @@ export default function AccessControlTab() {
   const handleAddDevice = () => {
     if (!formData.host || !formData.username || !formData.password) return;
     addDevice.mutate(
-      { data: { name: formData.name || formData.host, host: formData.host, port: Number(formData.port), username: formData.username, password: formData.password, ...(formData.localIp ? { localIp: formData.localIp } : {}) } },
+      {
+        data: {
+          name: formData.name || formData.host,
+          host: formData.host,
+          port: Number(formData.port),
+          username: formData.username,
+          password: formData.password,
+          ...(formData.localIp ? { localIp: formData.localIp } : {}),
+          ...(formData.localPort ? { localPort: Number(formData.localPort) } : {}),
+        },
+      },
       {
         onSuccess: () => {
           setIsAddOpen(false);
-          setFormData({ name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "" });
+          setFormData({ name: "", host: "", username: "", password: "", port: 80, protocol: "http", localIp: "", localPort: 80 });
           queryClient.invalidateQueries({ queryKey: getListDevicesQueryKey() });
         },
       },
@@ -216,9 +226,13 @@ export default function AccessControlTab() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs uppercase text-muted-foreground">Local LAN IP <span className="normal-case text-muted-foreground/60">(optional — for on-site backup access)</span></label>
+                  <label className="text-xs uppercase text-muted-foreground">Local LAN IP <span className="normal-case text-muted-foreground/60">(optional — for on-site sync)</span></label>
                   <Input value={formData.localIp} onChange={(e) => setFormData({ ...formData, localIp: e.target.value })} className="bg-black/50 border-border" placeholder="192.168.1.108" />
-                  <p className="text-[10px] text-muted-foreground/60 leading-relaxed">When the cloud link is down, staff on-site can use this address to reach the device's web interface directly.</p>
+                  <p className="text-[10px] text-muted-foreground/60 leading-relaxed">Used only by the on-site front-desk sync service. The production host above remains unchanged.</p>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-muted-foreground">Local LAN Port</label>
+                  <Input type="number" min={1} max={65535} value={formData.localPort} onChange={(e) => setFormData({ ...formData, localPort: Number(e.target.value) })} className="bg-black/50 border-border" />
                 </div>
               </div>
               <DialogFooter>
@@ -403,6 +417,10 @@ function DeviceCard({
   const [syncingFaces, setSyncingFaces] = useState(false);
   const [pullingHistory, setPullingHistory] = useState(false);
   const [resettingValidity, setResettingValidity] = useState(false);
+  const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
+  const [localIp, setLocalIp] = useState("");
+  const [localPort, setLocalPort] = useState(80);
+  const [savingLocalSettings, setSavingLocalSettings] = useState(false);
   const token = typeof window !== "undefined" ? localStorage.getItem("deffizzy_token") : null;
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -533,6 +551,40 @@ function DeviceCard({
   const [showAlerts, setShowAlerts] = useState(false);
   const alertCount = alertsData?.alerts?.length ?? 0;
 
+  const openLocalSettings = (open: boolean) => {
+    if (open) {
+      setLocalIp(device.localIp ?? "");
+      setLocalPort(Number(device.localPort ?? device.port ?? 80));
+    }
+    setLocalSettingsOpen(open);
+  };
+
+  const saveLocalSettings = async () => {
+    setSavingLocalSettings(true);
+    try {
+      const response = await fetch(`/api/hik/devices/${encodeURIComponent(device.id)}/local-network`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          localIp: localIp.trim() || null,
+          localPort: Number(localPort) || 80,
+        }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not save local network settings");
+      toast({ title: "Local network settings saved", description: "Front Desk sync can now use the configured LAN endpoint." });
+      setLocalSettingsOpen(false);
+      queryClient.invalidateQueries({ queryKey: getListDevicesQueryKey() });
+    } catch (err) {
+      toast({ title: "Could not save local settings", description: (err as Error).message, variant: "destructive" });
+    } finally {
+      setSavingLocalSettings(false);
+    }
+  };
+
   return (
     <Card className="bg-card/40 border-border relative overflow-hidden group">
       <div className={`absolute top-0 left-0 w-full h-1 ${isOnline ? "bg-primary shadow-[0_0_10px_hsl(var(--primary))]" : "bg-destructive shadow-[0_0_10px_hsl(var(--destructive))]"}`} />
@@ -548,6 +600,38 @@ function DeviceCard({
           </div>
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
+          <Dialog open={localSettingsOpen} onOpenChange={openLocalSettings}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="sm" className="font-mono text-[10px] text-muted-foreground hover:text-primary">
+                <Settings2 className="mr-1 h-3 w-3" /> LAN
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="bg-card border border-primary/50 text-foreground">
+              <DialogHeader>
+                <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary">LOCAL LAN SYNC</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4 py-4 font-mono">
+                <p className="text-xs text-muted-foreground">
+                  Configure the on-site address separately from the production host. Only the local sync workstation uses these values.
+                </p>
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-muted-foreground">Local IP address</label>
+                  <Input value={localIp} onChange={(e) => setLocalIp(e.target.value)} className="bg-black/50 border-border" placeholder="192.168.0.118" />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-muted-foreground">Local port</label>
+                  <Input type="number" min={1} max={65535} value={localPort} onChange={(e) => setLocalPort(Number(e.target.value))} className="bg-black/50 border-border" />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setLocalSettingsOpen(false)}>CANCEL</Button>
+                <Button onClick={() => void saveLocalSettings()} disabled={savingLocalSettings} className="bg-primary text-black">
+                  {savingLocalSettings ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Settings2 className="mr-2 h-4 w-4" />}
+                  SAVE LAN SETTINGS
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
           {alertCount > 0 && (
             <button
               onClick={() => setShowAlerts((v) => !v)}
