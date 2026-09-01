@@ -1,13 +1,27 @@
 {
-  "trailingSlash": false,
+  "buildCommand": "pnpm run typecheck:libs && pnpm --filter @workspace/gym-app run build",
+  "outputDirectory": "artifacts/gym-app/dist/public",
+  "installCommand": "pnpm install --frozen-lockfile",
+  "framework": "vite",
   "rewrites": [
     {
       "source": "/api/:path*",
       "destination": "https://deffizzy-api-production.up.railway.app/api/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|favicon\\.svg|robots\\.txt|opengraph\\.jpg).*)",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ]
 }
