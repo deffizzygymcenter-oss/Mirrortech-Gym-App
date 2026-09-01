@@ -59,7 +59,7 @@ import LogsTab from "@/components/dashboard/logs-tab";
 import UsersTab from "@/components/dashboard/users-tab";
 import ExpensesTab from "@/components/dashboard/expenses-tab";
 import LocalSyncPage from "@/pages/local-sync";
-import { ROLE_LABELS, ROLE_COLORS, ROLE_BADGE_COLORS, isLocalSyncRole, type RoleName } from "@/lib/permissions";
+import { ROLE_LABELS, ROLE_COLORS, ROLE_BADGE_COLORS, isFrontDeskRole, isLocalSyncRole, type RoleName } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import {
   LogOut, LayoutDashboard, UserPlus, QrCode, Package, Banknote, Wallet,
@@ -155,6 +155,7 @@ export default function Dashboard() {
   const roleLabel = ROLE_LABELS[user.role as RoleName] ?? user.role;
   const roleBadge = ROLE_BADGE_COLORS[user.role as RoleName] ?? "bg-primary/10 text-primary border-primary/20";
   const localSyncUser = isLocalSyncRole(user.role);
+  const frontDeskUser = isFrontDeskRole(user.role);
   const tabLabel = (value: string, label: string) =>
     value === "access" && localSyncUser ? "Local member sync" : label;
 
@@ -390,7 +391,7 @@ export default function Dashboard() {
             {activeTab === "forecasting" && <ForecastingTab />}
             {activeTab === "access" && (localSyncUser ? <LocalSyncPage /> : <AccessControlTab />)}
             {activeTab === "attendance" && <AttendanceTab />}
-            {activeTab === "members" && <MembersTab />}
+            {activeTab === "members" && <MembersTab readOnly={frontDeskUser} />}
             {activeTab === "cards" && <FaceTab />}
             {activeTab === "marketing" && <TabErrorBoundary tabName="Marketing"><MarketingTab /></TabErrorBoundary>}
             {activeTab === "change-requests" && <ChangeRequestsTab />}
