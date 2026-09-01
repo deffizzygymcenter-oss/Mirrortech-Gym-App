@@ -13,7 +13,7 @@ description: Rules for the gym PC (C:\ishield) PM2 + local API server setup that
 - Never revert this file to the old pattern of checking `process.env.DATABASE_URL` directly without first loading `.env.gym`.
 
 ## Frontend build on gym PC
-- Compiled locally with `VITE_API_URL=http://localhost:8080` so all API calls go to the local backend, not the cloud Render URL.
+ - Compiled locally with `VITE_API_URL=http://localhost:18081` so all API calls go to the local backend, not the cloud Render URL.
 - This fixes the "HTML instead of JSON" error that occurs when the SPA hits a Render 404 and gets back an HTML page.
 - Do not change `VITE_API_URL` defaults in vite.config.ts in a way that breaks local builds.
 
@@ -33,3 +33,12 @@ description: Rules for the gym PC (C:\ishield) PM2 + local API server setup that
 ## How to apply
 - Before touching `start-api-win.mjs`, `vite.config.ts`, or any file that affects `VITE_API_URL` defaults, re-read this file.
 - After any code change, remind the user to `git pull` on the gym PC and rebuild if needed.
+
+## Windows workspace dependencies
+- The workspace package manager must retain the Windows x64 optional binaries used by Rollup, Tailwind Oxide, LightningCSS, and esbuild while still supporting the Linux Replit workspace.
+- Reason: pruning those optional packages can leave the API build passing but make the local Vite frontend fail before PM2 starts.
+
+## Local API port
+- iVMS-4200 occupies `127.0.0.1:8080` and `127.0.0.1:8081` on the gym PC; the local iSHIELD API and frontend proxy must use `18081`.
+- Reason: iVMS returns HTTP 200 with Hikvision JSON for iSHIELD health requests, which can falsely look like a passing API check.
+- Never stop iVMS to free the ports; keep the local PM2 API, proxy, and health checks aligned on `18081`. The proxy must target `127.0.0.1` explicitly because the API is IPv4-loopback only, and local frontend builds must not inherit a production `VITE_API_URL`.
