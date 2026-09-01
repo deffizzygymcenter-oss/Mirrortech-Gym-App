@@ -48,7 +48,15 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
   },
   frontDesk: {
     label: "Front Desk",
-    defaultPermissions: fullAll(),
+    defaultPermissions: {
+      onboarding: FULL,
+      "qr-studio": FULL,
+      expenses: FULL,
+      access: FULL,
+      members: VIEW,
+      cards: FULL,
+      marketing: FULL,
+    },
   },
   cashier: {
     label: "Cashier",
@@ -64,11 +72,11 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
 };
 
 export function getEffectivePermissions(user: StoredUser): TabPerms {
-  // Front Desk can use the full dashboard, but the frontend replaces the
-  // Access Control tab with the restricted Local member sync experience.
-  // Ignore older saved permission overrides so existing accounts receive the
-  // same complete dashboard as newly created Front Desk accounts.
-  if (isFrontDeskRole(user.role)) return fullAll();
+  // Front Desk receives only the operational tabs they need. Member
+  // Management is deliberately view-only; the other listed tabs are editable.
+  // Ignore older saved permission overrides so existing accounts converge on
+  // this restricted preset as soon as they log in again.
+  if (isFrontDeskRole(user.role)) return ROLE_PRESETS.frontDesk.defaultPermissions;
   const base = ROLE_PRESETS[user.role]?.defaultPermissions ?? {};
   return { ...base, ...user.customPermissions };
 }
