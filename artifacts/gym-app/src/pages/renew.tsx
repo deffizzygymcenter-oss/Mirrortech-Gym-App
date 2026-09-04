@@ -21,12 +21,23 @@ interface MemberInfo {
   endDate: string;
   status: "active" | "expired";
   paystackSubscriptionCode?: string | null;
+  groupId?: string | null;
+  primaryPayerId?: string | null;
+  groupMemberCount?: number;
+  groupPrimaryName?: string;
+  groupPackageName?: string;
 }
 
 const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "") || "";
 
 export default function RenewPage() {
-  usePackages();
+  const packages = usePackages();
+
+  useEffect(() => {
+    if (window.location.hostname.endsWith(".onrender.com")) {
+      window.location.replace("https://mirrortech-gym-app.vercel.app/renew");
+    }
+  }, []);
 
   useEffect(() => {
     if (window.location.hostname.endsWith(".onrender.com")) {
@@ -74,7 +85,7 @@ export default function RenewPage() {
       .finally(() => setNextBillingLoading(false));
   }, [member?.paystackSubscriptionCode, subCancelled]);
 
-  const selectedPkgDef = PACKAGES.find((p) => p.name === selectedPkg);
+  const selectedPkgDef = packages.find((p) => p.name === selectedPkg);
   const renewPrice = selectedPkgDef ? renewalPrice(selectedPkgDef) : 0;
 
   /** Accept 0XXXXXXXXX (10 digits) or 233XXXXXXXXX / +233XXXXXXXXX (12 digits). */
@@ -99,9 +110,11 @@ export default function RenewPage() {
         return;
       }
       setMember(data.member);
-      // Pre-select current package if available, else first individual package
-      const match = PACKAGES.find((p) => p.name === data.member!.packageName && p.packageType !== "group");
-      setSelectedPkg(match?.name ?? PACKAGES[0]?.name ?? "");
+      const isGroup = Boolean(data.member.groupId);
+      const available = packages.filter((pkg) => isGroup ? pkg.packageType === "group" : pkg.packageType !== "group");
+      const currentPackageName = data.member.groupPackageName ?? data.member.packageName;
+      const match = available.find((p) => p.name === currentPackageName);
+      setSelectedPkg(match?.name ?? available[0]?.name ?? "");
       setStep("package");
     } catch {
       setLookupError("Something went wrong. Please try again.");
@@ -203,6 +216,11 @@ export default function RenewPage() {
     member?.status === "active"
       ? "text-primary border-primary/30 bg-primary/5"
       : "text-destructive border-destructive/30 bg-destructive/5";
+  const isGroupRenewal = Boolean(member?.groupId);
+  const groupPackageName = member?.groupPackageName ?? member?.packageName;
+  const availablePackages = isGroupRenewal
+    ? packages.filter((pkg) => pkg.packageType === "group")
+    : packages.filter((pkg) => pkg.packageType !== "group");
 
   /* ── Done screen ── */
   if (step === "done" && member) {
@@ -229,11 +247,13 @@ export default function RenewPage() {
       "You'll receive a confirmation SMS once processed",
     ];
 
-    const nextSteps = isRecurringDone
+    const nextSteps = (isGroupRenewal
+      ? [`This renewal covers all ${member.groupMemberCount ?? 0} members under ${member.groupPrimaryName ?? "the primary payer"}`]
+      : []).concat(isRecurringDone
       ? nextStepsRecurring
       : paystackDone
       ? nextStepsPaid
-      : nextStepsManual;
+      : nextStepsManual);
 
     const headline = isRecurringDone
       ? "Auto-Renew Active!"
@@ -459,7 +479,7 @@ export default function RenewPage() {
                       {member.employeeNo}
                     </div>
                     <div className="text-[10px] font-mono text-muted-foreground">
-                      {member.packageName} · expires {expFormatted}
+                      {groupPackageName} · expires {expFormatted}
                     </div>
                   </div>
                   <div
@@ -468,6 +488,19 @@ export default function RenewPage() {
                     {member.status.toUpperCase()}
                   </div>
                 </div>
+
+                {isGroupRenewal && (
+                  <div className="border border-primary/30 bg-primary/5 rounded-sm p-4 space-y-1.5">
+                    <div className="font-mono text-xs font-bold text-primary">
+                      Group renewal
+                    </div>
+                    <p className="text-[11px] font-mono text-muted-foreground leading-relaxed">
+                      Renewing this account renews all {member.groupMemberCount ?? "linked"} members under{" "}
+                      <span className="text-foreground font-bold">{member.groupPrimaryName ?? "the primary payer"}</span>.
+                      Any member in this group can start the renewal.
+                    </p>
+                  </div>
+                )}
 
                 {/* ── Subscription management card ── */}
                 {/* Shown only when the member has an active recurring subscription */}
@@ -579,16 +612,16 @@ export default function RenewPage() {
                 )}
 
                 {/* Package grid */}
-                {PACKAGES.length > 0 ? (
+                {availablePackages.length > 0 ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
                       Select Package
                     </div>
                     <div className="grid grid-cols-1 gap-3">
-                      {PACKAGES.map((pkg) => {
+                      {availablePackages.map((pkg) => {
                         const price = renewalPrice(pkg);
                         const sel = selectedPkg === pkg.name;
-                        const isCurrent = pkg.name === member.packageName;
+                        const isCurrent = pkg.name === groupPackageName;
                         return (
                           <button
                             key={pkg.name}
@@ -660,7 +693,11 @@ export default function RenewPage() {
                 <div className="border border-border rounded-sm divide-y divide-border/50 text-xs font-mono">
                   {[
                     { label: "Member",           value: `${member.name} · ${member.employeeNo}` },
-                    { label: "Current Package",  value: `${member.packageName} (expires ${expFormatted})` },
+                    { label: "Current Package",  value: `${groupPackageName} (expires ${expFormatted})` },
+                    ...(isGroupRenewal ? [{
+                        label: "Renewing Group",
+                        value: `${member.groupMemberCount ?? "All linked"} members · payer: ${member.groupPrimaryName ?? "primary payer"}`,
+                      }] : []),
                     { label: "Renewing To",      value: selectedPkg },
                     { label: "Renewal Price",    value: `GH₵${renewPrice.toLocaleString()}` },
                   ].map(({ label, value }) => (
