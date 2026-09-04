@@ -10,6 +10,7 @@ import { sendApprovalEmail, sendRenewalEmail, sendPaymentReceiptEmail, isEmailCo
 import { uploadToCloudinary } from "../lib/cloudinary.js";
 import { logger } from "../lib/logger.js";
 import { loadSettings } from "./settings.js";
+import { activateMembership } from "../lib/membership-activation.js";
 
 /** Normalise a Ghanaian phone to E.164-ish (strip leading 0, prepend 233). */
 function normalisePhone(raw: string): string[] {
@@ -126,6 +127,15 @@ router.get("/member-lookup", async (req: Request, res: Response) => {
   }
   if (!row) return void res.json({ found: false });
   const status = row.endDate && new Date(row.endDate) >= new Date() ? "active" : "expired";
+  const groupRows = row.groupId
+    ? await db.select({
+        id: membersTable.id, name: membersTable.name, employeeNo: membersTable.employeeNo,
+        packageName: membersTable.packageName,
+      }).from(membersTable).where(eq(membersTable.groupId, row.groupId))
+    : [];
+  const groupPrimary = row.groupId
+    ? groupRows.find((member) => member.id === row.groupId)
+    : undefined;
   res.json({
     found: true,
     member: {
@@ -137,6 +147,11 @@ router.get("/member-lookup", async (req: Request, res: Response) => {
       packageName: row.packageName,
       endDate: row.endDate,
       status,
+      groupId: row.groupId ?? null,
+      primaryPayerId: row.primaryPayerId ?? null,
+      groupMemberCount: groupRows.length || undefined,
+      groupPrimaryName: groupPrimary?.name ?? undefined,
+      groupPackageName: groupPrimary?.packageName ?? undefined,
       // Included so the /renew portal can show a "manage auto-renew" card.
       // The code itself is opaque (not a secret) — it can only be acted on
       // via a signed cancel-intent token issued by the server.
@@ -154,6 +169,14 @@ router.post("/renewal-requests", async (req: Request, res: Response) => {
   const memberRows = await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1);
   if (!memberRows.length) return void res.status(404).json({ error: "Member not found" });
   const m = memberRows[0];
+  const packageRows = await db.select({ packageType: packagesTable.packageType })
+    .from(packagesTable)
+    .where(eq(packagesTable.name, packagePreference.trim()))
+    .limit(1);
+  if (!packageRows.length) return void res.status(400).json({ error: "Package not found" });
+  if (m.groupId && packageRows[0].packageType !== "group") {
+    return void res.status(400).json({ error: "Group renewals must use a group package" });
+  }
 
   const id = crypto.randomUUID();
   await db.insert(applicationsTable).values({
@@ -289,22 +312,25 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         return void res.status(404).json({ error: "Member not found for renewal" });
 
       const existing = existingRows[0];
-      const entry = {
-        date: new Date().toISOString(), oldEndDate: existing.endDate, newEndDate: endDate,
-        packageName: resolvedPackageName,
-        paymentAmount: Number(paymentAmount ?? 0),
-        paymentMethod: paymentMethod ?? "cash", paymentRef: paymentRef ?? "",
-        ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
-      };
-      const history = [...((existing.renewalHistory as typeof entry[]) ?? []), entry];
+      const renewalPackageRows = await db.select({ packageType: packagesTable.packageType })
+        .from(packagesTable)
+        .where(eq(packagesTable.name, resolvedPackageName))
+        .limit(1);
+      if (existing.groupId && renewalPackageRows[0]?.packageType !== "group") {
+        return void res.status(400).json({ error: "Group renewals must use a group package" });
+      }
 
-      await db.update(membersTable).set({
-        packageName: resolvedPackageName, startDate: start, endDate,
-        paymentAmount: String(paymentAmount ?? 0),
-        paymentMethod: paymentMethod ?? "cash", paymentRef: paymentRef ?? "",
-        paymentDate: new Date().toISOString().slice(0, 10),
-        renewalHistory: history, updatedAt: new Date(),
-      }).where(eq(membersTable.id, app.renewalMemberId));
+      const activated = await activateMembership(app.renewalMemberId, {
+        packageName: resolvedPackageName,
+        startDate: start,
+        endDate,
+        paymentAmount: Number(paymentAmount ?? 0),
+        paymentMethod: paymentMethod ?? "cash",
+        paymentRef: paymentRef ?? "",
+        ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
+        smsMessage: null,
+      });
+      if (!activated) return void res.status(404).json({ error: "Member not found for renewal" });
 
       await db.update(applicationsTable).set({
         status: "approved", updatedAt: new Date(),
@@ -314,8 +340,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         ...(approveStaff?.name ? { approvedBy: approveStaff.name } : {}),
       }).where(eq(applicationsTable.id, String(req.params.id)));
 
-      const updatedRows = await db.select().from(membersTable).where(eq(membersTable.id, app.renewalMemberId)).limit(1);
-      const updated = updatedRows[0];
+      const updated = activated;
 
       // Notifications — same as /members/:id/renew
       let emailOk: boolean | undefined; let emailError: string | undefined;
