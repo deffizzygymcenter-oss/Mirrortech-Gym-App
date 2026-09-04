@@ -10,6 +10,10 @@
  * Appends a RenewalEntry to the member's renewalHistory when the member already
  * exists and is being renewed; otherwise this helper should not be used for
  * first-time enrollments (those stay in applications.ts).
+ *
+ * Group renewals are applied to every member whose groupId points at the
+ * initiating member's primary payer. The payment is recorded on the primary
+ * payer only, so a group renewal cannot create duplicate revenue entries.
  */
 
 import { db, membersTable, eq } from "@workspace/db";
@@ -66,46 +70,65 @@ export async function activateMembership(
     paymentMethod: string; paymentRef: string; approvedBy?: string;
   }
 
-  const entry: RenewalEntry = {
-    date: new Date().toISOString(),
-    oldEndDate: existing.endDate,
-    newEndDate: params.endDate,
-    packageName: params.packageName,
-    paymentAmount: params.paymentAmount,
-    paymentMethod: params.paymentMethod,
-    paymentRef: params.paymentRef,
-    ...(params.approvedBy ? { approvedBy: params.approvedBy } : {}),
-  };
+  const groupRows = existing.groupId
+    ? await db.select().from(membersTable).where(eq(membersTable.groupId, existing.groupId))
+    : [existing];
+  const affected = groupRows.length ? groupRows : [existing];
+  const primaryPayerId = existing.groupId ?? existing.id;
+  const now = new Date();
+  const paymentDate = now.toISOString().slice(0, 10);
 
-  const history = [
-    ...((existing.renewalHistory as RenewalEntry[]) ?? []),
-    entry,
-  ];
+  await db.transaction(async (tx) => {
+    for (const member of affected) {
+      const isPrimaryPayer = member.id === primaryPayerId;
+      const memberPaymentAmount = isPrimaryPayer ? params.paymentAmount : 0;
+      const memberPaymentMethod = isPrimaryPayer ? params.paymentMethod : "group";
+      const memberPaymentRef = isPrimaryPayer ? params.paymentRef : "";
+      const entry: RenewalEntry = {
+        date: now.toISOString(),
+        oldEndDate: member.endDate,
+        newEndDate: params.endDate,
+        packageName: params.packageName,
+        paymentAmount: memberPaymentAmount,
+        paymentMethod: memberPaymentMethod,
+        paymentRef: memberPaymentRef,
+        ...(params.approvedBy ? { approvedBy: params.approvedBy } : {}),
+      };
 
-  const patch: Record<string, unknown> = {
-    packageName: params.packageName,
-    startDate: params.startDate,
-    endDate: params.endDate,
-    paymentAmount: String(params.paymentAmount),
-    paymentMethod: params.paymentMethod,
-    paymentRef: params.paymentRef,
-    paymentDate: new Date().toISOString().slice(0, 10),
-    renewalHistory: history,
-    updatedAt: new Date(),
-  };
+      const patch: Record<string, unknown> = {
+        packageName: params.packageName,
+        startDate: params.startDate,
+        endDate: params.endDate,
+        paymentAmount: String(memberPaymentAmount),
+        paymentMethod: memberPaymentMethod,
+        paymentRef: memberPaymentRef,
+        paymentDate,
+        renewalHistory: [
+          ...((member.renewalHistory as RenewalEntry[]) ?? []),
+          entry,
+        ],
+        updatedAt: now,
+      };
 
-  if (params.paystackSubscriptionCode)
-    patch.paystackSubscriptionCode = params.paystackSubscriptionCode;
-  if (params.paystackCustomerCode)
-    patch.paystackCustomerCode = params.paystackCustomerCode;
-  if (params.paystackPlanCode)
-    patch.paystackPlanCode = params.paystackPlanCode;
+      // Subscription metadata belongs to the member who initiated the
+      // Paystack renewal, not to every member in the group.
+      if (member.id === memberId) {
+        if (params.paystackSubscriptionCode)
+          patch.paystackSubscriptionCode = params.paystackSubscriptionCode;
+        if (params.paystackCustomerCode)
+          patch.paystackCustomerCode = params.paystackCustomerCode;
+        if (params.paystackPlanCode)
+          patch.paystackPlanCode = params.paystackPlanCode;
+      }
 
-  await db.update(membersTable).set(patch).where(eq(membersTable.id, memberId));
+      await tx.update(membersTable).set(patch).where(eq(membersTable.id, member.id));
+    }
+  });
 
   const updated = (
     await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1)
   )[0];
+  if (!updated) return null;
 
   // ── Post-activation SMS ──────────────────────────────────────────────────
   // null  → skip (caller handles its own SMS)
