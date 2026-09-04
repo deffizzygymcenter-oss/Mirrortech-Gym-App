@@ -240,6 +240,102 @@
   --shadow-2xl: 0px 2px 0px 0px hsl(0 0% 0% / 0.2);
 }
 
+/* Light mode keeps the amber identity but swaps the AMOLED surfaces for a
+   warm, high-contrast workspace. Dark remains the default theme. */
+.light {
+  color-scheme: light;
+
+  --button-outline: rgba(36, 30, 20, .16);
+  --badge-outline: rgba(36, 30, 20, .12);
+  --opaque-button-border-intensity: 9;
+
+  --elevate-1: rgba(96, 72, 30, .06);
+  --elevate-2: rgba(96, 72, 30, .12);
+
+  --glow-primary: 0 0 18px rgba(217, 119, 6, .20), 0 0 32px rgba(217, 119, 6, .10);
+  --glow-strong: 0 0 24px rgba(217, 119, 6, .28), 0 0 44px rgba(217, 119, 6, .14);
+
+  --background: 42 33% 96%;
+  --foreground: 30 18% 13%;
+
+  --border: 35 22% 82%;
+  --input: 35 22% 82%;
+  --ring: 38 92% 40%;
+
+  --card: 0 0% 100%;
+  --card-foreground: 30 18% 13%;
+  --card-border: 35 22% 82%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 30 18% 13%;
+  --popover-border: 35 22% 82%;
+
+  --primary: 38 92% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 43 88% 43%;
+  --secondary-foreground: 0 0% 100%;
+
+  --muted: 40 24% 91%;
+  --muted-foreground: 30 10% 40%;
+  --accent: 40 35% 90%;
+  --accent-foreground: 30 18% 13%;
+  --destructive: 0 72% 44%;
+  --destructive-foreground: 0 0% 100%;
+
+  --chart-1: 38 92% 40%;
+  --chart-2: 43 88% 43%;
+  --chart-3: 30 75% 35%;
+  --chart-4: 38 65% 52%;
+  --chart-5: 45 85% 55%;
+
+  --sidebar: 39 30% 98%;
+  --sidebar-foreground: 30 18% 13%;
+  --sidebar-border: 35 22% 82%;
+  --sidebar-primary: 38 92% 40%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 40 24% 91%;
+  --sidebar-accent-foreground: 30 18% 13%;
+  --sidebar-ring: 38 92% 40%;
+
+  --shadow-2xs: 0 2px 0 0 hsl(30 18% 13% / .04);
+  --shadow-xs: 0 2px 0 0 hsl(30 18% 13% / .04);
+  --shadow-sm: 0 2px 0 0 hsl(30 18% 13% / .04), 0 1px 2px -1px hsl(30 18% 13% / .10);
+  --shadow: 0 2px 0 0 hsl(30 18% 13% / .04), 0 1px 2px -1px hsl(30 18% 13% / .10);
+  --shadow-md: 0 2px 0 0 hsl(30 18% 13% / .05), 0 2px 4px -1px hsl(30 18% 13% / .12);
+  --shadow-lg: 0 2px 0 0 hsl(30 18% 13% / .05), 0 4px 6px -1px hsl(30 18% 13% / .12);
+  --shadow-xl: 0 2px 0 0 hsl(30 18% 13% / .05), 0 8px 10px -1px hsl(30 18% 13% / .12);
+  --shadow-2xl: 0 2px 0 0 hsl(30 18% 13% / .06);
+}
+
+/* Several legacy admin surfaces intentionally use literal black/white
+   utilities. Remap only those legacy utility classes in light mode so the
+   toggle changes the whole workspace, not just the newer token-based cards. */
+.light [class~="bg-black"] {
+  background-color: hsl(var(--background));
+}
+
+.light [class~="bg-black/90"] {
+  background-color: hsl(var(--card) / .94);
+}
+
+.light [class~="bg-black/70"],
+.light [class~="bg-black/60"],
+.light [class~="bg-black/50"],
+.light [class~="bg-black/40"],
+.light [class~="bg-black/30"],
+.light [class~="bg-black/20"],
+.light [class~="bg-black/0"] {
+  background-color: hsl(var(--card) / .92);
+}
+
+.light [class~="bg-black/80"] {
+  background-color: hsl(var(--card) / .96);
+}
+
+.light [class~="text-white"] {
+  color: hsl(var(--foreground));
+}
+
 @layer base {
   * {
     @apply border-border;
