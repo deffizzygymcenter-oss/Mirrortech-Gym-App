@@ -4,6 +4,8 @@ import { useAuth } from "@/contexts/auth-context";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { DeffizzyLogo } from "@/components/deffizzy-logo";
 
+const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
+
 export default function Login() {
   const { login, user, loading } = useAuth();
   const [, setLocation] = useLocation();
@@ -17,7 +19,7 @@ export default function Login() {
 
   /* Redirect if already logged in */
   useEffect(() => {
-    if (!loading && user) setLocation("/dashboard");
+    if (!loading && user) setLocation(localSyncMode ? "/local-sync" : "/dashboard");
   }, [loading, user, setLocation]);
 
   /* Live stats — same sources as dashboard */
@@ -66,7 +68,7 @@ export default function Login() {
     setSubmitting(true);
     try {
       await login(username.trim(), password);
-      setLocation("/dashboard");
+      setLocation(localSyncMode ? "/local-sync" : "/dashboard");
     } catch (err) {
       setError((err as Error).message || "Login failed");
     } finally {
@@ -90,7 +92,7 @@ export default function Login() {
         style={{ backgroundImage: 'url("https://lh3.googleusercontent.com/aida-public/AB6AXuBg0a4r9Guf59oIYKmXQsmdnujmXxb1DvTNczvGs36hfA1ue0w3dTuHU_Bb39nvjXOqZftBPQ31_w8Ca4L5ATIeSejbyRLobBbVxfgzG_RoPIu1prRwJu2F8N8CdBRykz7COsMGt9HZOIb3B5BiAx-y_QU4EYFgMaqi993L8X7ikI9xOHXX6GmI-HJhI2VKKqE5_revwTDT1Ly6ttjuCPj5PJNnb7n8UWiIyTBGgv_sO1ctXOudB_zaq7pT_sM34RgQqAsWciD9i19s")' }}
       />
       {/* Gradient overlay — stronger vignette to AMOLED black */}
-      <div className="absolute inset-0 z-0 bg-gradient-to-t from-black via-black/85 to-black/60" />
+      <div className="absolute inset-0 z-0 bg-gradient-to-t from-background via-background/85 to-background/60" />
 
       {/* Amber radial glow behind form */}
       <div
