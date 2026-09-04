@@ -12,9 +12,12 @@ import RenewPage from "@/pages/renew";
 import StaffControl from "@/pages/staff-control";
 import LocalSyncPage from "@/pages/local-sync";
 import TransactionsPage from "@/pages/transactions";
+import ThemeToggle from "@/components/theme-toggle";
+import { ThemeProvider } from "@/contexts/theme-context";
 import { useAuth } from "@/contexts/auth-context";
 import { isLocalSyncRole } from "@/lib/permissions";
 import { Loader2 } from "lucide-react";
+import { useTheme } from "@/contexts/theme-context";
 
 const queryClient = new QueryClient();
 function RouteLoading() {
@@ -62,7 +65,9 @@ function Router() {
   );
 }
 
-function App() {
+function AppContent() {
+  const { theme } = useTheme();
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -71,10 +76,21 @@ function App() {
             <Router />
           </WouterRouter>
           <Toaster />
-          <SonnerToaster position="bottom-right" theme="dark" richColors closeButton />
+          <SonnerToaster position="bottom-right" theme={theme} richColors closeButton />
+          <div className="fixed right-4 top-4 z-[100]">
+            <ThemeToggle />
+          </div>
         </TooltipProvider>
       </AuthProvider>
     </QueryClientProvider>
+  );
+}
+
+function App() {
+  return (
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
   );
 }
 
