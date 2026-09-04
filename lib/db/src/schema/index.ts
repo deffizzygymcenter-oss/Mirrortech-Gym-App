@@ -9,3 +9,4 @@ export * from "./notification_logs.js";
 export * from "./settings.js";
 export * from "./paystack-orders.js";
 export * from "./staff-alerts.js";
+export * from "./local-sync-history.js";
