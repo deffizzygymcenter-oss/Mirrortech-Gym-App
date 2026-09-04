@@ -523,6 +523,7 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
     price: packagesTable.price,
     renewalPrice: packagesTable.renewalPrice,
     months: packagesTable.months,
+    packageType: packagesTable.packageType,
   })
     .from(packagesTable)
     .where(eq(packagesTable.name, packageName))
@@ -531,6 +532,9 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
     return void res.status(404).json({ error: "Package not found" });
   }
   const pkg = pkgRows[0];
+  if (member.groupId && pkg.packageType !== "group") {
+    return void res.status(400).json({ error: "Group renewals must use a group package" });
+  }
   const amountGhs = Number(pkg.renewalPrice ?? pkg.price);
   const amountPesewas = ghsToPesewas(amountGhs);
 
