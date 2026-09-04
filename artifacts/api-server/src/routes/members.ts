@@ -2,13 +2,14 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
-import { db, membersTable, applicationsTable, eq, or, desc } from "@workspace/db";
+import { db, membersTable, applicationsTable, packagesTable, eq, or, desc } from "@workspace/db";
 import { decodeToken, isFrontDeskRole } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { logger } from "../lib/logger.js";
 import { fetchSubscription, cancelSubscription, isPaystackConfigured } from "../lib/paystack.js";
+import { activateMembership } from "../lib/membership-activation.js";
 
 /* ── Cancel an existing Paystack subscription when a package changes ────── */
 /**
@@ -278,28 +279,31 @@ router.post("/members/:id/renew", requireMemberManagementWrite, async (req: Requ
   const { packageName, startDate, endDate, paymentAmount, paymentMethod, paymentRef } = req.body;
   if (!packageName || !startDate || !endDate)
     return void res.status(400).json({ error: "packageName, startDate, endDate are required" });
+  const packageRows = await db.select({ packageType: packagesTable.packageType })
+    .from(packagesTable)
+    .where(eq(packagesTable.name, String(packageName)))
+    .limit(1);
+  if (!packageRows.length) return void res.status(400).json({ error: "Package not found" });
+  if (row.groupId && packageRows[0].packageType !== "group") {
+    return void res.status(400).json({ error: "Group renewals must use a group package" });
+  }
 
   const renewAuth = req.headers.authorization;
   const renewStaff = renewAuth?.startsWith("Bearer ") ? decodeToken(renewAuth.slice(7)) : null;
 
-  const entry: RenewalEntry = {
-    date: new Date().toISOString(), oldEndDate: row.endDate, newEndDate: endDate,
-    packageName, paymentAmount: paymentAmount ?? 0,
-    paymentMethod: paymentMethod ?? "", paymentRef: paymentRef ?? "",
+  const activated = await activateMembership(row.id, {
+    packageName: String(packageName),
+    startDate: String(startDate),
+    endDate: String(endDate),
+    paymentAmount: Number(paymentAmount ?? 0),
+    paymentMethod: String(paymentMethod ?? ""),
+    paymentRef: String(paymentRef ?? ""),
     ...(renewStaff?.name ? { approvedBy: renewStaff.name } : {}),
-  };
-  const history = [...((row.renewalHistory as RenewalEntry[]) ?? []), entry];
+    smsMessage: null,
+  });
+  if (!activated) return void res.status(404).json({ error: "Not found" });
 
-  await db.update(membersTable).set({
-    packageName, startDate, endDate,
-    paymentAmount: String(paymentAmount ?? 0),
-    paymentMethod: paymentMethod ?? "", paymentRef: paymentRef ?? "",
-    paymentDate: new Date().toISOString().slice(0, 10),
-    renewalHistory: history,
-    updatedAt: new Date(),
-  }).where(eq(membersTable.id, row.id));
-
-  const updated = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);
+  const updated = serialize(activated);
 
   // Fire-and-forget renewal email + receipt
   if (isEmailConfigured() && updated.email) {
@@ -667,7 +671,7 @@ router.get("/members/:id/approvals", requireStaff, async (req: Request, res: Res
 });
 
 /* ── PATCH /members/group-link — link/unlink group members (staff) ─────── */
-router.patch("/members/group-link", requireMemberManagementWrite, async (req: Request, res: Response) => {
+router.patch("/members/group-link", requireStaff, async (req: Request, res: Response) => {
   try {
     const { primaryMemberId, subMemberIds, action } = req.body as {
       primaryMemberId?: string;
