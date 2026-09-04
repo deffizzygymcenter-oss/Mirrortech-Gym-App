@@ -42,3 +42,10 @@ description: Rules for the gym PC (C:\ishield) PM2 + local API server setup that
 - iVMS-4200 occupies `127.0.0.1:8080` and `127.0.0.1:8081` on the gym PC; the local iSHIELD API and frontend proxy must use `18081`.
 - Reason: iVMS returns HTTP 200 with Hikvision JSON for iSHIELD health requests, which can falsely look like a passing API check.
 - Never stop iVMS to free the ports; keep the local PM2 API, proxy, and health checks aligned on `18081`. The proxy must target `127.0.0.1` explicitly because the API is IPv4-loopback only, and local frontend builds must not inherit a production `VITE_API_URL`.
+
+## Verified local-sync readiness
+The local channel is ready when the setup checks pass for the API, frontend proxy, database, and tunnel. For terminal diagnostics, use `/ISAPI/System/deviceInfo`; an unauthenticated `401` Digest response confirms LAN reachability.
+
+**Why:** A generic ISAPI status URL may return `404 notSupport` even when the terminal is reachable, while the local sync status check uses `deviceInfo`.
+
+**How to apply:** Diagnose software and LAN readiness from the setup checks first, then verify terminal credentials/activation separately without treating an unsupported diagnostic endpoint as a network failure.
