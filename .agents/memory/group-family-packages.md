@@ -35,3 +35,11 @@ description: Architecture and data model for group memberships — what columns 
 - **Group Linker tab** (`components/dashboard/group-linker-tab.tsx`): staff can manually search+link+unlink any combination; live roster shows current group state.
 
 **Why:** No new table was needed; two nullable text columns on `members` suffice and keep queries simple.
+
+## Renewal behavior
+
+Any renewal initiated by a group member renews the full group resolved through `groupId`; the package, dates, and renewal history are updated for every member, while payment revenue is recorded only on the primary payer.
+
+**Why:** A sub-member must be able to start the renewal without causing duplicate revenue or leaving the rest of the group expired.
+
+**How to apply:** Keep all renewal paths (public requests, staff renewals, and Paystack activation) on the shared membership activation flow, and require group packages for grouped members.
