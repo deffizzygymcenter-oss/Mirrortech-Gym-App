@@ -5,8 +5,19 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
-import { decodeToken, isLocalSyncRole } from "../lib/auth.js";
-import { db, membersTable, devicesTable, attendanceTable, eq } from "@workspace/db";
+import { decodeToken, isLocalSyncRole, isFrontDeskRole, type TokenPayload } from "../lib/auth.js";
+import {
+  db,
+  membersTable,
+  devicesTable,
+  attendanceTable,
+  localSyncHistoryTable,
+  type LocalSyncFailure,
+  and,
+  desc,
+  eq,
+  sql,
+} from "@workspace/db";
 
 /**
  * Per-device mutex: prevents concurrent ISAPI calls to the same device.
@@ -138,25 +149,40 @@ async function getClient(deviceId: string | string[]): Promise<{ client: Hikvisi
   return { client: new HikvisionClient(target), device: target };
 }
 
-function requireLocalSyncUser(req: Request, res: Response): boolean {
+function requireLocalSyncUser(req: Request, res: Response): TokenPayload | null {
   if (process.env.LOCAL_SYNC_ONLY !== "true") {
     res.status(404).json({ error: "Local sync mode is not enabled" });
-    return false;
+    return null;
   }
 
   const auth = req.headers.authorization;
   if (!auth?.startsWith("Bearer ")) {
     res.status(401).json({ error: "Local sync login required" });
-    return false;
+    return null;
   }
 
   const payload = decodeToken(auth.slice(7));
   if (!payload || !isLocalSyncRole(payload.role)) {
     res.status(403).json({ error: "Only cashier and front desk accounts can use local sync" });
-    return false;
+    return null;
   }
 
-  return true;
+  return payload;
+}
+
+function requireStaffUser(req: Request, res: Response): TokenPayload | null {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Staff login required" });
+    return null;
+  }
+
+  const payload = decodeToken(auth.slice(7));
+  if (!payload || (payload.role !== "admin" && payload.role !== "manager" && !isFrontDeskRole(payload.role))) {
+    res.status(403).json({ error: "Staff access required" });
+    return null;
+  }
+  return payload;
 }
 
 function requireAdmin(req: Request, res: Response): boolean {
@@ -1122,6 +1148,59 @@ type BulkSyncSummary = {
   total: number;
 };
 
+function localSyncFailures(results: BulkSyncRow[]): LocalSyncFailure[] {
+  return results
+    .filter((row) => !row.pushed || row.cardPushed === false || row.facePushed === false)
+    .map((row) => ({
+      employeeNo: row.employeeNo,
+      name: row.name,
+      userPushed: row.pushed,
+      ...(row.cardPushed !== undefined ? { cardPushed: row.cardPushed } : {}),
+      ...(row.facePushed !== undefined ? { facePushed: row.facePushed } : {}),
+      error: row.error || (!row.pushed ? "Member push failed" : "One or more member credentials failed"),
+    }));
+}
+
+async function recordLocalSyncHistory(input: {
+  operator: TokenPayload;
+  deviceId: string;
+  deviceName: string;
+  startedAt: Date;
+  completedAt: Date;
+  result?: BulkSyncSummary;
+  error?: string;
+}): Promise<void> {
+  const results = input.result?.results ?? [];
+  const failures = localSyncFailures(results);
+  const status = input.error
+    ? "failed"
+    : failures.length === 0
+      ? "success"
+      : input.result?.pushed
+        ? "partial"
+        : "failed";
+
+  await db.insert(localSyncHistoryTable).values({
+    id: crypto.randomUUID(),
+    operatorUserId: input.operator.userId,
+    operatorUsername: input.operator.username,
+    operatorName: input.operator.name,
+    operatorRole: input.operator.role,
+    deviceId: input.deviceId,
+    deviceName: input.deviceName,
+    startedAt: input.startedAt,
+    completedAt: input.completedAt,
+    status,
+    total: input.result?.total ?? 0,
+    pushed: input.result?.pushed ?? 0,
+    failed: input.result?.failed ?? 0,
+    cardsPushed: results.filter((row) => row.cardPushed === true).length,
+    facesPushed: results.filter((row) => row.facePushed === true).length,
+    failures,
+    error: input.error ?? null,
+  });
+}
+
 async function pushActiveMembersToDevice(deviceId: string): Promise<BulkSyncSummary> {
   return withDeviceLock(deviceId, async () => {
     const { client, device } = await getClient(deviceId);
@@ -1197,7 +1276,7 @@ async function pushActiveMembersToDevice(deviceId: string): Promise<BulkSyncSumm
       deviceName: device.name,
       results,
       pushed: results.filter((r) => r.pushed).length,
-      failed: results.filter((r) => !r.pushed).length,
+      failed: results.filter((r) => !r.pushed || r.cardPushed === false || r.facePushed === false).length,
       total: results.length,
     };
   });
@@ -1212,6 +1291,101 @@ router.post("/hik/devices/:id/bulk-sync", async (req: Request, res: Response) =>
 });
 
 /* ── Restricted LAN-only sync for the front-desk workstation ──────────────── */
+
+router.get("/hik/local-sync-history", async (req: Request, res: Response) => {
+  if (!requireStaffUser(req, res)) return;
+
+  const requestedLimit = Number(req.query.limit);
+  const limit = Number.isFinite(requestedLimit) && requestedLimit > 0
+    ? Math.min(Math.floor(requestedLimit), 100)
+    : 25;
+  const from = typeof req.query.from === "string" ? req.query.from : "";
+  const to = typeof req.query.to === "string" ? req.query.to : "";
+  const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : "";
+  const operator = typeof req.query.operator === "string" ? req.query.operator.trim() : "";
+  const status = typeof req.query.status === "string" &&
+    ["success", "partial", "failed"].includes(req.query.status)
+    ? req.query.status
+    : "";
+  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : "";
+  const filters = [];
+
+  if (from) {
+    const fromDate = new Date(`${from}T00:00:00.000Z`);
+    if (!Number.isNaN(fromDate.getTime())) filters.push(sql`${localSyncHistoryTable.startedAt} >= ${fromDate}`);
+  }
+  if (to) {
+    const toDate = new Date(`${to}T00:00:00.000Z`);
+    if (!Number.isNaN(toDate.getTime())) {
+      toDate.setUTCDate(toDate.getUTCDate() + 1);
+      filters.push(sql`${localSyncHistoryTable.startedAt} < ${toDate}`);
+    }
+  }
+  if (deviceId) filters.push(eq(localSyncHistoryTable.deviceId, deviceId));
+  if (operator) {
+    const pattern = `%${operator.replace(/[%_]/g, "\\$&")}%`;
+    filters.push(sql`(
+      ${localSyncHistoryTable.operatorName} ILIKE ${pattern} ESCAPE '\\'
+      OR ${localSyncHistoryTable.operatorUsername} ILIKE ${pattern} ESCAPE '\\'
+    )`);
+  }
+  if (status) filters.push(eq(localSyncHistoryTable.status, status as "success" | "partial" | "failed"));
+  if (cursor) {
+    const separator = cursor.lastIndexOf("|");
+    const cursorDate = separator === -1 ? cursor : cursor.slice(0, separator);
+    const cursorId = separator === -1 ? "" : cursor.slice(separator + 1);
+    const parsedCursorDate = new Date(cursorDate);
+    if (!Number.isNaN(parsedCursorDate.getTime())) {
+      filters.push(cursorId
+        ? sql`(
+            ${localSyncHistoryTable.startedAt} < ${parsedCursorDate}
+            OR (
+              ${localSyncHistoryTable.startedAt} = ${parsedCursorDate}
+              AND ${localSyncHistoryTable.id} < ${cursorId}
+            )
+          )`
+        : sql`${localSyncHistoryTable.startedAt} < ${parsedCursorDate}`);
+    }
+  }
+
+  try {
+    const rows = await db
+      .select()
+      .from(localSyncHistoryTable)
+      .where(filters.length ? and(...filters) : undefined)
+      .orderBy(desc(localSyncHistoryTable.startedAt), desc(localSyncHistoryTable.id))
+      .limit(limit);
+
+    res.json({
+      history: rows.map((row) => ({
+        id: row.id,
+        operator: {
+          userId: row.operatorUserId,
+          username: row.operatorUsername,
+          name: row.operatorName,
+          role: row.operatorRole,
+        },
+        deviceId: row.deviceId,
+        deviceName: row.deviceName,
+        startedAt: row.startedAt.toISOString(),
+        completedAt: row.completedAt.toISOString(),
+        status: row.status,
+        total: row.total,
+        pushed: row.pushed,
+        failed: row.failed,
+        cardsPushed: row.cardsPushed,
+        facesPushed: row.facesPushed,
+        failures: row.failures,
+        error: row.error,
+      })),
+      nextCursor: rows.length === limit
+        ? `${rows[rows.length - 1].startedAt.toISOString()}|${rows[rows.length - 1].id}`
+        : null,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
 
 router.get("/local-sync/devices", async (req: Request, res: Response) => {
   if (!requireLocalSyncUser(req, res)) return;
@@ -1246,13 +1420,48 @@ router.get("/local-sync/devices/:id/status", async (req: Request, res: Response)
 });
 
 router.post("/local-sync/devices/:id/push-members", async (req: Request, res: Response) => {
-  if (!requireLocalSyncUser(req, res)) return;
+  const operator = requireLocalSyncUser(req, res);
+  if (!operator) return;
+  const startedAt = new Date();
+  const deviceId = paramStr(req.params.id);
+  let result: BulkSyncSummary;
   try {
-    const result = await pushActiveMembersToDevice(paramStr(req.params.id));
-    res.status(result.failed ? 502 : 200).json(result);
+    result = await pushActiveMembersToDevice(deviceId);
   } catch (err) {
-    res.status(500).json({ error: (err as Error).message });
+    const message = (err as Error).message;
+    await recordLocalSyncHistory({
+      operator,
+      deviceId,
+      deviceName: "Unknown terminal",
+      startedAt,
+      completedAt: new Date(),
+      error: message,
+    }).catch((historyErr) => {
+      console.error("[hikvision] Could not record failed local sync", historyErr);
+    });
+    res.status(500).json({ error: message });
+    return;
   }
+
+  try {
+    await recordLocalSyncHistory({
+      operator,
+      deviceId: result.deviceId,
+      deviceName: result.deviceName,
+      startedAt,
+      completedAt: new Date(),
+      result,
+    });
+  } catch (historyErr) {
+    console.error("[hikvision] Could not record local sync", historyErr);
+    res.status(500).json({
+      error: "Sync completed, but its audit record could not be saved",
+      result,
+    });
+    return;
+  }
+
+  res.status(result.failed ? 502 : 200).json(result);
 });
 
 /* ── Push fingerprint template to all devices ────────────────────────────────── */
