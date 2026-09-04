@@ -5,6 +5,10 @@ import { setBaseUrl, setAuthTokenGetter } from "@workspace/api-client-react";
 
 setAuthTokenGetter(() => localStorage.getItem("deffizzy_token"));
 
+const initialTheme = localStorage.getItem("deffizzy_theme") === "light" ? "light" : "dark";
+document.documentElement.classList.add(initialTheme);
+document.documentElement.style.colorScheme = initialTheme;
+
 const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
 
 function resolveApiUrl(): string | undefined {
