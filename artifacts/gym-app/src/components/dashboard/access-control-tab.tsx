@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, useGetDeviceAlerts, getListDevicesQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import {
   Lock, Unlock, ShieldAlert, Plus, Trash2, RefreshCw, Users,
   CheckCircle, XCircle, Loader2, ChevronDown, ChevronUp,
   Wifi, WifiOff, Info, AlertTriangle, Globe, Download, Search, Terminal,
-  Bell, ExternalLink, Smartphone, UserPlus, Settings2,
+  Bell, ExternalLink, Smartphone, UserPlus, Settings2, History,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -58,6 +58,316 @@ function diagnoseError(err: string | null | undefined): { label: string; hint: s
       kind: "tls",
     };
   return { label: "Unknown error", hint: err, kind: "other" };
+}
+
+type SyncHistoryFailure = {
+  employeeNo: string;
+  name: string;
+  userPushed: boolean;
+  cardPushed?: boolean;
+  facePushed?: boolean;
+  error: string;
+};
+
+type SyncHistoryEntry = {
+  id: string;
+  operator: { username: string; name: string; role: string };
+  deviceName: string;
+  startedAt: string;
+  completedAt: string;
+  status: "success" | "partial" | "failed";
+  total: number;
+  pushed: number;
+  failed: number;
+  cardsPushed: number;
+  facesPushed: number;
+  failures: SyncHistoryFailure[];
+  error: string | null;
+};
+
+type SyncHistoryFilters = {
+  from: string;
+  to: string;
+  deviceId: string;
+  operator: string;
+  status: "" | "success" | "partial" | "failed";
+};
+
+const EMPTY_SYNC_HISTORY_FILTERS: SyncHistoryFilters = {
+  from: "",
+  to: "",
+  deviceId: "",
+  operator: "",
+  status: "",
+};
+
+function formatSyncDate(value: string): string {
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function LocalSyncHistoryPanel({ devices }: { devices: Array<{ id: string; name: string }> }) {
+  const [history, setHistory] = useState<SyncHistoryEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<SyncHistoryFilters>(EMPTY_SYNC_HISTORY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<SyncHistoryFilters>(EMPTY_SYNC_HISTORY_FILTERS);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const token = typeof window !== "undefined" ? localStorage.getItem("deffizzy_token") : null;
+
+  const requestHistory = useCallback(async (
+    activeFilters: SyncHistoryFilters,
+    cursor: string | null,
+    append: boolean,
+  ) => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    if (append) setLoadingOlder(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({ limit: "25" });
+      for (const [key, value] of Object.entries(activeFilters)) {
+        if (value) params.set(key, value);
+      }
+      if (cursor) params.set("cursor", cursor);
+
+      const response = await fetch(`/api/hik/local-sync-history?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json() as {
+        history?: SyncHistoryEntry[];
+        nextCursor?: string | null;
+        error?: string;
+      };
+      if (!response.ok) throw new Error(data.error || "Could not load sync history");
+      const rows = data.history ?? [];
+      setHistory((current) => append ? [...current, ...rows] : rows);
+      setNextCursor(data.nextCursor ?? null);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      if (append) setLoadingOlder(false);
+      else setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    setExpandedId(null);
+    void requestHistory(appliedFilters, null, false);
+  }, [appliedFilters, requestHistory]);
+
+  const applyFilters = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAppliedFilters({ ...filters });
+  };
+
+  const clearFilters = () => {
+    setFilters(EMPTY_SYNC_HISTORY_FILTERS);
+    setAppliedFilters({ ...EMPTY_SYNC_HISTORY_FILTERS });
+  };
+
+  return (
+    <Card className="bg-card/40 border-border relative overflow-hidden">
+      <div className="absolute top-0 left-0 w-full h-1 bg-secondary/70" />
+      <CardHeader className="pb-3 flex flex-row items-start justify-between gap-3">
+        <div className="min-w-0">
+          <CardTitle className="font-display font-bold text-lg text-white tracking-wide flex items-center gap-2">
+            <History className="h-4 w-4 text-secondary" /> LOCAL SYNC AUDIT HISTORY
+          </CardTitle>
+          <p className="font-mono text-xs text-muted-foreground mt-1">
+            Recent terminal sync attempts from the front-desk workstation
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setAppliedFilters({ ...filters })}
+          disabled={loading}
+          className="font-mono text-[10px] shrink-0"
+        >
+          <RefreshCw className={loading ? "animate-spin" : ""} /> REFRESH
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={applyFilters} className="mb-4 grid grid-cols-1 gap-3 border border-border/60 bg-background/30 p-3 md:grid-cols-2 xl:grid-cols-5">
+          <div className="space-y-1">
+            <label htmlFor="sync-history-from" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">From</label>
+            <Input
+              id="sync-history-from"
+              type="date"
+              value={filters.from}
+              onChange={(event) => setFilters((current) => ({ ...current, from: event.target.value }))}
+              className="h-8 bg-background border-border font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="sync-history-to" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">To</label>
+            <Input
+              id="sync-history-to"
+              type="date"
+              value={filters.to}
+              onChange={(event) => setFilters((current) => ({ ...current, to: event.target.value }))}
+              className="h-8 bg-background border-border font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="sync-history-device" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Terminal</label>
+            <select
+              id="sync-history-device"
+              value={filters.deviceId}
+              onChange={(event) => setFilters((current) => ({ ...current, deviceId: event.target.value }))}
+              className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="">All terminals</option>
+              {devices.map((device) => <option key={device.id} value={device.id}>{device.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="sync-history-operator" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Operator</label>
+            <Input
+              id="sync-history-operator"
+              value={filters.operator}
+              onChange={(event) => setFilters((current) => ({ ...current, operator: event.target.value }))}
+              className="h-8 bg-background border-border font-mono text-xs"
+              placeholder="Name or username"
+            />
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="sync-history-status" className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Outcome</label>
+            <select
+              id="sync-history-status"
+              value={filters.status}
+              onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value as SyncHistoryFilters["status"] }))}
+              className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
+            >
+              <option value="">All outcomes</option>
+              <option value="success">Success</option>
+              <option value="partial">Partial</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+          <div className="flex items-end gap-2 md:col-span-2 xl:col-span-5">
+            <Button type="submit" size="sm" className="font-mono text-[10px]">APPLY FILTERS</Button>
+            <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="font-mono text-[10px] text-muted-foreground">
+              CLEAR
+            </Button>
+            <span className="ml-auto hidden self-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground md:inline">
+              Showing {history.length} loaded attempt{history.length === 1 ? "" : "s"}
+            </span>
+          </div>
+        </form>
+        {loading ? (
+          <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading sync history…
+          </div>
+        ) : error ? (
+          <div className="flex items-start gap-2 border border-destructive/30 bg-destructive/10 px-3 py-3 text-sm text-destructive">
+            <XCircle className="mt-0.5 h-4 w-4 shrink-0" /> <span>{error}</span>
+          </div>
+        ) : history.length === 0 ? (
+          <div className="border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            No local sync attempts match these filters.
+          </div>
+        ) : (
+          <div className="divide-y divide-border/50 border border-border/60">
+            {history.map((entry) => {
+              const expanded = expandedId === entry.id;
+              const statusClass = entry.status === "success"
+                ? "border-primary/40 bg-primary/10 text-primary"
+                : entry.status === "partial"
+                  ? "border-amber-400/40 bg-amber-400/10 text-amber-400"
+                  : "border-destructive/40 bg-destructive/10 text-destructive";
+              return (
+                <div key={entry.id} className="p-3">
+                  <button
+                    type="button"
+                    className="w-full text-left"
+                    onClick={() => setExpandedId(expanded ? null : entry.id)}
+                    aria-expanded={expanded}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${statusClass}`}>
+                            {entry.status}
+                          </span>
+                          <span className="font-medium text-sm">{entry.deviceName}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {formatSyncDate(entry.startedAt)} · {entry.operator.name || entry.operator.username} ({entry.operator.role})
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 text-right text-xs">
+                        <span className="text-muted-foreground">
+                          <strong className="text-foreground">{entry.pushed}</strong>/{entry.total} members
+                        </span>
+                        <span className="text-muted-foreground">
+                          {entry.failures.length ? `${entry.failures.length} issue${entry.failures.length === 1 ? "" : "s"}` : "No issues"}
+                        </span>
+                        {expanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
+                      </div>
+                    </div>
+                  </button>
+                  {expanded && (
+                    <div className="mt-3 space-y-3 border-t border-border/50 pt-3">
+                      <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                        <span>Cards pushed: <strong className="text-foreground">{entry.cardsPushed}</strong></span>
+                        <span>Faces pushed: <strong className="text-foreground">{entry.facesPushed}</strong></span>
+                        <span>Completed: <strong className="text-foreground">{formatSyncDate(entry.completedAt)}</strong></span>
+                      </div>
+                      {entry.error && (
+                        <p className="border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{entry.error}</p>
+                      )}
+                      {entry.failures.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Member failures</p>
+                          {entry.failures.map((failure) => (
+                            <div key={`${entry.id}-${failure.employeeNo}`} className="border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs">
+                              <p className="font-medium">
+                                {failure.name} <span className="font-mono text-[10px] text-muted-foreground">({failure.employeeNo})</span>
+                              </p>
+                              <p className="mt-1 text-destructive">{failure.error}</p>
+                              <p className="mt-1 text-[10px] text-muted-foreground">
+                                User {failure.userPushed ? "pushed" : "failed"}
+                                {failure.cardPushed !== undefined ? ` · Card ${failure.cardPushed ? "pushed" : "failed"}` : ""}
+                                {failure.facePushed !== undefined ? ` · Face ${failure.facePushed ? "pushed" : "failed"}` : ""}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {!loading && !error && nextCursor && (
+          <div className="mt-4 flex justify-center">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void requestHistory(appliedFilters, nextCursor, true)}
+              disabled={loadingOlder}
+              className="font-mono text-[10px]"
+            >
+              {loadingOlder ? <Loader2 className="animate-spin" /> : <ChevronDown />}
+              {loadingOlder ? "LOADING…" : "LOAD OLDER ATTEMPTS"}
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 export default function AccessControlTab() {
@@ -389,6 +699,8 @@ Scanning 192.168.1.1 – 192.168.1.254 on port 80 ...
           ))
         )}
       </div>
+
+      <LocalSyncHistoryPanel devices={devices} />
     </div>
   );
 }
