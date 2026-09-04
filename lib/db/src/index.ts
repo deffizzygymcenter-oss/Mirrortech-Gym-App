@@ -150,6 +150,27 @@ async function runSchemaPatches(): Promise<void> {
       dismissed_at timestamptz,
       created_at timestamptz NOT NULL DEFAULT now()
     )`,
+    // 2026-09-04: durable audit history for LAN-only terminal sync attempts
+    `CREATE TABLE IF NOT EXISTS local_sync_history (
+      id text PRIMARY KEY,
+      operator_user_id text NOT NULL,
+      operator_username text NOT NULL,
+      operator_name text NOT NULL,
+      operator_role text NOT NULL,
+      device_id text NOT NULL,
+      device_name text NOT NULL,
+      started_at timestamptz NOT NULL,
+      completed_at timestamptz NOT NULL,
+      status text NOT NULL,
+      total integer NOT NULL DEFAULT 0,
+      pushed integer NOT NULL DEFAULT 0,
+      failed integer NOT NULL DEFAULT 0,
+      cards_pushed integer NOT NULL DEFAULT 0,
+      faces_pushed integer NOT NULL DEFAULT 0,
+      failures jsonb NOT NULL DEFAULT '[]',
+      error text
+    )`,
+    `CREATE INDEX IF NOT EXISTS local_sync_history_started_at_idx ON local_sync_history (started_at DESC)`,
   ];
   for (const sql of patches) {
     await pool.query(sql);
