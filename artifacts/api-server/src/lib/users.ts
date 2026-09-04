@@ -54,6 +54,7 @@ export const ROLE_PRESETS: Record<RoleName, { label: string; defaultPermissions:
       expenses: FULL,
       access: FULL,
       members: VIEW,
+      "group-linker": FULL,
       cards: FULL,
       marketing: FULL,
     },
