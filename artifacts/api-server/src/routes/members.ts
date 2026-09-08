@@ -704,15 +704,38 @@ router.patch("/members/group-link", requireStaff, async (req: Request, res: Resp
     if (!primary) return void res.status(404).json({ error: "Primary payer not found" });
 
     // Set the primary payer's own groupId to their id (so they self-identify as group owner)
-    await db.update(membersTable).set({ groupId: primary.id, updatedAt: new Date() }).where(eq(membersTable.id, primary.id));
-
+    const rowsToLink: DBMember[] = [];
     for (const sid of subMemberIds) {
       const row = await findMember(sid);
-      if (!row) continue;
-      await db.update(membersTable).set({ groupId: primary.id, primaryPayerId: primary.id, updatedAt: new Date() }).where(eq(membersTable.id, row.id));
+      if (row) rowsToLink.push(row);
     }
 
-    res.json({ success: true, action: "link", primaryMemberId: primary.id, linked: subMemberIds.length });
+    // A group shares the primary payer's membership window. This also repairs
+    // older groups whose members were linked before expiry-date syncing existed.
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx.update(membersTable)
+        .set({ groupId: primary.id, updatedAt: now })
+        .where(eq(membersTable.id, primary.id));
+
+      for (const row of rowsToLink) {
+        await tx.update(membersTable)
+          .set({
+            groupId: primary.id,
+            primaryPayerId: primary.id,
+            endDate: primary.endDate,
+            updatedAt: now,
+          })
+          .where(eq(membersTable.id, row.id));
+      }
+
+      // Keep any existing members in this group aligned as well.
+      await tx.update(membersTable)
+        .set({ endDate: primary.endDate, updatedAt: now })
+        .where(eq(membersTable.groupId, primary.id));
+    });
+
+    res.json({ success: true, action: "link", primaryMemberId: primary.id, linked: rowsToLink.length });
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }
