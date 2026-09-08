@@ -5,7 +5,7 @@ import { db, packagesTable, membersTable, eq } from "@workspace/db";
 export interface Package {
   id: string; name: string; price: number; renewalPrice?: number | null;
   duration: number; months: number; features: string[]; active: boolean;
-  packageType: string; minMembers: number; maxMembers: number | null;
+  packageType: string; minMembers: number; maxMembers: number | null; frozen: boolean;
   createdAt: string; updatedAt?: string;
 }
 
@@ -40,6 +40,7 @@ function serialize(row: DBPackage): Package {
     packageType: row.packageType ?? "individual",
     minMembers: row.minMembers ?? 1,
     maxMembers: row.maxMembers ?? null,
+    frozen: row.frozen ?? false,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : (row.updatedAt ?? undefined),
   };
@@ -69,7 +70,7 @@ router.get("/packages", async (_req: Request, res: Response) => {
 });
 
 router.post("/packages", async (req: Request, res: Response) => {
-  const { name, price, renewalPrice, duration, months, features, active = true, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
+  const { name, price, renewalPrice, duration, months, features, active = true, frozen = false, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
   if (!name || !price) return void res.status(400).json({ error: "name and price are required" });
   const dup = await db.select({ id: packagesTable.id }).from(packagesTable).where(eq(packagesTable.name, String(name))).limit(1);
   if (dup.length) return void res.status(409).json({ error: "Package with that name already exists" });
@@ -80,6 +81,7 @@ router.post("/packages", async (req: Request, res: Response) => {
     duration: Number(duration) || 30, months: Number(months) || 1,
     features: Array.isArray(features) ? features.filter(Boolean) : [],
     active: Boolean(active),
+    frozen: Boolean(frozen),
     packageType: validType(packageType as string | undefined),
     minMembers: Number(minMembers) || 1,
     maxMembers: maxMembers != null ? Number(maxMembers) : null,
@@ -91,7 +93,7 @@ router.post("/packages", async (req: Request, res: Response) => {
 router.put("/packages/:id", async (req: Request, res: Response) => {
   const rows = await db.select().from(packagesTable).where(eq(packagesTable.id, String(req.params.id))).limit(1);
   if (!rows.length) return void res.status(404).json({ error: "Package not found" });
-  const { name, price, renewalPrice, duration, months, features, active, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
+  const { name, price, renewalPrice, duration, months, features, active, frozen, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   if (name !== undefined) patch.name = String(name).trim();
   if (price !== undefined) patch.price = String(Number(price));
@@ -100,6 +102,7 @@ router.put("/packages/:id", async (req: Request, res: Response) => {
   if (months !== undefined) patch.months = Number(months);
   if (features !== undefined) patch.features = Array.isArray(features) ? features.filter(Boolean) : [];
   if (active !== undefined) patch.active = Boolean(active);
+  if (frozen !== undefined) patch.frozen = Boolean(frozen);
   if (packageType !== undefined) patch.packageType = validType(packageType as string | undefined);
   if (minMembers !== undefined) patch.minMembers = Number(minMembers) || 1;
   if (maxMembers !== undefined) patch.maxMembers = maxMembers != null ? Number(maxMembers) : null;
