@@ -251,8 +251,8 @@ export default function PaystackPosTab() {
               >
                 <option value="">— Select package —</option>
                 {packages.map((p) => (
-                  <option key={p.name} value={p.name}>
-                    {p.name} — GH₵{(p.renewalPrice ?? p.price).toLocaleString()}
+                   <option key={p.name} value={p.name} disabled={p.frozen}>
+                     {p.name}{p.frozen ? " — PENDING" : ` — GH₵${(p.renewalPrice ?? p.price).toLocaleString()}`}
                   </option>
                 ))}
               </select>
