@@ -299,6 +299,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
     const months = PACKAGE_MONTHS[resolvedPackageName] ?? 1;
     const endDate = reqEndDate || addMonths(start, months);
+    let effectiveEndDate = endDate;
 
     const approveAuth = req.headers.authorization!;
     const approveStaff = decodeToken(approveAuth.slice(7));
@@ -403,12 +404,15 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       // Staff explicitly picked the primary payer in the dialog
       groupId = primaryMemberId;
       primaryPayerId = primaryMemberId;
-      await db.update(membersTable)
-        .set({ groupId: primaryMemberId, updatedAt: new Date() })
-        .where(eq(membersTable.id, primaryMemberId));
-      const payerRow = await db.select({ name: membersTable.name }).from(membersTable)
+      const payerRows = await db.select().from(membersTable)
         .where(eq(membersTable.id, primaryMemberId)).limit(1);
-      autoLinkedPayerName = payerRow[0]?.name ?? null;
+      if (payerRows.length) {
+        effectiveEndDate = payerRows[0].endDate;
+        await db.update(membersTable)
+          .set({ groupId: primaryMemberId, updatedAt: new Date() })
+          .where(eq(membersTable.id, primaryMemberId));
+        autoLinkedPayerName = payerRows[0].name ?? null;
+      }
     } else if ((app.primaryPayerRole === "sub" || app.primaryPayerRole === "sub-member") && app.primaryPayerRef) {
       // Auto-resolve: look up primary payer by the phone the applicant entered at registration
       const payerRows = await db.select().from(membersTable)
@@ -417,6 +421,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       if (payerRows.length) {
         groupId = payerRows[0].id;
         primaryPayerId = payerRows[0].id;
+        effectiveEndDate = payerRows[0].endDate;
         // Ensure the primary payer also has their groupId set (makes them visible as a group leader)
         await db.update(membersTable)
           .set({ groupId: payerRows[0].id, updatedAt: new Date() })
@@ -429,7 +434,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     await db.insert(membersTable).values({
       id: memberId, employeeNo, name: app.name, phone: app.phone, email: app.email,
       emergencyName: app.emergencyName, emergencyPhone: app.emergencyPhone,
-      packageName: resolvedPackageName, startDate: start, endDate,
+      packageName: resolvedPackageName, startDate: start, endDate: effectiveEndDate,
       credentialType: credentialType || "qr",
       paymentMethod: paymentMethod || "cash", paymentAmount: String(paymentAmount ?? 0),
       registrationFeeCharged: String(registrationFeeCharged),
@@ -444,7 +449,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     await db.update(applicationsTable).set({
       status: "approved", updatedAt: new Date(),
       employeeNo, credentialType: credentialType || "qr",
-      startDate: start, endDate,
+      startDate: start, endDate: effectiveEndDate,
       paymentMethod: paymentMethod || "cash",
       paymentAmount: String(paymentAmount ?? 0), paymentRef: paymentRef || "",
       registrationFeeCharged: String(registrationFeeCharged),
@@ -457,7 +462,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       try {
         await sendApprovalEmail({
           name: app.name, email: app.email, employeeNo,
-          packageName: resolvedPackageName, startDate: start, endDate,
+          packageName: resolvedPackageName, startDate: start, endDate: effectiveEndDate,
         });
         emailOk = true;
         logger.info({ email: app.email }, "Approval email sent");
@@ -478,7 +483,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
       const smsText =
         `Welcome to Deffizzy Gym, ${app.name}! ` +
         `Member No: ${employeeNo}. ` +
-        `Package: ${resolvedPackageName} valid ${start} to ${endDate}. ` +
+        `Package: ${resolvedPackageName} valid ${start} to ${effectiveEndDate}. ` +
         `Payment: GHS ${Number(paymentAmount ?? 0).toLocaleString("en-GH", { minimumFractionDigits: 2 })} (${pmLabel}). ` +
         `Please visit the front desk to register your face for access. Welcome aboard!`;
       const smsResult = await sendSms(app.phone, smsText);
