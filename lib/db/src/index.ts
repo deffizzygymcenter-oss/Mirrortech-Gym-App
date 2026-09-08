@@ -101,6 +101,8 @@ async function runSchemaPatches(): Promise<void> {
     `ALTER TABLE packages ADD COLUMN IF NOT EXISTS max_members integer`,
     // 2026-07-17: walk-in renewal price — packages
     `ALTER TABLE packages ADD COLUMN IF NOT EXISTS renewal_price numeric(12,2)`,
+    // 2026-09-08: package availability — frozen packages remain visible as pending
+    `ALTER TABLE packages ADD COLUMN IF NOT EXISTS frozen boolean NOT NULL DEFAULT false`,
     // 2026-07-17: approver tracking — members (enrollment) + renewals (JSONB) + applications
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS enrolled_by text`,
     `ALTER TABLE applications ADD COLUMN IF NOT EXISTS approved_by text`,
