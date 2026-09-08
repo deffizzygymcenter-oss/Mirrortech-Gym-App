@@ -2,7 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { initScheduler, initBirthdayScheduler, initPromoScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
-import { runMigrations } from "@workspace/db";
+import { db, eq, membersTable, runMigrations } from "@workspace/db";
 import { startEventPoller } from "./routes/attendance.js";
 import { migrateDevicesFromJson } from "./routes/hikvision.js";
 
@@ -24,6 +24,7 @@ async function start() {
   logger.info("Running database migrations…");
   await runMigrations();
   logger.info("Migrations complete");
+  await synchronizeGroupEndDates();
 
   const onListening = () => {
     logger.info({ port, host: process.env.API_BIND_HOST ?? "0.0.0.0" }, "Server listening");
@@ -52,6 +53,32 @@ async function start() {
     ? app.listen(port, process.env.API_BIND_HOST, onListening)
     : app.listen(port, onListening);
   server.on("error", onError);
+}
+
+async function synchronizeGroupEndDates() {
+  const rows = await db.select({
+    id: membersTable.id,
+    groupId: membersTable.groupId,
+    endDate: membersTable.endDate,
+  }).from(membersTable);
+  const primaryEndDates = new Map(
+    rows
+      .filter((row) => row.groupId === row.id)
+      .map((row) => [row.id, row.endDate]),
+  );
+  let synced = 0;
+
+  for (const row of rows) {
+    if (!row.groupId || row.groupId === row.id) continue;
+    const primaryEndDate = primaryEndDates.get(row.groupId);
+    if (primaryEndDate === undefined || row.endDate === primaryEndDate) continue;
+    await db.update(membersTable)
+      .set({ endDate: primaryEndDate, updatedAt: new Date() })
+      .where(eq(membersTable.id, row.id));
+    synced++;
+  }
+
+  logger.info({ synced }, "Group membership expiry-date reconciliation complete");
 }
 
 start().catch((err) => {
