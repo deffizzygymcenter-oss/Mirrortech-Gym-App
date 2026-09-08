@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Package, Plus, Pencil, Trash2, RefreshCw, Check, X,
-  AlertTriangle, Settings2, Percent, Banknote, Tag, ToggleLeft, ToggleRight,
+  AlertTriangle, Settings2, Percent, Banknote, Tag, ToggleLeft, ToggleRight, Snowflake,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import {
 /* ── Types ───────────────────────────────────────────────────────────────── */
 interface Pkg {
   id: string; name: string; price: number; renewalPrice?: number | null; duration: number;
-  months: number; features: string[]; active: boolean; enrolled?: number;
+  months: number; features: string[]; active: boolean; frozen: boolean; enrolled?: number;
   packageType: "individual" | "group" | "walkin"; minMembers: number; maxMembers: number | null;
 }
 interface DiscountDef {
@@ -28,7 +28,7 @@ interface FeeSettings {
 
 const EMPTY_PKG: Omit<Pkg, "id" | "enrolled"> = {
   name: "", price: 0, renewalPrice: null, duration: 30, months: 1, features: [], active: true,
-  packageType: "individual", minMembers: 1, maxMembers: null,
+  packageType: "individual", minMembers: 1, maxMembers: null, frozen: false,
 };
 const EMPTY_DISCOUNT: Omit<DiscountDef, "id"> = {
   name: "", type: "percent", value: 0, active: true, startDate: null, endDate: null, appliesTo: [],
@@ -104,6 +104,7 @@ function PackageDialog({ open, onClose, initial, onSave }: {
         renewalPrice: initial.renewalPrice ?? null,
         duration: initial.duration,
         months: initial.months, features: [...initial.features], active: initial.active,
+        frozen: initial.frozen ?? false,
         packageType: initial.packageType ?? "individual",
         minMembers: initial.minMembers ?? 1,
         maxMembers: initial.maxMembers ?? null,
@@ -224,6 +225,17 @@ function PackageDialog({ open, onClose, initial, onSave }: {
               <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${form.active ? "left-4" : "left-0.5"}`} />
             </button>
             <span className="font-mono text-xs text-muted-foreground">{form.active ? "Active — visible to members" : "Inactive — hidden from new sign-ups"}</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => set("frozen", !form.frozen)}
+              className={`w-9 h-5 rounded-full transition-colors relative ${form.frozen ? "bg-amber-400" : "bg-muted"}`}
+              aria-label={form.frozen ? "Unfreeze package" : "Freeze package"}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${form.frozen ? "left-4" : "left-0.5"}`} />
+            </button>
+            <span className="font-mono text-xs text-muted-foreground flex items-center gap-1.5">
+              <Snowflake className="h-3 w-3 text-amber-400" />
+              {form.frozen ? "Pending — visible but unavailable for selection" : "Available — selectable at registration and renewal"}
+            </span>
           </div>
           {error && (
             <div className="border border-destructive/30 bg-destructive/10 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-destructive">
@@ -665,7 +677,7 @@ function PkgCard({ pkg, onEdit, onDelete, isGroup }: {
   const textCls = isWalkInPkg ? "text-sky-400" : isGroup ? "text-amber-400" : "text-primary";
 
   return (
-    <div className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? accentCls : "border-border/40 bg-card/50 opacity-60"}`}>
+    <div className={`border rounded-sm p-5 space-y-3 transition-opacity ${pkg.active ? accentCls : "border-border/40 bg-card/50 opacity-60"} ${pkg.frozen ? "border-amber-400/40 bg-amber-400/5" : ""}`}>
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-2">
           <Package className={`h-4 w-4 ${textCls}`} />
@@ -678,9 +690,9 @@ function PkgCard({ pkg, onEdit, onDelete, isGroup }: {
           {sizeLabel && (
             <Badge className="rounded-none text-[10px] font-mono bg-amber-400/10 text-amber-400 border border-amber-400/30">{sizeLabel}</Badge>
           )}
-          <Badge variant={pkg.active ? "default" : "secondary"}
-            className={`rounded-none text-xs font-mono ${pkg.active ? (isWalkInPkg ? "bg-sky-400/20 text-sky-400 border border-sky-400/40" : isGroup ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : "bg-primary/20 text-primary border border-primary/40") : ""}`}>
-            {pkg.active ? "ACTIVE" : "INACTIVE"}
+          <Badge variant={pkg.active && !pkg.frozen ? "default" : "secondary"}
+            className={`rounded-none text-xs font-mono ${pkg.frozen ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : pkg.active ? (isWalkInPkg ? "bg-sky-400/20 text-sky-400 border border-sky-400/40" : isGroup ? "bg-amber-400/20 text-amber-400 border border-amber-400/40" : "bg-primary/20 text-primary border border-primary/40") : ""}`}>
+            {pkg.frozen ? "PENDING" : pkg.active ? "ACTIVE" : "INACTIVE"}
           </Badge>
         </div>
       </div>
