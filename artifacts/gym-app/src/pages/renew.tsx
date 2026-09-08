@@ -113,8 +113,8 @@ export default function RenewPage() {
       const isGroup = Boolean(data.member.groupId);
       const available = packages.filter((pkg) => isGroup ? pkg.packageType === "group" : pkg.packageType !== "group");
       const currentPackageName = data.member.groupPackageName ?? data.member.packageName;
-      const match = available.find((p) => p.name === currentPackageName);
-      setSelectedPkg(match?.name ?? available[0]?.name ?? "");
+       const match = available.find((p) => p.name === currentPackageName);
+       setSelectedPkg(match && !match.frozen ? match.name : available.find((p) => !p.frozen)?.name ?? "");
       setStep("package");
     } catch {
       setLookupError("Something went wrong. Please try again.");
@@ -623,11 +623,14 @@ export default function RenewPage() {
                         const sel = selectedPkg === pkg.name;
                         const isCurrent = pkg.name === groupPackageName;
                         return (
-                          <button
+                           <button
                             key={pkg.name}
+                             disabled={pkg.frozen}
                             onClick={() => setSelectedPkg(pkg.name)}
                             className={`p-4 rounded-sm border text-left transition-all ${
-                              sel
+                               pkg.frozen
+                                 ? "border-amber-400/30 bg-amber-400/5 opacity-75 cursor-not-allowed"
+                                 : sel
                                 ? "bg-primary/5 border-primary/60"
                                 : "border-border hover:border-primary/30"
                             }`}
@@ -639,7 +642,12 @@ export default function RenewPage() {
                                     sel ? "text-primary" : "text-foreground"
                                   }`}
                                 >
-                                  {pkg.name}
+                                   {pkg.name}
+                                   {pkg.frozen && (
+                                     <span className="text-[9px] font-mono border border-amber-400/40 bg-amber-400/10 text-amber-400 px-1.5 py-0.5 rounded-sm">
+                                       PENDING
+                                     </span>
+                                   )}
                                   {isCurrent && (
                                     <span className="text-[9px] font-mono border border-primary/30 bg-primary/10 text-primary px-1.5 py-0.5 rounded-sm">
                                       Current
