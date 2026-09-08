@@ -214,6 +214,15 @@ router.post("/applications", async (req: Request, res: Response) => {
     return void res.status(400).json({ error: "name and phone are required" });
   if (!termsSignatureName || termsSignatureName.trim().length < 2)
     return void res.status(400).json({ error: "Terms & Conditions must be signed with a full name" });
+  const requestedPackageName = (packagePreference ?? "").trim();
+  if (requestedPackageName) {
+    const requestedPackage = await db.select({ id: packagesTable.id, frozen: packagesTable.frozen })
+      .from(packagesTable).where(eq(packagesTable.name, requestedPackageName)).limit(1);
+    if (!requestedPackage.length) return void res.status(400).json({ error: "Package not found" });
+    if (requestedPackage[0].frozen) {
+      return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
+    }
+  }
 
   const id = crypto.randomUUID();
   const termsAcceptedAt = new Date();
@@ -296,6 +305,12 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     } = req.body as Partial<Application> & { primaryMemberId?: string; packageName?: string };
 
     const resolvedPackageName = overridePackageName?.trim() || app.packagePreference;
+    const selectedPackageRows = await db.select({ id: packagesTable.id, frozen: packagesTable.frozen })
+      .from(packagesTable).where(eq(packagesTable.name, resolvedPackageName)).limit(1);
+    if (!selectedPackageRows.length) return void res.status(400).json({ error: "Package not found" });
+    if (selectedPackageRows[0].frozen) {
+      return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
+    }
     const start = startDate || app.preferredStartDate || new Date().toISOString().slice(0, 10);
     const months = PACKAGE_MONTHS[resolvedPackageName] ?? 1;
     const endDate = reqEndDate || addMonths(start, months);
@@ -319,6 +334,11 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         .limit(1);
       if (existing.groupId && renewalPackageRows[0]?.packageType !== "group") {
         return void res.status(400).json({ error: "Group renewals must use a group package" });
+      }
+      const renewalPackageStatus = await db.select({ frozen: packagesTable.frozen })
+        .from(packagesTable).where(eq(packagesTable.name, resolvedPackageName)).limit(1);
+      if (renewalPackageStatus[0]?.frozen) {
+        return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
       }
 
       const activated = await activateMembership(app.renewalMemberId, {
