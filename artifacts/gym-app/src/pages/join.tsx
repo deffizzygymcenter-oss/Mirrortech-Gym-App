@@ -415,11 +415,15 @@ export default function JoinPage() {
                       {individualPkgs.map((pkg) => {
                         const selected = form.packagePreference === pkg.name;
                         return (
-                          <button key={pkg.name} onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
-                            className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
+                            <button key={pkg.name} disabled={pkg.frozen}
+                             onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
+                             className={`p-4 rounded-sm border text-left transition-all ${pkg.frozen ? "border-amber-400/30 bg-amber-400/5 opacity-75 cursor-not-allowed" : selected ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
                             <div className="flex items-center justify-between gap-3">
                               <div>
-                                <div className={`font-display font-bold text-sm ${selected ? "text-primary" : "text-foreground"}`}>{pkg.name}</div>
+                                 <div className={`font-display font-bold text-sm flex items-center gap-2 ${pkg.frozen ? "text-amber-400" : selected ? "text-primary" : "text-foreground"}`}>
+                                   {pkg.name}
+                                   {pkg.frozen && <span className="text-[9px] font-mono border border-amber-400/40 bg-amber-400/10 text-amber-400 px-1.5 py-0.5 rounded-sm">PENDING</span>}
+                                 </div>
                                 <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
                               </div>
                               <div className="text-right flex-shrink-0">
@@ -446,11 +450,15 @@ export default function JoinPage() {
                       {PACKAGES.filter((p) => p.packageType === "group").map((pkg) => {
                         const selected = form.packagePreference === pkg.name;
                         return (
-                          <button key={pkg.name} onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
-                            className={`p-4 rounded-sm border text-left transition-all ${selected ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                           <button key={pkg.name} disabled={pkg.frozen}
+                             onClick={() => { set("packagePreference", pkg.name); set("primaryPayerRole", ""); set("primaryPayerRef", ""); }}
+                             className={`p-4 rounded-sm border text-left transition-all ${pkg.frozen ? "border-amber-400/40 bg-amber-400/5 opacity-75 cursor-not-allowed" : selected ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
                             <div className="flex items-center justify-between gap-3">
                               <div>
-                                <div className={`font-display font-bold text-sm ${selected ? "text-amber-400" : "text-foreground"}`}>{pkg.name}</div>
+                                 <div className={`font-display font-bold text-sm flex items-center gap-2 ${pkg.frozen ? "text-amber-400" : selected ? "text-amber-400" : "text-foreground"}`}>
+                                   {pkg.name}
+                                   {pkg.frozen && <span className="text-[9px] font-mono border border-amber-400/40 bg-amber-400/10 text-amber-400 px-1.5 py-0.5 rounded-sm">PENDING</span>}
+                                 </div>
                                 <div className="text-xs font-mono text-muted-foreground mt-0.5">{packageDesc(pkg)}</div>
                               </div>
                               <div className="text-right flex-shrink-0">
