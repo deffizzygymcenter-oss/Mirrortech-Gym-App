@@ -671,9 +671,11 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
               <div className="grid grid-cols-2 gap-2">
                 {PACKAGES.filter((p) => p.packageType !== "group").map((p) => (
-                  <button key={p.name} onClick={() => handleSelectPackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${selectedPackageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/60"}`}>
-                    <div className={`font-mono text-xs font-bold ${selectedPackageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
+                  <button key={p.name} disabled={p.frozen} onClick={() => handleSelectPackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${p.frozen ? "border-amber-400/30 bg-amber-400/5 opacity-75 cursor-not-allowed" : selectedPackageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/60"}`}>
+                    <div className={`font-mono text-xs font-bold flex items-center gap-2 ${p.frozen ? "text-amber-400" : selectedPackageName === p.name ? "text-primary" : "text-foreground"}`}>
+                      {p.name}{p.frozen && <span className="text-[9px] border border-amber-400/40 px-1 py-0.5 rounded-sm">PENDING</span>}
+                    </div>
                     <div className={`font-display font-bold text-lg mt-1 ${selectedPackageName === p.name ? "text-primary" : "text-foreground"}`}>GH&#8373;{p.price.toLocaleString()}</div>
                   </button>
                 ))}
@@ -685,9 +687,11 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
               <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70">Group &amp; Family</div>
               <div className="grid grid-cols-2 gap-2">
                 {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
-                  <button key={p.name} onClick={() => handleSelectPackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${selectedPackageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
-                    <div className={`font-mono text-xs font-bold ${selectedPackageName === p.name ? "text-amber-400" : "text-foreground"}`}>{p.name}</div>
+                  <button key={p.name} disabled={p.frozen} onClick={() => handleSelectPackage(p)}
+                    className={`p-3 rounded-sm border text-left transition-all ${p.frozen ? "border-amber-400/40 bg-amber-400/5 opacity-75 cursor-not-allowed" : selectedPackageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                    <div className={`font-mono text-xs font-bold flex items-center gap-2 ${p.frozen ? "text-amber-400" : selectedPackageName === p.name ? "text-amber-400" : "text-foreground"}`}>
+                      {p.name}{p.frozen && <span className="text-[9px] border border-amber-400/40 px-1 py-0.5 rounded-sm">PENDING</span>}
+                    </div>
                     <div className={`font-display font-bold text-lg mt-1 ${selectedPackageName === p.name ? "text-amber-400" : "text-foreground"}`}>GH&#8373;{p.price.toLocaleString()}</div>
                   </button>
                 ))}
