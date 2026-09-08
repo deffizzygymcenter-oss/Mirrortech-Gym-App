@@ -524,6 +524,7 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
     renewalPrice: packagesTable.renewalPrice,
     months: packagesTable.months,
     packageType: packagesTable.packageType,
+    frozen: packagesTable.frozen,
   })
     .from(packagesTable)
     .where(eq(packagesTable.name, packageName))
@@ -532,6 +533,9 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
     return void res.status(404).json({ error: "Package not found" });
   }
   const pkg = pkgRows[0];
+  if (pkg.frozen) {
+    return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
+  }
   if (member.groupId && pkg.packageType !== "group") {
     return void res.status(400).json({ error: "Group renewals must use a group package" });
   }
@@ -624,12 +628,15 @@ router.post("/paystack/registration-intent", async (req: Request, res: Response)
 
   // Look up package — new registrations use the standard price (not renewalPrice)
   const pkgRows = await db
-    .select({ price: packagesTable.price })
+    .select({ price: packagesTable.price, frozen: packagesTable.frozen })
     .from(packagesTable)
     .where(eq(packagesTable.name, packageName))
     .limit(1);
   if (!pkgRows.length) {
     return void res.status(404).json({ error: "Package not found" });
+  }
+  if (pkgRows[0].frozen) {
+    return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
   }
 
   const amountGhs = Number(pkgRows[0].price);
@@ -735,7 +742,7 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
 
     if (resolvedPackageName) {
       // Look up DB price — never trust client-supplied amount for named packages
-      const pkgRows = await db.select({ price: packagesTable.price, renewalPrice: packagesTable.renewalPrice })
+      const pkgRows = await db.select({ price: packagesTable.price, renewalPrice: packagesTable.renewalPrice, frozen: packagesTable.frozen })
         .from(packagesTable)
         .where(eq(packagesTable.name, resolvedPackageName))
         .limit(1);
@@ -743,6 +750,9 @@ router.post("/paystack/initialize", async (req: Request, res: Response) => {
         return void res.status(404).json({ error: `Package "${resolvedPackageName}" not found` });
       }
       const pkg = pkgRows[0];
+      if (pkg.frozen) {
+        return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
+      }
       resolvedAmountGhs = Number(pkg.renewalPrice ?? pkg.price);
       resolvedAmountPesewas = ghsToPesewas(resolvedAmountGhs);
     } else {
