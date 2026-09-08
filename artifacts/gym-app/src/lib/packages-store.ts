@@ -9,6 +9,7 @@ export interface PackageDef {
   duration?: number;
   features?: string[];
   active?: boolean;
+  frozen?: boolean;
   packageType?: "individual" | "group" | "walkin";
   minMembers?: number;
   maxMembers?: number | null;
@@ -44,6 +45,7 @@ export async function loadPackages(force = false): Promise<void> {
           months: number; duration?: number;
           features?: string[]; active?: boolean;
           packageType?: string; minMembers?: number; maxMembers?: number | null;
+           frozen?: boolean;
         }) => ({
           id: p.id,
           name: p.name,
@@ -53,6 +55,7 @@ export async function loadPackages(force = false): Promise<void> {
           duration: Number(p.duration) || 1,
           features: p.features ?? [],
           active: p.active,
+          frozen: Boolean(p.frozen),
           packageType: (p.packageType === "group" ? "group" : p.packageType === "walkin" ? "walkin" : "individual") as PackageDef["packageType"],
           minMembers: Number(p.minMembers) || 1,
           maxMembers: p.maxMembers != null ? Number(p.maxMembers) : null,
