@@ -14,6 +14,7 @@ export const packagesTable = pgTable("packages", {
   packageType:  text("package_type").notNull().default("individual"),
   minMembers:   integer("min_members").notNull().default(1),
   maxMembers:   integer("max_members"),
+  frozen:       boolean("frozen").notNull().default(false),
   createdAt:    timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt:    timestamp("updated_at", { withTimezone: true }),
 });
