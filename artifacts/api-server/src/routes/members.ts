@@ -279,11 +279,12 @@ router.post("/members/:id/renew", requireMemberManagementWrite, async (req: Requ
   const { packageName, startDate, endDate, paymentAmount, paymentMethod, paymentRef } = req.body;
   if (!packageName || !startDate || !endDate)
     return void res.status(400).json({ error: "packageName, startDate, endDate are required" });
-  const packageRows = await db.select({ packageType: packagesTable.packageType })
+  const packageRows = await db.select({ packageType: packagesTable.packageType, frozen: packagesTable.frozen })
     .from(packagesTable)
     .where(eq(packagesTable.name, String(packageName)))
     .limit(1);
   if (!packageRows.length) return void res.status(400).json({ error: "Package not found" });
+  if (packageRows[0].frozen) return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
   if (row.groupId && packageRows[0].packageType !== "group") {
     return void res.status(400).json({ error: "Group renewals must use a group package" });
   }
