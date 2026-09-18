@@ -2,7 +2,10 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import crypto from "crypto";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
-import { db, membersTable, applicationsTable, packagesTable, eq, or, desc } from "@workspace/db";
+import {
+  db, membersTable, applicationsTable, packagesTable,
+  eq, or, and, gte, lt, sql,
+} from "@workspace/db";
 import { decodeToken, isFrontDeskRole } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
@@ -173,22 +176,31 @@ export async function checkSubscription(employeeNo: string) {
 
 /* ── Stats ──────────────────────────────────────────────────────────────── */
 router.get("/members/stats", async (_req: Request, res: Response) => {
-  const rows = await db.select().from(membersTable);
-  const members = rows.map(serialize);
+  const rows = await db.select({
+    endDate: membersTable.endDate,
+    createdAt: membersTable.createdAt,
+  }).from(membersTable);
   const now = new Date();
   const thisMonth = now.toISOString().slice(0, 7);
-  const withStatus = members.map((m) => ({ ...m, computedStatus: computeStatus(m) }));
+  const active = rows.filter((m) => !m.endDate || new Date(m.endDate) >= now).length;
   res.json({
-    total: members.length,
-    active: withStatus.filter((m) => m.computedStatus === "active").length,
-    expired: withStatus.filter((m) => m.computedStatus === "expired").length,
-    newThisMonth: members.filter((m) => m.createdAt?.startsWith(thisMonth)).length,
+    total: rows.length,
+    active,
+    expired: rows.length - active,
+    newThisMonth: rows.filter((m) => {
+      const createdAt = m.createdAt instanceof Date ? m.createdAt.toISOString() : String(m.createdAt);
+      return createdAt.startsWith(thisMonth);
+    }).length,
   });
 });
 
 /* ── Expired list ───────────────────────────────────────────────────────── */
 router.get("/members/expired", async (_req: Request, res: Response) => {
-  const rows = await db.select().from(membersTable);
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await db.select().from(membersTable).where(and(
+    lt(membersTable.endDate, today),
+    sql`${membersTable.endDate} <> ''`,
+  ));
   const members = rows.map(serialize)
     .map((m) => ({ ...m, computedStatus: computeStatus(m) }))
     .filter((m) => m.computedStatus === "expired");
@@ -197,10 +209,31 @@ router.get("/members/expired", async (_req: Request, res: Response) => {
 
 /* ── List all ───────────────────────────────────────────────────────────── */
 router.get("/members", async (req: Request, res: Response) => {
-  const rows = await db.select().from(membersTable);
+  const today = new Date().toISOString().slice(0, 10);
+  const filters = [
+    req.query.status === "expired"
+      ? and(lt(membersTable.endDate, today), sql`${membersTable.endDate} <> ''`)
+      : req.query.status === "active"
+        ? or(eq(membersTable.endDate, ""), gte(membersTable.endDate, today))
+        : undefined,
+    typeof req.query.search === "string" && req.query.search.trim()
+      ? (() => {
+          const q = req.query.search!.toString().toLowerCase().trim();
+          return or(
+            sql`lower(${membersTable.name}) like ${`%${q}%`}`,
+            sql`lower(${membersTable.phone}) like ${`%${q}%`}`,
+            sql`lower(${membersTable.employeeNo}) like ${`%${q}%`}`,
+          );
+        })()
+      : undefined,
+  ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
+  const baseQuery = db.select().from(membersTable);
+  const query = filters.length ? baseQuery.where(and(...filters)) : baseQuery;
+  const requestedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+  const rows = requestedLimit && requestedLimit > 0
+    ? await query.limit(requestedLimit)
+    : await query;
   let members = rows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
-  if (req.query.status === "expired") members = members.filter((m) => m.computedStatus === "expired");
-  if (req.query.status === "active") members = members.filter((m) => m.computedStatus === "active");
   if (req.query.search) {
     const q = (req.query.search as string).toLowerCase().trim();
     members = members.filter((m) =>
@@ -209,8 +242,8 @@ router.get("/members", async (req: Request, res: Response) => {
       m.employeeNo?.toLowerCase().includes(q)
     );
   }
-  const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
-  if (limit && limit > 0) members = members.slice(0, limit);
+  // Keep the response contract's total equal to the number returned. The
+  // database now applies the expensive filters before transferring rows.
   res.json({ members, total: members.length });
 });
 

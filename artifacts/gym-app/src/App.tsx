@@ -19,7 +19,17 @@ import { isLocalSyncRole } from "@/lib/permissions";
 import { Loader2 } from "lucide-react";
 import { useTheme } from "@/contexts/theme-context";
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Dashboard summaries and member lists do not need a network request
+      // every time a tab remounts or the browser regains focus. Mutations and
+      // explicit refetches still invalidate this window immediately.
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 function RouteLoading() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background">

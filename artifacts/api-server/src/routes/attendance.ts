@@ -3,7 +3,10 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
-import { db, attendanceTable, membersTable, devicesTable, eq, desc } from "@workspace/db";
+import {
+  db, attendanceTable, membersTable, devicesTable,
+  eq, desc, gte, and, sql,
+} from "@workspace/db";
 import emitter from "../lib/attendanceEmitter.js";
 import { HikvisionClient } from "../lib/hikvision.js";
 
@@ -261,10 +264,16 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
 const router: IRouter = Router();
 
 router.get("/attendance/stats", async (_req: Request, res: Response) => {
-  const rows = await db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
-  const records = rows.map(serializeRecord);
-  const today = new Date().toISOString().slice(0, 10);
-  const todayRecs = records.filter((r) => r.timestamp.startsWith(today));
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const dayStart = new Date(`${today}T00:00:00.000Z`);
+  const [todayRows, totalRows] = await Promise.all([
+    db.select().from(attendanceTable)
+      .where(gte(attendanceTable.timestamp, dayStart))
+      .orderBy(desc(attendanceTable.timestamp)),
+    db.select({ count: sql<number>`count(*)` }).from(attendanceTable),
+  ]);
+  const todayRecs = todayRows.map(serializeRecord);
   const uniqueMembers = new Set(todayRecs.map((r) => r.employeeNo).filter(Boolean)).size;
   const credCounts: Record<string, number> = {};
   todayRecs.forEach((r) => { credCounts[r.credentialType] = (credCounts[r.credentialType] || 0) + 1; });
@@ -277,7 +286,7 @@ router.get("/attendance/stats", async (_req: Request, res: Response) => {
   res.json({
     checkInsToday: todayRecs.length, uniqueMembersToday: uniqueMembers,
     lastEntry: todayRecs[0] || null, topCredential: topCred ? topCred[0] : "none",
-    credBreakdown: credCounts, byHour, totalAllTime: records.length,
+    credBreakdown: credCounts, byHour, totalAllTime: Number(totalRows[0]?.count ?? 0),
     expiredAlertsToday: expiredToday.length, expiredUniqueMembersToday: expiredUnique,
     recentExpired: expiredToday.slice(0, 5),
   });
@@ -300,12 +309,15 @@ router.post("/attendance/lock-settings", (req: Request, res: Response) => {
 });
 
 router.get("/attendance/export", async (req: Request, res: Response) => {
-  const rows = await db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
-  let records = rows.map(serializeRecord);
   const { startDate, endDate, employeeNo } = req.query as Record<string, string>;
-  if (employeeNo) records = records.filter((r) => r.employeeNo === employeeNo);
-  if (startDate) records = records.filter((r) => r.timestamp >= new Date(startDate).toISOString());
-  if (endDate) records = records.filter((r) => r.timestamp <= new Date(endDate).toISOString());
+  const filters = [
+    employeeNo ? eq(attendanceTable.employeeNo, employeeNo) : undefined,
+    startDate ? gte(attendanceTable.timestamp, new Date(startDate)) : undefined,
+    endDate ? sql`${attendanceTable.timestamp} <= ${new Date(endDate)}` : undefined,
+  ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
+  const baseQuery = db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
+  const rows = filters.length ? await baseQuery.where(and(...filters)) : await baseQuery;
+  const records = rows.map(serializeRecord);
   const header = "timestamp,employeeNo,name,credentialType,direction,doorNo,deviceName,cardNo,eventType\n";
   const rows2 = records.map((r) =>
     `${r.timestamp},${r.employeeNo},"${(r.name||"").replace(/"/g,"")}",${r.credentialType},${r.direction},${r.doorNo},"${(r.deviceName||"").replace(/"/g,"")}",${r.cardNo},${r.eventType}`

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response } from "express";
-import { db, membersTable, notificationLogsTable, desc } from "@workspace/db";
+import {
+  db, membersTable, notificationLogsTable, desc, and, gte, lte, lt, sql,
+} from "@workspace/db";
 import { isEmailConfigured } from "../lib/email.js";
 import { isSmsConfigured } from "../lib/sms.js";
 import { sendRenewalReminder, type RenewalMember } from "../lib/notifications.js";
@@ -42,13 +44,19 @@ router.get("/notifications/expiring", async (req: Request, res: Response) => {
   cutoff.setHours(23, 59, 59, 999);
   const now = new Date();
 
-  const rows = await db.select().from(membersTable);
+  const startDate = now.toISOString().slice(0, 10);
+  const endDate = cutoff.toISOString().slice(0, 10);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    packageName: membersTable.packageName,
+    endDate: membersTable.endDate,
+  }).from(membersTable).where(and(
+    gte(membersTable.endDate, startDate),
+    lte(membersTable.endDate, endDate),
+  ));
   const expiring = rows
-    .filter((m) => {
-      if (!m.endDate) return false;
-      const exp = new Date(m.endDate);
-      return exp >= now && exp <= cutoff;
-    })
     .map((m) => ({ ...m, daysLeft: daysUntil(m.endDate) }))
     .sort((a, b) => a.daysLeft - b.daysLeft);
 
@@ -57,10 +65,18 @@ router.get("/notifications/expiring", async (req: Request, res: Response) => {
 
 /* ── GET /api/notifications/expired ───────────────────────────────────── */
 router.get("/notifications/expired", async (_req: Request, res: Response) => {
-  const now = new Date();
-  const rows = await db.select().from(membersTable);
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    packageName: membersTable.packageName,
+    endDate: membersTable.endDate,
+  }).from(membersTable).where(and(
+    lt(membersTable.endDate, today),
+    sql`${membersTable.endDate} <> ''`,
+  ));
   const expired = rows
-    .filter((m) => m.endDate && new Date(m.endDate) < now)
     .map((m) => ({ ...m, daysLeft: daysUntil(m.endDate) }))
     .sort((a, b) => a.daysLeft - b.daysLeft);
   res.json({ expired, total: expired.length });
@@ -257,11 +273,17 @@ router.post("/notifications/schedule/run-now", async (_req: Request, res: Respon
 /* ── GET /api/notifications/birthdays?days=7 ───────────────────────────── */
 router.get("/notifications/birthdays", async (req: Request, res: Response) => {
   const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 30);
-  const rows = await db.select().from(membersTable);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    packageName: membersTable.packageName,
+    dateOfBirth: membersTable.dateOfBirth,
+  }).from(membersTable);
   const today = new Date();
   const upcoming = rows
     .filter((m) => {
-      const dob = (m as unknown as Record<string, string>).dateOfBirth;
+      const dob = m.dateOfBirth;
       if (!dob) return false;
       const d = new Date(dob);
       for (let i = 0; i <= days; i++) {
@@ -272,13 +294,13 @@ router.get("/notifications/birthdays", async (req: Request, res: Response) => {
       return false;
     })
     .map((m) => {
-      const dob = new Date((m as unknown as Record<string, string>).dateOfBirth);
+      const dob = new Date(m.dateOfBirth);
       const today2 = new Date();
       // Days until next birthday
       const next = new Date(today2.getFullYear(), dob.getMonth(), dob.getDate());
       if (next < today2) next.setFullYear(today2.getFullYear() + 1);
       const daysUntil = Math.round((next.getTime() - today2.setHours(0,0,0,0)) / 86400000);
-      return { ...m, dateOfBirth: (m as unknown as Record<string, string>).dateOfBirth, daysUntilBirthday: daysUntil };
+      return { ...m, daysUntilBirthday: daysUntil };
     })
     .sort((a, b) => a.daysUntilBirthday - b.daysUntilBirthday);
   res.json({ birthdays: upcoming, total: upcoming.length });

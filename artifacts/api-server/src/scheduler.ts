@@ -10,7 +10,10 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
-import { db, membersTable, notificationLogsTable, appSettingsTable, eq } from "@workspace/db";
+import {
+  db, membersTable, notificationLogsTable, appSettingsTable,
+  eq, and, gte, lte,
+} from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember } from "./lib/notifications.js";
 import { sendSms, isSmsConfigured } from "./lib/sms.js";
 
@@ -194,13 +197,22 @@ export async function runNotificationJob(overrideConfig?: Partial<ScheduleConfig
   cutoff.setDate(cutoff.getDate() + config.days);
   cutoff.setHours(23, 59, 59, 999);
 
-  const rows = await db.select().from(membersTable);
+  const startDate = now.toISOString().slice(0, 10);
+  const endDate = cutoff.toISOString().slice(0, 10);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    phone: membersTable.phone,
+    email: membersTable.email,
+    packageName: membersTable.packageName,
+    startDate: membersTable.startDate,
+    endDate: membersTable.endDate,
+  }).from(membersTable).where(and(
+    gte(membersTable.endDate, startDate),
+    lte(membersTable.endDate, endDate),
+  ));
   const members: Member[] = rows
-    .filter((m) => {
-      if (!m.endDate) return false;
-      const exp = new Date(m.endDate);
-      return exp >= now && exp <= cutoff;
-    })
     .map((m) => ({
       id: m.id,
       employeeNo: m.employeeNo,
@@ -396,7 +408,17 @@ export async function runBirthdayJob(overrideConfig?: Partial<BirthdayConfig>): 
   sent: number; failed: number; skipped: number;
 }> {
   const config = { ...(await readBirthdayConfig()), ...overrideConfig };
-  const rows = await db.select().from(membersTable);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    phone: membersTable.phone,
+    email: membersTable.email,
+    packageName: membersTable.packageName,
+    startDate: membersTable.startDate,
+    endDate: membersTable.endDate,
+    dateOfBirth: membersTable.dateOfBirth,
+  }).from(membersTable);
 
   // Members whose birthday is today
   const members = rows.filter((m) => isBirthdayToday((m as unknown as Record<string, string>).dateOfBirth ?? ""));
