@@ -10,8 +10,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import crypto from "node:crypto";
 import app from "../app.js";
-import { db, membersTable, packagesTable, eq } from "@workspace/db";
+import { applicationsTable, db, membersTable, packagesTable, eq } from "@workspace/db";
 import { activateMembership } from "./membership-activation.js";
+import { signToken } from "./auth.js";
 
 const GROUP_PACKAGE_ID = `test-group-package-${crypto.randomUUID()}`;
 const INDIVIDUAL_PACKAGE_ID = `test-individual-package-${crypto.randomUUID()}`;
@@ -227,14 +228,99 @@ describe("group membership activation", () => {
     ]));
   });
 
-  it("rejects an individual package for a grouped member", async () => {
+  it("renews only a sub-member and removes them from the group for an individual package", async () => {
+    const group = await seedGroup();
+    const departingId = group.subMemberIds[0];
+
+    const updated = await activateMembership(departingId, {
+      packageName: INDIVIDUAL_PACKAGE_NAME,
+      startDate: "2026-06-01",
+      endDate: "2026-07-01",
+      paymentAmount: 150,
+      paymentMethod: "cash",
+      paymentRef: "individual-sub-renewal",
+      smsMessage: null,
+    });
+
+    expect(updated).toMatchObject({
+      id: departingId,
+      packageName: INDIVIDUAL_PACKAGE_NAME,
+      startDate: "2026-06-01",
+      endDate: "2026-07-01",
+      paymentAmount: "150.00",
+      paymentMethod: "cash",
+      paymentRef: "individual-sub-renewal",
+      groupId: null,
+      primaryPayerId: null,
+    });
+    expect(updated?.renewalHistory).toHaveLength(1);
+
+    const members = await readMembers(group.allMemberIds);
+    const primary = members.find((member) => member.id === group.primaryId);
+    const remainingSub = members.find((member) => member.id === group.subMemberIds[1]);
+    expect(primary).toMatchObject({
+      packageName: GROUP_PACKAGE_NAME,
+      endDate: "2026-01-31",
+      groupId: group.primaryId,
+      renewalHistory: [],
+    });
+    expect(remainingSub).toMatchObject({
+      packageName: GROUP_PACKAGE_NAME,
+      endDate: "2026-01-31",
+      groupId: group.primaryId,
+      primaryPayerId: group.primaryId,
+      renewalHistory: [],
+    });
+  });
+
+  it("dissolves the group and renews only the primary payer for an individual package", async () => {
+    const group = await seedGroup();
+
+    const updated = await activateMembership(group.primaryId, {
+      packageName: INDIVIDUAL_PACKAGE_NAME,
+      startDate: "2026-08-01",
+      endDate: "2026-09-01",
+      paymentAmount: 150,
+      paymentMethod: "momo",
+      paymentRef: "individual-primary-renewal",
+      smsMessage: null,
+    });
+
+    expect(updated).toMatchObject({
+      id: group.primaryId,
+      packageName: INDIVIDUAL_PACKAGE_NAME,
+      startDate: "2026-08-01",
+      endDate: "2026-09-01",
+      paymentAmount: "150.00",
+      groupId: null,
+      primaryPayerId: null,
+    });
+
+    const members = await readMembers(group.allMemberIds);
+    const primary = members.find((member) => member.id === group.primaryId);
+    const subMembers = members.filter((member) => member.id !== group.primaryId);
+    expect(primary?.renewalHistory).toHaveLength(1);
+    for (const subMember of subMembers) {
+      expect(subMember).toMatchObject({
+        packageName: GROUP_PACKAGE_NAME,
+        startDate: "2026-01-01",
+        endDate: "2026-01-31",
+        groupId: null,
+        primaryPayerId: null,
+        renewalHistory: [],
+      });
+    }
+  });
+
+  it("accepts an individual renewal request for a grouped member", async () => {
     const group = await seedGroup();
     const response = await request(app)
       .post("/api/renewal-requests")
       .send({ memberId: group.subMemberIds[0], packagePreference: INDIVIDUAL_PACKAGE_NAME });
 
-    expect(response.status).toBe(400);
-    expect(response.body).toMatchObject({ error: "Group renewals must use a group package" });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ success: true });
+    expect(response.body.requestId).toEqual(expect.any(String));
 
     const members = await readMembers(group.allMemberIds);
     expect(members).toEqual(expect.arrayContaining([
@@ -251,5 +337,42 @@ describe("group membership activation", () => {
         renewalHistory: [],
       }),
     ]));
+
+    await db.delete(applicationsTable).where(eq(applicationsTable.id, response.body.requestId));
+  });
+
+  it("aligns linked members to the primary payer's expiry date", async () => {
+    const group = await seedGroup();
+    const primaryEndDate = "2026-12-31";
+
+    await db.update(membersTable)
+      .set({ endDate: primaryEndDate })
+      .where(eq(membersTable.id, group.primaryId));
+    for (const subMemberId of group.subMemberIds) {
+      await db.update(membersTable)
+        .set({ endDate: "2026-02-28" })
+        .where(eq(membersTable.id, subMemberId));
+    }
+
+    const response = await request(app)
+      .patch("/api/members/group-link")
+      .set("Authorization", `Bearer ${signToken({
+        userId: "group-link-test",
+        username: "group-link-test",
+        name: "Group Link Test",
+        role: "admin",
+      })}`)
+      .send({
+        primaryMemberId: group.primaryId,
+        subMemberIds: group.subMemberIds,
+        action: "link",
+      });
+
+    expect(response.status).toBe(200);
+    const members = await readMembers(group.allMemberIds);
+    expect(members).toHaveLength(3);
+    for (const member of members) {
+      expect(member.endDate).toBe(primaryEndDate);
+    }
   });
 });
