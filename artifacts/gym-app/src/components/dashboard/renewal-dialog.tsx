@@ -116,6 +116,7 @@ export interface RenewMember {
   phone?: string;
   packageName?: string;
   endDate?: string;
+  groupId?: string | null;
   computedStatus?: string;
 }
 
@@ -141,6 +142,8 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
   const rnoRef = useRef(receiptNo());
 
   const pkg = PACKAGES.find((p) => p.name === packageName);
+  const isGroupedMember = Boolean(member.groupId);
+  const willLeaveGroup = Boolean(isGroupedMember && pkg && pkg.packageType !== "group");
 
   const [discounts, setDiscounts] = useState<DiscountDef[]>([]);
   const [selectedDiscountId, setSelectedDiscountId] = useState<string | null>(null);
@@ -273,6 +276,15 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
           </div>
         </div>
 
+        {isGroupedMember && (
+          <div className="border border-primary/30 bg-primary/5 rounded-sm p-3 text-[11px] font-mono text-muted-foreground leading-relaxed">
+            <div className="font-bold text-primary mb-1">Group membership</div>
+            {willLeaveGroup
+              ? "This individual package will remove the member from the group and renew only this member."
+              : "Selecting a group package renews all linked members and records the payment once on the primary payer."}
+          </div>
+        )}
+
         <div className="space-y-2">
           <label className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
             <Package className="h-3 w-3" /> Package *
@@ -281,10 +293,12 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
             <div className="space-y-1.5">
               <div className="text-[9px] font-mono uppercase tracking-widest text-muted-foreground/60">Individual</div>
               <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType === "individual").map((p) => (
-                  <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
-                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-primary" : "text-foreground"}`}>{p.name}</div>
+                 {PACKAGES.filter((p) => p.packageType === "individual").map((p) => (
+                   <button key={p.name} disabled={p.frozen} onClick={() => handlePackage(p)}
+                     className={`p-3 rounded-sm border text-left transition-all ${p.frozen ? "border-amber-400/30 bg-amber-400/5 opacity-75 cursor-not-allowed" : packageName === p.name ? "bg-primary/5 border-primary/60" : "border-border hover:border-border/80"}`}>
+                     <div className={`font-mono text-xs font-bold flex items-center gap-2 ${p.frozen ? "text-amber-400" : packageName === p.name ? "text-primary" : "text-foreground"}`}>
+                       {p.name}{p.frozen && <span className="text-[9px] border border-amber-400/40 px-1 py-0.5 rounded-sm">PENDING</span>}
+                     </div>
                     <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-primary" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
                   </button>
                 ))}
@@ -295,10 +309,12 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
             <div className="space-y-1.5">
               <div className="text-[9px] font-mono uppercase tracking-widest text-sky-400/70">Walk-in</div>
               <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType === "walkin").map((p) => (
-                  <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-sky-400/5 border-sky-400/50" : "border-sky-400/20 hover:border-sky-400/40"}`}>
-                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-sky-400" : "text-foreground"}`}>{p.name}</div>
+                 {PACKAGES.filter((p) => p.packageType === "walkin").map((p) => (
+                   <button key={p.name} disabled={p.frozen} onClick={() => handlePackage(p)}
+                     className={`p-3 rounded-sm border text-left transition-all ${p.frozen ? "border-amber-400/30 bg-amber-400/5 opacity-75 cursor-not-allowed" : packageName === p.name ? "bg-sky-400/5 border-sky-400/50" : "border-sky-400/20 hover:border-sky-400/40"}`}>
+                     <div className={`font-mono text-xs font-bold flex items-center gap-2 ${p.frozen ? "text-amber-400" : packageName === p.name ? "text-sky-400" : "text-foreground"}`}>
+                       {p.name}{p.frozen && <span className="text-[9px] border border-amber-400/40 px-1 py-0.5 rounded-sm">PENDING</span>}
+                     </div>
                     <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-sky-400" : "text-foreground"}`}>
                       GH₵{getRenewalPrice(p).toLocaleString()}
                       {p.renewalPrice != null && p.renewalPrice !== p.price && (
@@ -314,14 +330,22 @@ export function RenewDialog({ member, onClose, onRenewed }: RenewDialogProps) {
             <div className="space-y-1.5">
               <div className="text-[9px] font-mono uppercase tracking-widest text-amber-400/70">Group &amp; Family</div>
               <div className="grid grid-cols-2 gap-2">
-                {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
-                  <button key={p.name} onClick={() => handlePackage(p)}
-                    className={`p-3 rounded-sm border text-left transition-all ${packageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
-                    <div className={`font-mono text-xs font-bold ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>{p.name}</div>
+                 {PACKAGES.filter((p) => p.packageType === "group").map((p) => (
+                   <button key={p.name} disabled={p.frozen} onClick={() => handlePackage(p)}
+                     className={`p-3 rounded-sm border text-left transition-all ${p.frozen ? "border-amber-400/40 bg-amber-400/5 opacity-75 cursor-not-allowed" : packageName === p.name ? "bg-amber-400/5 border-amber-400/50" : "border-amber-400/20 hover:border-amber-400/40"}`}>
+                     <div className={`font-mono text-xs font-bold flex items-center gap-2 ${p.frozen ? "text-amber-400" : packageName === p.name ? "text-amber-400" : "text-foreground"}`}>
+                       {p.name}{p.frozen && <span className="text-[9px] border border-amber-400/40 px-1 py-0.5 rounded-sm">PENDING</span>}
+                     </div>
                     <div className={`font-display font-bold text-lg mt-1 ${packageName === p.name ? "text-amber-400" : "text-foreground"}`}>GH₵{p.price.toLocaleString()}</div>
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+          {willLeaveGroup && (
+            <div className="border border-amber-400/40 bg-amber-400/10 rounded-sm p-3 flex items-start gap-2 text-[11px] font-mono text-amber-300 leading-relaxed">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span>Confirming this renewal will end this member&apos;s group membership.</span>
             </div>
           )}
         </div>
