@@ -536,9 +536,6 @@ router.post("/paystack/renewal-intent", async (req: Request, res: Response) => {
   if (pkg.frozen) {
     return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
   }
-  if (member.groupId && pkg.packageType !== "group") {
-    return void res.status(400).json({ error: "Group renewals must use a group package" });
-  }
   const amountGhs = Number(pkg.renewalPrice ?? pkg.price);
   const amountPesewas = ghsToPesewas(amountGhs);
 
