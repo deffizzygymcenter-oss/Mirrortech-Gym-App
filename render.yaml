@@ -1,22 +1,36 @@
 # iSHIELD Gym Management — Render Blueprint
 #
-# Deploy deffizzy-api FIRST, then set VITE_API_URL on deffizzy-web.
+# This Blueprint deploys only the API. The frontend remains on Vercel.
+# After deployment, set VITE_API_URL in Vercel to the Render service URL.
 
 services:
 
   - type: web
     name: deffizzy-api
     runtime: node
-    # Always-on is required for SSE attendance, the Hikvision poller, and
-    # renewal/birthday/promotion schedulers. Do not use Render's sleeping free
-    # tier for this service.
-    plan: starter
+    # Free services may sleep when idle. While asleep, SSE disconnects and the
+    # Hikvision poller plus renewal/birthday/promotion schedulers do not run.
+    # Upgrade to an always-on plan if those jobs must run continuously.
+    plan: free
     region: oregon
+    # Keep frontend-only Vercel changes from triggering an API deployment.
+    buildFilter:
+      paths:
+        - artifacts/api-server/**
+        - lib/api-zod/**
+        - lib/db/**
+        - .npmrc
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - preinstall.cjs
+        - render.yaml
+        - tsconfig.base.json
     buildCommand: >-
-      npx --yes pnpm@10.26.1 install --frozen-lockfile &&
-      npx --yes pnpm@10.26.1 run typecheck:libs &&
+      npx --yes pnpm@10.26.1 install --frozen-lockfile
+      --filter @workspace/api-server... &&
       npx --yes pnpm@10.26.1 --filter @workspace/api-server run build
-    startCommand: node artifacts/api-server/dist/index.mjs
+    startCommand: node --max-old-space-size=192 --enable-source-maps artifacts/api-server/dist/index.mjs
     healthCheckPath: /api/healthz
     envVars:
       - key: NODE_ENV
@@ -24,14 +38,13 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: SESSION_SECRET
-        generateValue: true
+        # Copy the existing Railway value so current sessions remain valid.
+        sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY
         sync: false
       - key: CLOUDINARY_API_SECRET
-        sync: false
-      - key: RENDER_EXTERNAL_URL
         sync: false
       - key: BREVO_API_KEY
         sync: false
@@ -43,25 +56,17 @@ services:
         sync: false
       - key: ARKESEL_SENDER_ID
         sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: FONNTE_TOKEN
+        sync: false
+      - key: DB_POOL_MAX
+        value: "10"
+      - key: DB_POOL_IDLE_TIMEOUT_MS
+        value: "30000"
+      - key: DB_POOL_CONNECTION_TIMEOUT_MS
+        value: "10000"
       - key: LOG_LEVEL
         value: info
-
-  - type: web
-    name: deffizzy-web
-    runtime: node
-    plan: free
-    region: oregon
-    buildCommand: >-
-      npx --yes pnpm@10.26.1 install --frozen-lockfile &&
-      npx --yes pnpm@10.26.1 run typecheck:libs &&
-      npx --yes pnpm@10.26.1 --filter @workspace/gym-app run build
-    startCommand: npx --yes serve -s artifacts/gym-app/dist/public -l tcp://0.0.0.0:$PORT
-    envVars:
-      - key: PORT
-        value: "3000"
-      - key: BASE_PATH
-        value: /
-      - key: NODE_ENV
-        value: production
-      - key: VITE_API_URL
-        sync: false
