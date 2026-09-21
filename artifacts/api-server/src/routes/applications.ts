@@ -169,13 +169,13 @@ router.post("/renewal-requests", async (req: Request, res: Response) => {
   const memberRows = await db.select().from(membersTable).where(eq(membersTable.id, memberId)).limit(1);
   if (!memberRows.length) return void res.status(404).json({ error: "Member not found" });
   const m = memberRows[0];
-  const packageRows = await db.select({ packageType: packagesTable.packageType })
+  const packageRows = await db.select({ packageType: packagesTable.packageType, frozen: packagesTable.frozen })
     .from(packagesTable)
     .where(eq(packagesTable.name, packagePreference.trim()))
     .limit(1);
   if (!packageRows.length) return void res.status(400).json({ error: "Package not found" });
-  if (m.groupId && packageRows[0].packageType !== "group") {
-    return void res.status(400).json({ error: "Group renewals must use a group package" });
+  if (packageRows[0].frozen) {
+    return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
   }
 
   const id = crypto.randomUUID();
@@ -328,16 +328,14 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
         return void res.status(404).json({ error: "Member not found for renewal" });
 
       const existing = existingRows[0];
-      const renewalPackageRows = await db.select({ packageType: packagesTable.packageType })
+      const renewalPackageRows = await db.select({ packageType: packagesTable.packageType, frozen: packagesTable.frozen })
         .from(packagesTable)
         .where(eq(packagesTable.name, resolvedPackageName))
         .limit(1);
-      if (existing.groupId && renewalPackageRows[0]?.packageType !== "group") {
-        return void res.status(400).json({ error: "Group renewals must use a group package" });
+      if (!renewalPackageRows.length) {
+        return void res.status(400).json({ error: "Package not found" });
       }
-      const renewalPackageStatus = await db.select({ frozen: packagesTable.frozen })
-        .from(packagesTable).where(eq(packagesTable.name, resolvedPackageName)).limit(1);
-      if (renewalPackageStatus[0]?.frozen) {
+      if (renewalPackageRows[0].frozen) {
         return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
       }
 
