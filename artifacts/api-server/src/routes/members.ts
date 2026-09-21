@@ -318,10 +318,6 @@ router.post("/members/:id/renew", requireMemberManagementWrite, async (req: Requ
     .limit(1);
   if (!packageRows.length) return void res.status(400).json({ error: "Package not found" });
   if (packageRows[0].frozen) return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
-  if (row.groupId && packageRows[0].packageType !== "group") {
-    return void res.status(400).json({ error: "Group renewals must use a group package" });
-  }
-
   const renewAuth = req.headers.authorization;
   const renewStaff = renewAuth?.startsWith("Bearer ") ? decodeToken(renewAuth.slice(7)) : null;
 
