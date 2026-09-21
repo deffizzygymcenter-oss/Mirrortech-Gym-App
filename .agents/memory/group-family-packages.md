@@ -38,8 +38,10 @@ description: Architecture and data model for group memberships — what columns 
 
 ## Renewal behavior
 
-Any renewal initiated by a group member renews the full group resolved through `groupId`; the package, dates, and renewal history are updated for every member, while payment revenue is recorded only on the primary payer.
+Selecting a group package renews the full group resolved through `groupId`; the package, dates, and renewal history are updated for every member, while payment revenue is recorded only on the primary payer.
 
-**Why:** A sub-member must be able to start the renewal without causing duplicate revenue or leaving the rest of the group expired.
+Selecting an individual or walk-in package renews only the initiating member and removes them from the group. If the primary payer leaves, dissolve the old group without changing the remaining members' package or expiry dates.
 
-**How to apply:** Keep all renewal paths (public requests, staff renewals, and Paystack activation) on the shared membership activation flow, and require group packages for grouped members.
+**Why:** Members must be able to move from a group package to an individual package without registering again, while avoiding duplicate revenue and orphaned group links.
+
+**How to apply:** Keep public requests, staff renewals, and Paystack activation on the shared membership activation flow so package type determines whether the renewal affects the group or only the initiating member.
