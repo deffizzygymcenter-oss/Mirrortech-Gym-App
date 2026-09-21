@@ -110,8 +110,7 @@ export default function RenewPage() {
         return;
       }
       setMember(data.member);
-      const isGroup = Boolean(data.member.groupId);
-      const available = packages.filter((pkg) => isGroup ? pkg.packageType === "group" : pkg.packageType !== "group");
+       const available = packages;
       const currentPackageName = data.member.groupPackageName ?? data.member.packageName;
        const match = available.find((p) => p.name === currentPackageName);
        setSelectedPkg(match && !match.frozen ? match.name : available.find((p) => !p.frozen)?.name ?? "");
@@ -216,11 +215,11 @@ export default function RenewPage() {
     member?.status === "active"
       ? "text-primary border-primary/30 bg-primary/5"
       : "text-destructive border-destructive/30 bg-destructive/5";
-  const isGroupRenewal = Boolean(member?.groupId);
+  const selectedIsGroupPackage = selectedPkgDef?.packageType === "group";
+  const isGroupRenewal = Boolean(member?.groupId && selectedIsGroupPackage);
+  const isLeavingGroup = Boolean(member?.groupId && selectedPkgDef && !selectedIsGroupPackage);
   const groupPackageName = member?.groupPackageName ?? member?.packageName;
-  const availablePackages = isGroupRenewal
-    ? packages.filter((pkg) => pkg.packageType === "group")
-    : packages.filter((pkg) => pkg.packageType !== "group");
+  const availablePackages = packages;
 
   /* ── Done screen ── */
   if (step === "done" && member) {
@@ -247,9 +246,12 @@ export default function RenewPage() {
       "You'll receive a confirmation SMS once processed",
     ];
 
-    const nextSteps = (isGroupRenewal
+    const renewalScopeSteps = isGroupRenewal
       ? [`This renewal covers all ${member.groupMemberCount ?? 0} members under ${member.groupPrimaryName ?? "the primary payer"}`]
-      : []).concat(isRecurringDone
+      : isLeavingGroup
+        ? ["This individual renewal removes you from the group and renews only your account"]
+        : [];
+    const nextSteps = renewalScopeSteps.concat(isRecurringDone
       ? nextStepsRecurring
       : paystackDone
       ? nextStepsPaid
@@ -489,15 +491,17 @@ export default function RenewPage() {
                   </div>
                 </div>
 
-                {isGroupRenewal && (
+                 {member.groupId && (
                   <div className="border border-primary/30 bg-primary/5 rounded-sm p-4 space-y-1.5">
                     <div className="font-mono text-xs font-bold text-primary">
-                      Group renewal
+                       {isLeavingGroup ? "Individual renewal" : "Group membership"}
                     </div>
                     <p className="text-[11px] font-mono text-muted-foreground leading-relaxed">
-                      Renewing this account renews all {member.groupMemberCount ?? "linked"} members under{" "}
-                      <span className="text-foreground font-bold">{member.groupPrimaryName ?? "the primary payer"}</span>.
-                      Any member in this group can start the renewal.
+                       {isLeavingGroup
+                         ? "This selection removes you from the group and renews only your account. Other group members keep their current membership."
+                         : <>Selecting a group package renews all {member.groupMemberCount ?? "linked"} members under{" "}
+                           <span className="text-foreground font-bold">{member.groupPrimaryName ?? "the primary payer"}</span>.
+                           Any member in this group can start the renewal.</>}
                     </p>
                   </div>
                 )}
@@ -612,7 +616,14 @@ export default function RenewPage() {
                 )}
 
                 {/* Package grid */}
-                {availablePackages.length > 0 ? (
+                 {isLeavingGroup && (
+                   <div className="border border-amber-400/40 bg-amber-400/10 rounded-sm p-3 flex items-start gap-2 text-[11px] font-mono text-amber-300 leading-relaxed">
+                     <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                     <span>This individual package will end your group membership when the renewal is approved.</span>
+                   </div>
+                 )}
+
+                 {availablePackages.length > 0 ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
                       Select Package
