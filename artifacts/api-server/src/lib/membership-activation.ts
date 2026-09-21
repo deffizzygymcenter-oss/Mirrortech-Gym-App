@@ -16,7 +16,7 @@
  * payer only, so a group renewal cannot create duplicate revenue entries.
  */
 
-import { db, membersTable, eq } from "@workspace/db";
+import { db, membersTable, packagesTable, eq } from "@workspace/db";
 import { logger } from "./logger.js";
 import { sendSms, isSmsConfigured } from "./sms.js";
 
@@ -64,6 +64,13 @@ export async function activateMembership(
 
   const existing = rows[0];
 
+  const packageRows = await db
+    .select({ packageType: packagesTable.packageType })
+    .from(packagesTable)
+    .where(eq(packagesTable.name, params.packageName))
+    .limit(1);
+  const isGroupRenewal = packageRows[0]?.packageType === "group";
+
   interface RenewalEntry {
     date: string; oldEndDate: string; newEndDate: string;
     packageName: string; paymentAmount: number;
@@ -73,17 +80,47 @@ export async function activateMembership(
   const groupRows = existing.groupId
     ? await db.select().from(membersTable).where(eq(membersTable.groupId, existing.groupId))
     : [existing];
-  const affected = groupRows.length ? groupRows : [existing];
+  const leavesGroup = Boolean(existing.groupId && !isGroupRenewal);
+  const affected = existing.groupId && isGroupRenewal
+    ? (groupRows.length ? groupRows : [existing])
+    : [existing];
   const primaryPayerId = existing.groupId ?? existing.id;
   const now = new Date();
   const paymentDate = now.toISOString().slice(0, 10);
 
   await db.transaction(async (tx) => {
+    if (leavesGroup && existing.groupId) {
+      // A primary payer cannot leave behind a group keyed by their member ID.
+      // Dissolve the group in that case; otherwise detach only the departing
+      // member and clear the primary's group marker when they have no
+      // sub-members left.
+      if (existing.id === primaryPayerId) {
+        await tx.update(membersTable)
+          .set({ groupId: null, primaryPayerId: null, updatedAt: now })
+          .where(eq(membersTable.groupId, primaryPayerId));
+      } else {
+        await tx.update(membersTable)
+          .set({ groupId: null, primaryPayerId: null, updatedAt: now })
+          .where(eq(membersTable.id, existing.id));
+
+        const remainingSubMembers = groupRows.filter(
+          (member) => member.id !== existing.id && member.id !== primaryPayerId,
+        );
+        if (remainingSubMembers.length === 0) {
+          await tx.update(membersTable)
+            .set({ groupId: null, updatedAt: now })
+            .where(eq(membersTable.id, primaryPayerId));
+        }
+      }
+    }
+
     for (const member of affected) {
       const isPrimaryPayer = member.id === primaryPayerId;
-      const memberPaymentAmount = isPrimaryPayer ? params.paymentAmount : 0;
-      const memberPaymentMethod = isPrimaryPayer ? params.paymentMethod : "group";
-      const memberPaymentRef = isPrimaryPayer ? params.paymentRef : "";
+      const memberPaymentAmount = isGroupRenewal
+        ? (isPrimaryPayer ? params.paymentAmount : 0)
+        : params.paymentAmount;
+      const memberPaymentMethod = isGroupRenewal && !isPrimaryPayer ? "group" : params.paymentMethod;
+      const memberPaymentRef = isGroupRenewal && !isPrimaryPayer ? "" : params.paymentRef;
       const entry: RenewalEntry = {
         date: now.toISOString(),
         oldEndDate: member.endDate,
@@ -108,6 +145,7 @@ export async function activateMembership(
           entry,
         ],
         updatedAt: now,
+        ...(leavesGroup ? { groupId: null, primaryPayerId: null } : {}),
       };
 
       // Subscription metadata belongs to the member who initiated the
