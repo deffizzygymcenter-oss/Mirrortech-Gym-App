@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = await readFile(
+  resolve(here, "../src/components/dashboard/qr-studio-tab.tsx"),
+  "utf8",
+);
+const dashboardSource = await readFile(
+  resolve(here, "../src/pages/dashboard.tsx"),
+  "utf8",
+);
+
+const appCardStart = source.indexOf("function AppCard");
+const mainTabStart = source.indexOf("// ─── Main Tab");
+const approveDialogStart = source.indexOf("function ApproveDialog");
+
+assert.notEqual(appCardStart, -1, "AppCard should exist");
+assert.notEqual(mainTabStart, -1, "QrStudioTab should exist");
+assert.notEqual(approveDialogStart, -1, "ApproveDialog should exist");
+
+const appCardSource = source.slice(appCardStart, mainTabStart);
+const approveDialogSource = source.slice(approveDialogStart, appCardStart);
+
+test("approval dialog is not owned by the auto-refreshed application card", () => {
+  assert.match(appCardSource, /onApprove: \(app: Application\) => void/);
+  assert.match(appCardSource, /onApprove\(app\)/);
+  assert.doesNotMatch(appCardSource, /approveOpen/);
+  assert.doesNotMatch(appCardSource, /<ApproveDialog/);
+
+  assert.match(source, /const \[approvalApp, setApprovalApp\] = useState<Application \| null>\(null\)/);
+  assert.match(source, /<Dialog\s+open=\{isActive && approvalApp !== null\}/);
+  assert.match(source, /onApprove=\{setApprovalApp\}/);
+});
+
+test("post-approval actions remain available without an automatic close timer", () => {
+  assert.doesNotMatch(approveDialogSource, /setTimeout\(/);
+  assert.match(approveDialogSource, /Push to Access Door/);
+  assert.match(approveDialogSource, /open=\{isActive && enrollOpen\}/);
+  assert.match(approveDialogSource, /printApprovalReceipt\(/);
+  assert.match(approveDialogSource, /onApproved\(\);\s*onClose\(\)/);
+});
+
+test("QR Studio remains mounted while another dashboard tab is active", () => {
+  assert.match(dashboardSource, /const \[qrStudioVisited, setQrStudioVisited\] = useState\(false\)/);
+  assert.match(dashboardSource, /qrStudioVisited \|\| activeTab === "qr-studio"/);
+  assert.match(dashboardSource, /<QrStudioTab isActive=\{activeTab === "qr-studio"\} \/>/);
+  assert.doesNotMatch(dashboardSource, /\{activeTab === "qr-studio" && <QrStudioTab \/>/);
+
+  assert.match(source, /open=\{isActive && approvalApp !== null\}/);
+  assert.match(approveDialogSource, /open=\{isActive && enrollOpen\}/);
+});
