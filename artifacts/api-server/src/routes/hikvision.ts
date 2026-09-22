@@ -333,6 +333,65 @@ router.post("/hik/devices", async (req: Request, res: Response) => {
   res.json({ success: true, device: { ...device, password: "***" } });
 });
 
+router.put("/hik/devices/:id", async (req: Request, res: Response): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const id = paramStr(req.params.id);
+  const devices = await loadDevices();
+  const existing = devices.find((device) => device.id === id);
+  if (!existing) {
+    res.status(404).json({ error: "Device not found" });
+    return;
+  }
+
+  const host = req.body?.host == null ? existing.host : String(req.body.host).trim();
+  const port = req.body?.port == null || req.body.port === "" ? existing.port : Number(req.body.port);
+  const protocol = req.body?.protocol == null ? existing.protocol : String(req.body.protocol).toLowerCase();
+  const username = req.body?.username == null || String(req.body.username).trim() === ""
+    ? existing.username
+    : String(req.body.username).trim();
+  const password = req.body?.password == null || String(req.body.password) === ""
+    ? existing.password
+    : String(req.body.password);
+
+  if (!host) {
+    res.status(400).json({ error: "host is required" });
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    res.status(400).json({ error: "port must be an integer between 1 and 65535" });
+    return;
+  }
+  if (protocol !== "http" && protocol !== "https") {
+    res.status(400).json({ error: "protocol must be http or https" });
+    return;
+  }
+
+  const updated: Device = {
+    ...existing,
+    host,
+    port,
+    protocol,
+    username,
+    password,
+  };
+  await saveDevice(updated);
+  res.json({
+    success: true,
+    device: {
+      id: updated.id,
+      name: updated.name,
+      host: updated.host,
+      port: updated.port,
+      username: updated.username,
+      protocol: updated.protocol,
+      location: updated.location,
+      localIp: updated.localIp,
+      localPort: updated.localPort,
+      addedAt: updated.addedAt,
+    },
+  });
+});
+
 router.put("/hik/devices/:id/local-network", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
   const id = paramStr(req.params.id);
