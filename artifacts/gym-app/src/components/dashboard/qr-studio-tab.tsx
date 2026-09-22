@@ -987,6 +987,7 @@ export default function QrStudioTab({ isActive = true }: { isActive?: boolean })
   const [showSettings, setShowSettings] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [approvalApp, setApprovalApp] = useState<Application | null>(null);
+  const hasBeenActive = useRef(false);
   const { data: appsData, isLoading, dataUpdatedAt, refetch } = useQuery<{ applications: Application[]; total: number }>({
     queryKey: ["applications", showAll ? "all" : "pending"],
     queryFn: async () => {
@@ -996,9 +997,14 @@ export default function QrStudioTab({ isActive = true }: { isActive?: boolean })
       if (!res.ok) throw new Error("fetch failed");
       return res.json();
     },
-    refetchInterval: 15_000,
+    refetchInterval: isActive ? 15_000 : false,
     refetchIntervalInBackground: false,
   });
+
+  useEffect(() => {
+    if (isActive && hasBeenActive.current) refetch();
+    if (isActive) hasBeenActive.current = true;
+  }, [isActive, refetch]);
 
   const applications = appsData?.applications ?? [];
   const pending = applications.filter((a) => a.status === "pending");
