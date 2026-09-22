@@ -11,7 +11,7 @@ const originalLocalHikvision = process.env.HIKVISION_LOCAL_MODE;
 const baseDevice = {
   id: "device-1",
   name: "Gym terminal",
-  host: "hardwired-esquire-yapping.ngrok-free.dev",
+  host: "audible-overprice-passover.ngrok-free.dev",
   port: 80,
   username: "admin",
   password: "not-a-real-password",
@@ -108,7 +108,7 @@ describe("Hikvision runtime target selection", () => {
     delete process.env.HIKVISION_LOCAL_MODE;
 
     expect(runtimeDevice(baseDevice)).toMatchObject({
-      host: "hardwired-esquire-yapping.ngrok-free.dev",
+      host: "audible-overprice-passover.ngrok-free.dev",
       port: 80,
       protocol: "https",
     });
