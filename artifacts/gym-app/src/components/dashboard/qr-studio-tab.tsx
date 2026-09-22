@@ -202,11 +202,12 @@ ${balance < 0 ? `<div class="row"><span class="label" style="color:red">Balance 
 
 interface ApproveDialogProps {
   app: Application;
+  isActive: boolean;
   onClose: () => void;
   onApproved: () => void;
 }
 
-function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
+function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProps) {
   const today = new Date().toISOString().slice(0, 10);
   const isRenewal = Boolean(app.renewalMemberId);
   const [selectedPackageName, setSelectedPackageName] = useState(app.packagePreference || "");
@@ -523,7 +524,7 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
         {newMember && (
           <CredentialEnrollmentDialog
             member={newMember}
-            open={enrollOpen}
+            open={isActive && enrollOpen}
             onClose={() => setEnrollOpen(false)}
           />
         )}
@@ -866,9 +867,16 @@ function ApproveDialog({ app, onClose, onApproved }: ApproveDialogProps) {
 
 // ─── Application Card ─────────────────────────────────────────────────────────
 
-function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }) {
+function AppCard({
+  app,
+  onRefresh,
+  onApprove,
+}: {
+  app: Application;
+  onRefresh: () => void;
+  onApprove: (app: Application) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const [approveOpen, setApproveOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
 
   const handleDecline = async () => {
@@ -886,8 +894,7 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
   };
 
   return (
-    <>
-      <div className="border border-border bg-card/50 rounded-sm overflow-hidden">
+    <div className="border border-border bg-card/50 rounded-sm overflow-hidden">
         <div className="p-3 flex items-start gap-3">
           <div className="w-9 h-9 rounded-sm bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 font-display font-bold text-primary text-sm overflow-hidden">
             {app.facePhotoUrl
@@ -945,7 +952,7 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
         )}
 
         <div className="border-t border-border/50 flex">
-          <button onClick={() => setApproveOpen(true)}
+          <button onClick={() => onApprove(app)}
             className="flex-1 flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-mono font-bold text-primary hover:bg-primary/10 transition-colors border-r border-border/50">
             <CheckCircle className="h-3.5 w-3.5" /> Approve
           </button>
@@ -955,23 +962,12 @@ function AppCard({ app, onRefresh }: { app: Application; onRefresh: () => void }
           </button>
         </div>
       </div>
-
-      <Dialog open={approveOpen} onOpenChange={(v) => { if (!v) setApproveOpen(false); }}>
-        {approveOpen && (
-          <ApproveDialog
-            app={app}
-            onClose={() => setApproveOpen(false)}
-            onApproved={onRefresh}
-          />
-        )}
-      </Dialog>
-    </>
   );
 }
 
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
-export default function QrStudioTab() {
+export default function QrStudioTab({ isActive = true }: { isActive?: boolean }) {
   usePackages();
   const [registrationUrl, setRegistrationUrl] = useState(() => {
     return `${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/join`;
@@ -979,6 +975,7 @@ export default function QrStudioTab() {
   const [qrSize, setQrSize] = useState(220);
   const [showSettings, setShowSettings] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [approvalApp, setApprovalApp] = useState<Application | null>(null);
   const { data: appsData, isLoading, dataUpdatedAt, refetch } = useQuery<{ applications: Application[]; total: number }>({
     queryKey: ["applications", showAll ? "all" : "pending"],
     queryFn: async () => {
@@ -1208,7 +1205,12 @@ export default function QrStudioTab() {
             ) : (
               <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
                 {(showAll ? applications : pending).map((app) => (
-                  <AppCard key={app.id} app={app} onRefresh={() => refetch()} />
+                  <AppCard
+                    key={app.id}
+                    app={app}
+                    onRefresh={() => refetch()}
+                    onApprove={setApprovalApp}
+                  />
                 ))}
               </div>
             )}
@@ -1228,6 +1230,22 @@ export default function QrStudioTab() {
           </div>
         </div>
       </div>
+
+      <Dialog
+        open={isActive && approvalApp !== null}
+        onOpenChange={(open) => {
+          if (isActive && !open) setApprovalApp(null);
+        }}
+      >
+        {approvalApp && (
+          <ApproveDialog
+            app={approvalApp}
+            isActive={isActive}
+            onClose={() => setApprovalApp(null)}
+            onApproved={() => refetch()}
+          />
+        )}
+      </Dialog>
     </div>
   );
 }
