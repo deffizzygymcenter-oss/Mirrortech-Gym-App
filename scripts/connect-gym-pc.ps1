@@ -15,7 +15,7 @@
 
 $ErrorActionPreference = "Stop"
 $Repo = "C:\ishield"
-$TunnelDomain = "hardwired-esquire-yapping.ngrok-free.dev"
+$TunnelDomain = "audible-overprice-passover.ngrok-free.dev"
 $DeviceHost = "192.168.0.118"
 $Ngrok = Join-Path $Repo "ngrok.exe"
 
