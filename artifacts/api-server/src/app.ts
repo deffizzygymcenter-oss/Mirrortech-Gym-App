@@ -6,22 +6,47 @@ import { fileURLToPath } from "url";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { decodeToken, isLocalSyncRole } from "./lib/auth";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
 
-export function isLocalSyncPathAllowed(pathname: string): boolean {
+function isMemberRecordPath(pathname: string): boolean {
+  const match = pathname.match(/^\/members\/([^/]+)$/);
+  if (!match) return false;
+  return !["stats", "expired", "groups"].includes(match[1]);
+}
+
+export function isLocalSyncMemberPathAllowed(pathname: string, method = "GET"): boolean {
+  if (pathname === "/members" || pathname === "/members/stats") {
+    return method === "GET";
+  }
+
+  if (isMemberRecordPath(pathname)) {
+    return method === "GET" || method === "PUT";
+  }
+
+  if (
+    /^\/members\/[^/]+\/(transactions|approvals)$/.test(pathname)
+  ) {
+    return method === "GET";
+  }
+
+  return false;
+}
+
+export function isLocalSyncPathAllowed(pathname: string, method = "GET"): boolean {
   return (
     pathname === "/auth/login" ||
     pathname === "/auth/me" ||
     pathname === "/auth/logout" ||
     pathname === "/users/stats" ||
-    pathname === "/members/stats" ||
     pathname === "/healthz" ||
     pathname === "/healthz/db" ||
     pathname === "/local-sync/devices" ||
-    pathname.startsWith("/local-sync/devices/")
+    pathname.startsWith("/local-sync/devices/") ||
+    isLocalSyncMemberPathAllowed(pathname, method)
   );
 }
 
@@ -78,10 +103,25 @@ app.use("/api", (req: Request, res: Response, next: NextFunction) => {
     return;
   }
 
-  if (!isLocalSyncPathAllowed(req.path)) {
+  if (!isLocalSyncPathAllowed(req.path, req.method)) {
     res.status(404).json({ error: "Endpoint unavailable in local sync mode" });
     return;
   }
+
+  if (isLocalSyncMemberPathAllowed(req.path, req.method)) {
+    const auth = req.headers.authorization;
+    if (!auth?.startsWith("Bearer ")) {
+      res.status(401).json({ error: "Local sync login required" });
+      return;
+    }
+
+    const payload = decodeToken(auth.slice(7));
+    if (!payload || !isLocalSyncRole(payload.role)) {
+      res.status(403).json({ error: "Only cashier and front desk accounts can use local member data" });
+      return;
+    }
+  }
+
   next();
 });
 
