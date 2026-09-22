@@ -6,7 +6,7 @@ import {
   db, membersTable, applicationsTable, packagesTable,
   eq, or, and, gte, lt, sql,
 } from "@workspace/db";
-import { decodeToken, isFrontDeskRole } from "../lib/auth.js";
+import { decodeToken, isFrontDeskRole, isLocalSyncRole } from "../lib/auth.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { sendWelcomeEmail, sendPaymentReceiptEmail, sendRenewalEmail, isEmailConfigured } from "../lib/email.js";
 import { sendSms, isSmsConfigured } from "../lib/sms.js";
@@ -88,9 +88,12 @@ function requireMemberUpdate(req: Request, res: Response, next: NextFunction): v
   const payload = decodeToken(auth.slice(7));
   if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
 
-  if (isFrontDeskRole(payload.role)) {
+  if (
+    (process.env.LOCAL_SYNC_ONLY === "true" && isLocalSyncRole(payload.role)) ||
+    isFrontDeskRole(payload.role)
+  ) {
     if (!isPhoneOnlyMemberPatch(req.body)) {
-      res.status(403).json({ error: "Front Desk may update only the member phone number" });
+      res.status(403).json({ error: "Local front desk may update only the member phone number" });
       return;
     }
   }
