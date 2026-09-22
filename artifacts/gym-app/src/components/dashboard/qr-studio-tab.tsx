@@ -374,7 +374,12 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
   if (approved) {
     return (
       <>
-        <DialogContent className="max-w-md bg-card border-primary/20">
+        <DialogContent
+          hideOverlay
+          onFocusOutside={(event) => event.preventDefault()}
+          onPointerDownOutside={(event) => event.preventDefault()}
+          className="max-w-md bg-card border-primary/20"
+        >
           <DialogHeader>
             <DialogTitle className="font-display text-primary tracking-wide">Member Created!</DialogTitle>
           </DialogHeader>
@@ -526,6 +531,7 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
             member={newMember}
             open={isActive && enrollOpen}
             onClose={() => setEnrollOpen(false)}
+            nonModal
           />
         )}
       </>
@@ -533,7 +539,12 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
   }
 
   return (
-    <DialogContent className="max-w-lg bg-card border-border max-h-[90vh] overflow-y-auto">
+    <DialogContent
+      hideOverlay
+      onFocusOutside={(event) => event.preventDefault()}
+      onPointerDownOutside={(event) => event.preventDefault()}
+      className="max-w-lg bg-card border-border max-h-[90vh] overflow-y-auto"
+    >
       <DialogHeader>
         <DialogTitle className="font-display text-primary tracking-wide">Approve Application</DialogTitle>
       </DialogHeader>
@@ -1232,6 +1243,7 @@ export default function QrStudioTab({ isActive = true }: { isActive?: boolean })
       </div>
 
       <Dialog
+        modal={false}
         open={isActive && approvalApp !== null}
         onOpenChange={(open) => {
           if (isActive && !open) setApprovalApp(null);
