@@ -204,9 +204,6 @@ export default function Login() {
           </button>
         </form>
 
-        <p className="font-mono text-[10px] text-muted-foreground/40 text-center">
-          Default credentials: <span className="text-muted-foreground/60">admin / admin123</span>
-        </p>
       </div>
 
       {/* Footer */}

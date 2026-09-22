@@ -6,9 +6,9 @@
   "scripts": {
     "preinstall": "node preinstall.cjs",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
-    "build:api": "pnpm exec tsc --build --force lib/db lib/api-zod lib/api-client-react && pnpm --filter @workspace/api-server run build",
+    "build:api": "pnpm --filter @workspace/api-server run build",
     "start": "node --max-old-space-size=192 --enable-source-maps artifacts/api-server/dist/index.mjs",
-    "start:api": "pnpm run start",
+    "start:api": "pnpm --filter @workspace/api-server run start",
     "monitor:attendance": "node scripts/monitor-attendance-api.mjs",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
@@ -18,5 +18,17 @@
     "prettier": "^3.8.4",
     "tsx": "catalog:",
     "typescript": "~5.9.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "baseline-browser-mapping": "2.11.0",
+      "browserslist": "4.28.7",
+      "esbuild": "0.28.1",
+      "fast-uri": "3.1.6",
+      "nanoid@3": "3.3.18",
+      "postcss": "8.5.23",
+      "qs": "6.16.0",
+      "undici": "7.29.0"
+    }
   }
 }

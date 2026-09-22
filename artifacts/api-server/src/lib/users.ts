@@ -107,10 +107,16 @@ export async function readUsers(): Promise<StoredUser[]> {
 export async function seedDefaultAdmin(): Promise<void> {
   const existing = await db.select({ id: usersTable.id }).from(usersTable).limit(1);
   if (existing.length > 0) return;
+  const initialPassword = process.env.INITIAL_ADMIN_PASSWORD;
+  if (!initialPassword || initialPassword.length < 12) {
+    throw new Error(
+      "No users exist. Set INITIAL_ADMIN_PASSWORD to a unique password of at least 12 characters for first-time setup.",
+    );
+  }
   await db.insert(usersTable).values({
     id: "user-admin-001",
-    username: "admin",
-    passwordHash: hashPassword("admin123"),
+    username: process.env.INITIAL_ADMIN_USERNAME?.trim() || "admin",
+    passwordHash: hashPassword(initialPassword),
     name: "Administrator",
     role: "admin",
     customPermissions: {},

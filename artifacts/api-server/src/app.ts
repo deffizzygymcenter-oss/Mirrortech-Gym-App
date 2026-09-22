@@ -7,10 +7,15 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { decodeToken, isLocalSyncRole } from "./lib/auth";
+import { requireApiAuth, rateLimit } from "./lib/security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
+// Render/Replit terminate TLS in a trusted reverse proxy. Express then derives
+// req.ip from the first proxy hop for rate limiting without trusting spoofed
+// X-Forwarded-For headers from direct clients.
+app.set("trust proxy", 1);
 
 function isMemberRecordPath(pathname: string): boolean {
   const match = pathname.match(/^\/members\/([^/]+)$/);
@@ -37,6 +42,10 @@ export function isLocalSyncMemberPathAllowed(pathname: string, method = "GET"): 
 }
 
 export function isLocalSyncPathAllowed(pathname: string, method = "GET"): boolean {
+  const isFingerprintStatus =
+    /^\/hik\/members\/[^/]+\/sync-status$/.test(pathname) && method === "GET";
+  const isFingerprintPush =
+    /^\/hik\/members\/[^/]+\/fingerprint-to-devices$/.test(pathname) && method === "POST";
   return (
     pathname === "/auth/login" ||
     pathname === "/auth/me" ||
@@ -46,6 +55,8 @@ export function isLocalSyncPathAllowed(pathname: string, method = "GET"): boolea
     pathname === "/healthz/db" ||
     pathname === "/local-sync/devices" ||
     pathname.startsWith("/local-sync/devices/") ||
+    isFingerprintStatus ||
+    isFingerprintPush ||
     isLocalSyncMemberPathAllowed(pathname, method)
   );
 }
@@ -69,8 +80,17 @@ app.use(
     },
   }),
 );
+const corsOrigins = new Set(
+  (process.env.CORS_ORIGINS ??
+    "https://deffizzygym.com,https://www.deffizzygym.com,https://mirrortech-gym-app.vercel.app,http://localhost:3000,http://localhost:5173")
+    .split(",").map((origin) => origin.trim()).filter(Boolean),
+);
+for (const domain of [process.env.REPLIT_DEV_DOMAIN, ...(process.env.REPLIT_DOMAINS ?? "").split(",")]) {
+  const normalized = domain?.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
+  if (normalized) corsOrigins.add(`https://${normalized}`);
+}
 app.use(cors({
-  origin: true,           // reflect any Origin — Render, Replit, localhost all work
+  origin: (origin, callback) => callback(null, !origin || corsOrigins.has(origin)),
   credentials: true,
   methods: ["GET","POST","PUT","PATCH","DELETE","OPTIONS"],
   allowedHeaders: ["Content-Type","Authorization"],
@@ -83,7 +103,16 @@ app.use(express.json({
   },
 }));
 app.use(express.urlencoded({ extended: true }));
-
+app.use(rateLimit({ limit: 300, key: "api" }));
+app.use("/api/auth/login", rateLimit({ limit: 10, key: "login" }));
+app.use("/api/member-lookup", rateLimit({ limit: 20, key: "member-lookup" }));
+app.use("/api/applications", rateLimit({ limit: 10, key: "applications" }));
+app.use("/api/renewal-requests", rateLimit({ limit: 10, key: "renewal" }));
+app.use("/api/paystack/initialize", rateLimit({ limit: 20, key: "paystack-init" }));
+app.use("/api/paystack/verify", rateLimit({ limit: 30, key: "paystack-verify" }));
+app.use("/api/notifications/send", rateLimit({ limit: 5, key: "notification-send" }));
+app.use("/api/marketing/send-renewals", rateLimit({ limit: 5, key: "marketing-send" }));
+app.use("/api/marketing/send-bulk", rateLimit({ limit: 2, key: "marketing-bulk" }));
 // Serve static assets (e.g. terms-and-conditions.png) at /api/<filename>
 // Use __dirname (relative to compiled bundle) so the path works on Render and locally.
 // Prevent browsers from caching API responses — stale 304s hide DB changes
@@ -98,17 +127,22 @@ app.use("/api", (_req: Request, res: Response, next: NextFunction) => {
 // API. Keep its loopback service limited to authentication, health checks, and
 // the dedicated LAN sync endpoints.
 app.use("/api", (req: Request, res: Response, next: NextFunction) => {
+  const requestPath = req.path.startsWith("/api") ? req.path.slice(4) : req.path;
   if (process.env.LOCAL_SYNC_ONLY !== "true") {
+    if (requestPath.startsWith("/local-sync/")) {
+      res.status(404).json({ error: "Local sync mode is not enabled" });
+      return;
+    }
     next();
     return;
   }
 
-  if (!isLocalSyncPathAllowed(req.path, req.method)) {
+  if (!isLocalSyncPathAllowed(requestPath, req.method)) {
     res.status(404).json({ error: "Endpoint unavailable in local sync mode" });
     return;
   }
 
-  if (isLocalSyncMemberPathAllowed(req.path, req.method)) {
+  if (isLocalSyncMemberPathAllowed(requestPath, req.method)) {
     const auth = req.headers.authorization;
     if (!auth?.startsWith("Bearer ")) {
       res.status(401).json({ error: "Local sync login required" });
@@ -125,18 +159,13 @@ app.use("/api", (req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+app.use("/api", requireApiAuth);
 app.use("/api", express.static(path.join(__dirname, "../public")));
 app.use("/api", router);
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  const chain: string[] = [];
-  let cur: unknown = err;
-  while (cur instanceof Error) {
-    chain.push(cur.message);
-    cur = (cur as NodeJS.ErrnoException).cause ?? undefined;
-  }
   logger.error({ err }, "Unhandled error");
-  res.status(500).json({ error: "Internal server error", chain });
+  res.status(500).json({ error: "Internal server error" });
 });
 
 export default app;

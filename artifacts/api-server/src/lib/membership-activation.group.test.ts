@@ -18,6 +18,16 @@ const GROUP_PACKAGE_ID = `test-group-package-${crypto.randomUUID()}`;
 const INDIVIDUAL_PACKAGE_ID = `test-individual-package-${crypto.randomUUID()}`;
 const GROUP_PACKAGE_NAME = `Test Group Renewal ${crypto.randomUUID().slice(0, 8)}`;
 const INDIVIDUAL_PACKAGE_NAME = `Test Individual Renewal ${crypto.randomUUID().slice(0, 8)}`;
+process.env.SESSION_SECRET ??= "membership-group-tests-use-a-long-secret-2026";
+
+function staffAuth(): string {
+  return `Bearer ${signToken({
+    userId: "membership-group-test-admin",
+    username: "membership-group-test-admin",
+    name: "Membership Group Test Admin",
+    role: "admin",
+  })}`;
+}
 
 interface SeededGroup {
   primaryId: string;
@@ -316,6 +326,7 @@ describe("group membership activation", () => {
     const group = await seedGroup();
     const response = await request(app)
       .post("/api/renewal-requests")
+      .set("Authorization", staffAuth())
       .send({ memberId: group.subMemberIds[0], packagePreference: INDIVIDUAL_PACKAGE_NAME });
 
     expect(response.status).toBe(200);
@@ -356,12 +367,7 @@ describe("group membership activation", () => {
 
     const response = await request(app)
       .patch("/api/members/group-link")
-      .set("Authorization", `Bearer ${signToken({
-        userId: "group-link-test",
-        username: "group-link-test",
-        name: "Group Link Test",
-        role: "admin",
-      })}`)
+      .set("Authorization", staffAuth())
       .send({
         primaryMemberId: group.primaryId,
         subMemberIds: group.subMemberIds,
