@@ -39,7 +39,7 @@ module.exports = {
     {
       name: "ishield-tunnel",
       script: "C:\\ishield\\ngrok.exe",
-      args: "http 192.168.0.118:80 --url=hardwired-esquire-yapping.ngrok-free.dev",
+      args: "http 192.168.0.118:80 --url=audible-overprice-passover.ngrok-free.dev",
       cwd: "C:\\ishield",
       env: {
         NODE_ENV: "production",
