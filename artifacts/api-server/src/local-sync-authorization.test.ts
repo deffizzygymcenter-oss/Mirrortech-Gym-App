@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import request from "supertest";
-import app, { isLocalSyncPathAllowed } from "./app.js";
+import app, { isLocalSyncMemberPathAllowed, isLocalSyncPathAllowed } from "./app.js";
 import { signToken, isLocalSyncRole } from "./lib/auth.js";
 import { runtimeDevice } from "./routes/hikvision.js";
 import { isPhoneOnlyMemberPatch } from "./routes/members.js";
@@ -88,8 +88,26 @@ describe("local sync authorization boundary", () => {
     expect(isLocalSyncPathAllowed("/auth/login")).toBe(true);
     expect(isLocalSyncPathAllowed("/local-sync/devices")).toBe(true);
     expect(isLocalSyncPathAllowed("/local-sync/devices/device-1/status")).toBe(true);
+    expect(isLocalSyncPathAllowed("/members", "GET")).toBe(true);
+    expect(isLocalSyncPathAllowed("/members/device-1", "GET")).toBe(true);
+    expect(isLocalSyncPathAllowed("/members/device-1", "PUT")).toBe(true);
+    expect(isLocalSyncPathAllowed("/members/device-1/transactions", "GET")).toBe(true);
+    expect(isLocalSyncPathAllowed("/members", "POST")).toBe(false);
+    expect(isLocalSyncPathAllowed("/members/device-1/renew", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/packages")).toBe(false);
     expect(isLocalSyncPathAllowed("/hik/devices/device-1/door/1/unlock")).toBe(false);
+  });
+
+  it("allows only read-only member data and phone-update routes", () => {
+    expect(isLocalSyncMemberPathAllowed("/members", "GET")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/stats", "GET")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1", "GET")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1", "PUT")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1/transactions", "GET")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1/approvals", "GET")).toBe(true);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1", "DELETE")).toBe(false);
+    expect(isLocalSyncMemberPathAllowed("/members/import", "POST")).toBe(false);
+    expect(isLocalSyncMemberPathAllowed("/members/device-1/renew", "POST")).toBe(false);
   });
 });
 
