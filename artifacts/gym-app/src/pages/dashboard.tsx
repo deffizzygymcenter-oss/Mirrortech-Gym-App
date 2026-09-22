@@ -114,6 +114,7 @@ export default function Dashboard() {
   const { user, loading, logout, canView, canEdit } = useAuth();
   const [, setLocation] = useLocation();
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [qrStudioVisited, setQrStudioVisited] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const expiring = useExpiringMembers(7);
@@ -132,6 +133,10 @@ export default function Dashboard() {
       if (first) setActiveTab(first.value);
     }
   }, [user, activeTab, canView]);
+
+  useEffect(() => {
+    if (activeTab === "qr-studio") setQrStudioVisited(true);
+  }, [activeTab]);
 
   const handleLogout = () => {
     logout();
@@ -384,7 +389,11 @@ export default function Dashboard() {
           <div className="p-4 md:p-6 lg:p-8 relative z-10">
             {activeTab === "dashboard" && <OverviewTab onNavigate={setActiveTab} />}
             {activeTab === "onboarding" && <OnboardingTab />}
-            {activeTab === "qr-studio" && <QrStudioTab />}
+            {(qrStudioVisited || activeTab === "qr-studio") && (
+              <div className={activeTab === "qr-studio" ? undefined : "hidden"}>
+                <QrStudioTab isActive={activeTab === "qr-studio"} />
+              </div>
+            )}
             {activeTab === "packages" && <PackagesTab />}
             {activeTab === "financials" && <FinancialsTab />}
             {activeTab === "cash-audit" && <CashAuditTab />}

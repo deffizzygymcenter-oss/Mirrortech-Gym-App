@@ -26,6 +26,7 @@ interface DeviceStatus {
   online: boolean;
   hasCard: boolean;
   hasFace: boolean;
+  hasFingerprint: boolean;
   error?: string;
 }
 
@@ -42,6 +43,8 @@ interface Props {
   member: Member | null;
   open: boolean;
   onClose: () => void;
+  fingerprintOnly?: boolean;
+  nonModal?: boolean;
 }
 
 type Section = "rfid" | "face" | "fingerprint";
@@ -71,25 +74,26 @@ async function apiGet(url: string) {
 function FingerprintSection({
   member, deviceStatuses, onTriggered,
 }: { member: Member; deviceStatuses: DeviceStatus[]; onTriggered: () => void }) {
-  const [fpMode, setFpMode] = useState<"template" | "webhid" | "terminal">("template");
   const [templateB64, setTemplateB64] = useState<string | null>(null);
+  const [templateError, setTemplateError] = useState<string | null>(null);
   const [fingerNo, setFingerNo] = useState(1);
   const [pushing, setPushing] = useState(false);
   const [pushResults, setPushResults] = useState<{ deviceId: string; deviceName: string; pushed: boolean; error?: string }[] | null>(null);
-  const [triggering, setTriggering] = useState<string | null>(null);
-  const [triggerResult, setTriggerResult] = useState<Record<string, { ok: boolean; message: string }>>({});
   const fpFileRef = useRef<HTMLInputElement>(null);
-  // WebHID state
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [hidDevice, setHidDevice] = useState<any>(null);
-  const [hidCapturing, setHidCapturing] = useState(false);
-  const [hidPackets, setHidPackets] = useState<number[]>([]);
-  const [hidCaptured, setHidCaptured] = useState(false);
-  const hidTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onlineDevices = deviceStatuses.filter((d) => d.online);
 
   const loadTemplate = (file: File) => {
+    setTemplateB64(null);
+    setTemplateError(null);
+    if (!/\.(bin|dat|fp|raw)$/i.test(file.name)) {
+      setTemplateError("Choose a Hikvision template file (.bin, .dat, .fp, or .raw).");
+      return;
+    }
+    if (file.size < 1 || file.size > 16 * 1024) {
+      setTemplateError("Template files must be between 1 byte and 16 KB.");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (e) => {
       const ab = e.target?.result as ArrayBuffer;
@@ -118,47 +122,8 @@ function FingerprintSection({
     }
   };
 
-  const triggerCapture = async (deviceId: string) => {
-    setTriggering(deviceId);
-    try {
-      const res = await apiPost(`/api/hik/devices/${deviceId}/fingerprints/capture`, {
-        employeeNo: member.employeeNo,
-        fingerNo: 0,
-      });
-      setTriggerResult((prev) => ({
-        ...prev,
-        [deviceId]: { ok: !!res.triggered, message: res.message || (res.error ?? "Unknown response") },
-      }));
-      if (res.triggered) onTriggered();
-    } catch (err) {
-      setTriggerResult((prev) => ({
-        ...prev,
-        [deviceId]: { ok: false, message: String(err) },
-      }));
-    } finally {
-      setTriggering(null);
-    }
-  };
-
   return (
     <div className="space-y-4">
-      {/* Mode selector */}
-      <div className="grid grid-cols-3 gap-2">
-        {[
-          { key: "template" as const, label: "Upload Template", sub: "USB reader + iVMS" },
-          { key: "webhid" as const, label: "WebHID Scanner", sub: "Direct USB capture" },
-          { key: "terminal" as const, label: "Terminal Trigger", sub: "At-sensor enrollment" },
-        ].map(({ key, label, sub }) => (
-          <button key={key} onClick={() => setFpMode(key)}
-            className={`p-3 rounded-sm border text-left transition-all ${fpMode === key ? "bg-primary/10 border-primary/50 text-primary" : "border-border text-muted-foreground hover:border-border/80"}`}>
-            <div className="font-mono text-xs font-bold">{label}</div>
-            <div className="text-[9px] font-mono text-muted-foreground/60 mt-0.5">{sub}</div>
-          </button>
-        ))}
-      </div>
-
-      {/* ── Template Upload Mode ── */}
-      {fpMode === "template" && (
         <div className="space-y-3">
           <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
             <span className="text-primary font-bold">How it works: </span>
@@ -182,6 +147,7 @@ function FingerprintSection({
             </div>
             <input ref={fpFileRef} type="file" accept=".bin,.dat,.fp,.raw" className="hidden"
               onChange={(e) => { if (e.target.files?.[0]) loadTemplate(e.target.files[0]); }} />
+            {templateError && <p className="text-xs font-mono text-destructive">{templateError}</p>}
 
             {templateB64 && (
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
@@ -219,181 +185,6 @@ function FingerprintSection({
             </Button>
           </div>
         </div>
-      )}
-
-      {/* ── WebHID Scanner Mode ── */}
-      {fpMode === "webhid" && (
-        <div className="space-y-3">
-          {"hid" in navigator ? (
-            <>
-              <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
-                <span className="text-primary font-bold">How it works: </span>
-                Connect a Hikvision USB fingerprint reader (e.g. DS-K1F820F) to this computer. Click "Connect Scanner", select the device in the browser prompt, then "Capture" to read the fingerprint template directly. The template is pushed to all Hikvision access terminals via API.
-              </div>
-
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                      const devices = await (navigator as any).hid.requestDevice({ filters: [] });
-                      if (devices[0]) {
-                        await devices[0].open();
-                        setHidDevice(devices[0]);
-                        setHidPackets([]);
-                        setHidCaptured(false);
-                        devices[0].addEventListener("inputreport", (e: Event) => {
-                          const evt = e as unknown as { data: DataView };
-                          const bytes = Array.from(new Uint8Array(evt.data.buffer));
-                          setHidPackets((prev) => [...prev, ...bytes]);
-                        });
-                      }
-                    } catch { /* user cancelled */ }
-                  }}
-                  className="flex-1 rounded-none font-mono text-xs"
-                  disabled={!!hidDevice}
-                >
-                  {hidDevice ? (
-                    <><CheckCircle className="h-3.5 w-3.5 mr-1.5 text-primary" /> {hidDevice.productName || "Scanner Connected"}</>
-                  ) : (
-                    <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Connect Scanner</>
-                  )}
-                </Button>
-                {hidDevice && (
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      try { await hidDevice.close(); } catch { /* ignore */ }
-                      setHidDevice(null);
-                      setHidPackets([]);
-                      setHidCaptured(false);
-                    }}
-                    className="rounded-none font-mono text-xs px-3"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </Button>
-                )}
-              </div>
-
-              {hidDevice && (
-                <div className="space-y-2">
-                  <div className="flex gap-2">
-                    <select
-                      value={fingerNo}
-                      onChange={(e) => setFingerNo(Number(e.target.value))}
-                      className="bg-background border border-border rounded-sm px-3 py-2 text-xs font-mono text-foreground focus:border-primary outline-none w-36"
-                    >
-                      {Array.from({ length: 10 }, (_, i) => (
-                        <option key={i + 1} value={i + 1}>Finger {i + 1}</option>
-                      ))}
-                    </select>
-                    <Button
-                      onClick={() => {
-                        setHidPackets([]);
-                        setHidCaptured(false);
-                        setHidCapturing(true);
-                        if (hidTimerRef.current) clearTimeout(hidTimerRef.current);
-                        hidTimerRef.current = setTimeout(() => {
-                          setHidCapturing(false);
-                          setHidCaptured(true);
-                          const b64 = btoa(String.fromCharCode(...hidPackets));
-                          setTemplateB64(b64);
-                        }, 6000);
-                      }}
-                      disabled={hidCapturing}
-                      className="flex-1 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs"
-                    >
-                      {hidCapturing ? (
-                        <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Place finger on scanner…</>
-                      ) : hidCaptured ? (
-                        <><CheckCircle className="h-3.5 w-3.5 mr-1.5" /> Captured — Re-Capture</>
-                      ) : (
-                        <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Capture Fingerprint</>
-                      )}
-                    </Button>
-                  </div>
-
-                  {hidPackets.length > 0 && (
-                    <div className="border border-primary/20 bg-primary/5 rounded-sm p-2 text-[10px] font-mono text-primary">
-                      {hidPackets.length} bytes received · {hidCaptured ? "Template ready" : "Scanning…"}
-                    </div>
-                  )}
-
-                  {hidCaptured && templateB64 && (
-                    <Button
-                      onClick={pushTemplate}
-                      disabled={pushing || onlineDevices.length === 0}
-                      className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
-                    >
-                      {pushing ? (
-                        <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Pushing to Devices…</>
-                      ) : (
-                        <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Push Captured Template to All Devices</>
-                      )}
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              <p className="text-[10px] font-mono text-muted-foreground/50">
-                WebHID is supported in Chrome/Edge. The template packet format is device-specific; ensure the Hikvision reader firmware version matches your access control terminals.
-              </p>
-            </>
-          ) : (
-            <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-4 flex items-start gap-3">
-              <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
-              <div className="text-xs font-mono text-muted-foreground space-y-1">
-                <div className="font-bold text-foreground">WebHID not available</div>
-                <p>WebHID requires Chrome or Edge on desktop. Use "Upload Template" instead — capture the template with iVMS-4200 and upload the file here.</p>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ── Terminal Trigger Mode ── */}
-      {fpMode === "terminal" && (
-        <div className="space-y-3">
-          <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
-            <span className="text-primary font-bold">How it works: </span>
-            Click "Trigger" on a terminal below. The device enters fingerprint capture mode — the member walks to that terminal and places their finger on the sensor to complete enrollment. No template file or USB scanner needed.
-          </div>
-
-          {onlineDevices.length === 0 ? (
-            <div className="border border-amber-400/20 bg-amber-400/5 rounded-sm p-3 flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-400 flex-shrink-0 mt-0.5" />
-              <p className="text-xs font-mono text-muted-foreground">No terminals online. Push the member's user record to a device first (RFID tab), then trigger enrollment here.</p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {onlineDevices.map((d) => {
-                const result = triggerResult[d.deviceId];
-                return (
-                  <div key={d.deviceId} className={`border rounded-sm p-3 flex items-center gap-3 ${result?.ok ? "border-primary/20 bg-primary/5" : result?.ok === false ? "border-destructive/20 bg-destructive/5" : "border-border bg-card/40"}`}>
-                    <Fingerprint className="h-4 w-4 text-primary flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-mono text-xs font-bold text-foreground">{d.deviceName}</div>
-                      {result ? (
-                        <div className={`text-[10px] font-mono mt-0.5 ${result.ok ? "text-primary" : "text-destructive"}`}>{result.message}</div>
-                      ) : (
-                        <div className="text-[10px] font-mono text-muted-foreground/50">Member must be provisioned on this device first</div>
-                      )}
-                    </div>
-                    <Button size="sm" onClick={() => triggerCapture(d.deviceId)} disabled={triggering === d.deviceId}
-                      className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] flex-shrink-0">
-                      {triggering === d.deviceId ? <><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Triggering…</> :
-                       result?.ok ? <><CheckCircle className="h-3 w-3 mr-1" /> Triggered</> :
-                       <><Fingerprint className="h-3 w-3 mr-1" /> Trigger</>}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          <p className="text-[10px] font-mono text-muted-foreground/50">Each finger must be scanned twice for template verification. Terminal will beep on completion.</p>
-        </div>
-      )}
     </div>
   );
 }
@@ -418,6 +209,9 @@ function DeviceRow({ d }: { d: DeviceStatus }) {
           </span>
           <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${d.hasFace ? "text-secondary border-secondary/30 bg-secondary/5" : "text-muted-foreground/40 border-border"}`}>
             FACE
+          </span>
+          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${d.hasFingerprint ? "text-primary border-primary/30 bg-primary/5" : "text-muted-foreground/40 border-border"}`}>
+            FP
           </span>
         </div>
       )}
@@ -446,8 +240,14 @@ function SyncRow({ r }: { r: SyncResult }) {
 }
 
 /* ── Main Dialog ── */
-export default function CredentialEnrollmentDialog({ member, open, onClose }: Props) {
-  const [section, setSection] = useState<Section>("rfid");
+export default function CredentialEnrollmentDialog({
+  member,
+  open,
+  onClose,
+  fingerprintOnly = false,
+  nonModal = false,
+}: Props) {
+  const [section, setSection] = useState<Section>(fingerprintOnly ? "fingerprint" : "rfid");
   const [cardNo, setCardNo] = useState("");
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [showWebcam, setShowWebcam] = useState(false);
@@ -462,7 +262,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
   const rapidKeyCountRef = useRef<number>(0);
 
   const reset = () => {
-    setSection("rfid");
+    setSection(fingerprintOnly ? "fingerprint" : "rfid");
     setCardNo("");
     setPhotoDataUrl(null);
     setShowWebcam(false);
@@ -544,8 +344,13 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
   if (!member) return null;
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="bg-card border border-primary/40 text-foreground max-w-xl max-h-[90vh] overflow-y-auto">
+    <Dialog modal={!nonModal} open={open} onOpenChange={handleClose}>
+      <DialogContent
+        hideOverlay={nonModal}
+        onFocusOutside={nonModal ? (event) => event.preventDefault() : undefined}
+        onPointerDownOutside={nonModal ? (event) => event.preventDefault() : undefined}
+        className="bg-card border border-primary/40 text-foreground max-w-xl max-h-[90vh] overflow-y-auto"
+      >
         <DialogHeader>
           <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary flex items-center gap-2">
             <Key className="h-5 w-5" /> CREDENTIAL ENROLLMENT
@@ -567,7 +372,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
         </div>
 
         {/* Credential type tabs */}
-        <div className="grid grid-cols-3 gap-2">
+        {!fingerprintOnly && <div className="grid grid-cols-3 gap-2">
           {([
             { key: "rfid" as Section, label: "RFID Card", icon: CreditCard, sub: "Physical card swipe" },
             { key: "face" as Section, label: "Face ID", icon: Camera, sub: "Photo capture/upload" },
@@ -580,7 +385,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
               <div className="text-[9px] font-mono text-muted-foreground/50 mt-0.5">{sub}</div>
             </button>
           ))}
-        </div>
+        </div>}
 
         {/* ── RFID Section ── */}
         {section === "rfid" && (
@@ -714,7 +519,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
         )}
 
         {/* ── Device status panel ── */}
-        <div className="space-y-2 border-t border-border pt-4">
+        {!fingerprintOnly && <div className="space-y-2 border-t border-border pt-4">
           <div className="flex items-center justify-between">
             <div className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-primary" /> Device Sync Status
@@ -737,7 +542,7 @@ export default function CredentialEnrollmentDialog({ member, open, onClose }: Pr
               {(deviceStatuses ?? []).map((d) => <DeviceRow key={d.deviceId} d={d} />)}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* ── Action footer ── */}
         <div className="space-y-2 border-t border-border pt-4">
