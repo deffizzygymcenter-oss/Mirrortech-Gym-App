@@ -733,6 +733,11 @@ function DeviceCard({
   const [localIp, setLocalIp] = useState("");
   const [localPort, setLocalPort] = useState(80);
   const [savingLocalSettings, setSavingLocalSettings] = useState(false);
+  const [productionSettingsOpen, setProductionSettingsOpen] = useState(false);
+  const [productionHost, setProductionHost] = useState("");
+  const [productionPort, setProductionPort] = useState(443);
+  const [productionProtocol, setProductionProtocol] = useState<"http" | "https">("https");
+  const [savingProductionSettings, setSavingProductionSettings] = useState(false);
   const token = typeof window !== "undefined" ? localStorage.getItem("deffizzy_token") : null;
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -897,6 +902,50 @@ function DeviceCard({
     }
   };
 
+  const openProductionSettings = (open: boolean) => {
+    if (open) {
+      setProductionHost(device.host ?? "");
+      setProductionPort(Number(device.port ?? 443));
+      setProductionProtocol(device.protocol === "http" ? "http" : "https");
+    }
+    setProductionSettingsOpen(open);
+  };
+
+  const saveProductionSettings = async () => {
+    setSavingProductionSettings(true);
+    try {
+      const response = await fetch(`/api/hik/devices/${encodeURIComponent(device.id)}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          host: productionHost.trim(),
+          port: Number(productionPort),
+          protocol: productionProtocol,
+        }),
+      });
+      const result = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not save production endpoint");
+      toast({
+        title: "Production endpoint saved",
+        description: "The device will now be checked through the updated cloud endpoint.",
+      });
+      setProductionSettingsOpen(false);
+      await queryClient.invalidateQueries({ queryKey: getListDevicesQueryKey() });
+      await queryClient.invalidateQueries({ queryKey: ["deviceStatus", device.id] });
+    } catch (err) {
+      toast({
+        title: "Could not save production endpoint",
+        description: (err as Error).message,
+        variant: "destructive",
+      });
+    } finally {
+      setSavingProductionSettings(false);
+    }
+  };
+
   return (
     <Card className="bg-card/40 border-border relative overflow-hidden group">
       <div className={`absolute top-0 left-0 w-full h-1 ${isOnline ? "bg-primary shadow-[0_0_10px_hsl(var(--primary))]" : "bg-destructive shadow-[0_0_10px_hsl(var(--destructive))]"}`} />
@@ -940,6 +989,63 @@ function DeviceCard({
                 <Button onClick={() => void saveLocalSettings()} disabled={savingLocalSettings} className="bg-primary text-black">
                   {savingLocalSettings ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Settings2 className="mr-2 h-4 w-4" />}
                   SAVE LAN SETTINGS
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={productionSettingsOpen} onOpenChange={openProductionSettings}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="sm" className="font-mono text-[10px] text-muted-foreground hover:text-primary">
+                <Globe className="mr-1 h-3 w-3" /> PROD
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="bg-card border border-primary/50 text-foreground">
+              <DialogHeader>
+                <DialogTitle className="font-display font-bold text-xl tracking-wider text-primary">PRODUCTION ENDPOINT</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4 py-4 font-mono">
+                <p className="text-xs text-muted-foreground">
+                  This is the endpoint used by Render and the cloud admin page. Keep the LAN address in the separate LAN settings.
+                </p>
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-muted-foreground">Public host</label>
+                  <Input
+                    value={productionHost}
+                    onChange={(e) => setProductionHost(e.target.value)}
+                    className="bg-black/50 border-border"
+                    placeholder="audible-overprice-passover.ngrok-free.dev"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <label className="text-xs uppercase text-muted-foreground">Port</label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={productionPort}
+                      onChange={(e) => setProductionPort(Number(e.target.value))}
+                      className="bg-black/50 border-border"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-xs uppercase text-muted-foreground">Protocol</label>
+                    <select
+                      value={productionProtocol}
+                      onChange={(e) => setProductionProtocol(e.target.value as "http" | "https")}
+                      className="h-10 w-full rounded-md border border-border bg-black/50 px-3 text-sm text-foreground"
+                    >
+                      <option value="https">HTTPS</option>
+                      <option value="http">HTTP</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setProductionSettingsOpen(false)}>CANCEL</Button>
+                <Button onClick={() => void saveProductionSettings()} disabled={savingProductionSettings} className="bg-primary text-black">
+                  {savingProductionSettings ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Globe className="mr-2 h-4 w-4" />}
+                  SAVE PRODUCTION ENDPOINT
                 </Button>
               </DialogFooter>
             </DialogContent>
