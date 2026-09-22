@@ -55,3 +55,9 @@ test("QR Studio remains mounted while another dashboard tab is active", () => {
   assert.match(source, /<Dialog\s+modal=\{false\}/);
   assert.match(approveDialogSource, /<CredentialEnrollmentDialog[\s\S]*?nonModal/);
 });
+
+test("hidden QR Studio pauses its polling and refreshes when staff return", () => {
+  assert.match(source, /refetchInterval: isActive \? 15_000 : false/);
+  assert.match(source, /if \(isActive && hasBeenActive\.current\) refetch\(\)/);
+  assert.match(source, /if \(isActive\) hasBeenActive\.current = true/);
+});
