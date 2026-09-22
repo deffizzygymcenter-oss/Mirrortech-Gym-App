@@ -32,7 +32,7 @@ test("approval dialog is not owned by the auto-refreshed application card", () =
   assert.doesNotMatch(appCardSource, /<ApproveDialog/);
 
   assert.match(source, /const \[approvalApp, setApprovalApp\] = useState<Application \| null>\(null\)/);
-  assert.match(source, /<Dialog\s+open=\{isActive && approvalApp !== null\}/);
+  assert.match(source, /<Dialog[\s\S]*?open=\{isActive && approvalApp !== null\}/);
   assert.match(source, /onApprove=\{setApprovalApp\}/);
 });
 
@@ -52,4 +52,6 @@ test("QR Studio remains mounted while another dashboard tab is active", () => {
 
   assert.match(source, /open=\{isActive && approvalApp !== null\}/);
   assert.match(approveDialogSource, /open=\{isActive && enrollOpen\}/);
+  assert.match(source, /<Dialog\s+modal=\{false\}/);
+  assert.match(approveDialogSource, /<CredentialEnrollmentDialog[\s\S]*?nonModal/);
 });
