@@ -54,6 +54,61 @@ async function maybeCancelOldSubscription(
   }
 }
 
+/**
+ * A group renewal can be initiated by a sub-member, while the recurring
+ * Paystack subscription belongs to the primary payer. Resolve that payer only
+ * when the selected package keeps the group together; a sub-member leaving for
+ * an individual package must not cancel the remaining group's subscription.
+ */
+async function subscriptionOwnerForRenewal(
+  row: DBMember,
+  selectedPackageType: string,
+): Promise<DBMember> {
+  if (!row.groupId || row.id === row.groupId || selectedPackageType !== "group") {
+    return row;
+  }
+
+  const primaryRows = await db.select().from(membersTable)
+    .where(eq(membersTable.id, row.groupId))
+    .limit(1);
+  return primaryRows[0] ?? row;
+}
+
+async function packageTypeForName(packageName: string): Promise<string> {
+  const rows = await db.select({ packageType: packagesTable.packageType })
+    .from(packagesTable)
+    .where(eq(packagesTable.name, packageName))
+    .limit(1);
+  return rows[0]?.packageType ?? "individual";
+}
+
+async function cancelSubscriptionBeforeRenewal(
+  row: DBMember,
+  newPackageName: string,
+  selectedPackageType: string,
+): Promise<{ warning?: string }> {
+  const owner = await subscriptionOwnerForRenewal(row, selectedPackageType);
+  const result = await maybeCancelOldSubscription(owner, newPackageName);
+  if (result.warning) return { warning: result.warning };
+
+  if (result.cancelled && owner.paystackSubscriptionCode) {
+    // Match the old code as well as the owner ID so a concurrent new
+    // subscription can never be cleared by this older renewal request.
+    await db.update(membersTable)
+      .set({
+        paystackSubscriptionCode: null,
+        paystackPlanCode: null,
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(membersTable.id, owner.id),
+        eq(membersTable.paystackSubscriptionCode, owner.paystackSubscriptionCode),
+      ));
+  }
+
+  return {};
+}
+
 /* ── Staff-only guard (mirrors the one in applications.ts) ─────────────── */
 function requireStaff(req: Request, res: Response, next: NextFunction): void {
   const auth = req.headers.authorization;
@@ -104,6 +159,37 @@ function requireMemberUpdate(req: Request, res: Response, next: NextFunction): v
 const router: IRouter = Router();
 
 type DBMember = typeof membersTable.$inferSelect;
+const memberListSelection = {
+  id: membersTable.id,
+  employeeNo: membersTable.employeeNo,
+  name: membersTable.name,
+  phone: membersTable.phone,
+  email: membersTable.email,
+  emergencyName: membersTable.emergencyName,
+  emergencyPhone: membersTable.emergencyPhone,
+  packageName: membersTable.packageName,
+  startDate: membersTable.startDate,
+  endDate: membersTable.endDate,
+  credentialType: membersTable.credentialType,
+  paymentMethod: membersTable.paymentMethod,
+  paymentAmount: membersTable.paymentAmount,
+  registrationFeeCharged: membersTable.registrationFeeCharged,
+  paymentRef: membersTable.paymentRef,
+  paymentDate: membersTable.paymentDate,
+  cardNo: membersTable.cardNo,
+  hasFaceEnrolled: membersTable.hasFaceEnrolled,
+  hasFingerprintEnrolled: membersTable.hasFingerprintEnrolled,
+  lastSyncedAt: membersTable.lastSyncedAt,
+  photoUrl: membersTable.photoUrl,
+  dateOfBirth: membersTable.dateOfBirth,
+  renewalHistory: membersTable.renewalHistory,
+  groupId: membersTable.groupId,
+  primaryPayerId: membersTable.primaryPayerId,
+  enrolledBy: membersTable.enrolledBy,
+  paystackSubscriptionCode: membersTable.paystackSubscriptionCode,
+  createdAt: membersTable.createdAt,
+  updatedAt: membersTable.updatedAt,
+} as const;
 
 interface RenewalEntry {
   date: string; oldEndDate: string; newEndDate: string;
@@ -117,9 +203,10 @@ interface Member {
   startDate: string; endDate: string; credentialType: string;
   paymentMethod: string; paymentAmount: number; registrationFeeCharged?: number; paymentRef: string; paymentDate: string;
   createdAt: string; updatedAt?: string; cardNo?: string;
-  hasFaceEnrolled?: boolean; lastSyncedAt?: string; photoUrl?: string;
+  hasFaceEnrolled?: boolean; hasFingerprintEnrolled?: boolean; lastSyncedAt?: string; photoUrl?: string;
   renewalHistory?: RenewalEntry[];
   groupId?: string | null; primaryPayerId?: string | null;
+  hasAutoRenew?: boolean;
   enrolledBy?: string;
 }
 
@@ -143,11 +230,13 @@ function serialize(row: DBMember): Member {
     paymentDate: row.paymentDate,
     cardNo: row.cardNo ?? undefined,
     hasFaceEnrolled: row.hasFaceEnrolled,
+    hasFingerprintEnrolled: row.hasFingerprintEnrolled,
     lastSyncedAt: row.lastSyncedAt ?? undefined,
     photoUrl: row.photoUrl ?? undefined,
     renewalHistory: (row.renewalHistory as RenewalEntry[]) ?? [],
     groupId: row.groupId ?? null,
     primaryPayerId: row.primaryPayerId ?? null,
+    hasAutoRenew: Boolean(row.paystackSubscriptionCode),
     enrolledBy: row.enrolledBy ?? undefined,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : (row.updatedAt ?? undefined),
@@ -179,28 +268,28 @@ export async function checkSubscription(employeeNo: string) {
 
 /* ── Stats ──────────────────────────────────────────────────────────────── */
 router.get("/members/stats", async (_req: Request, res: Response) => {
-  const rows = await db.select({
-    endDate: membersTable.endDate,
-    createdAt: membersTable.createdAt,
-  }).from(membersTable);
   const now = new Date();
-  const thisMonth = now.toISOString().slice(0, 7);
-  const active = rows.filter((m) => !m.endDate || new Date(m.endDate) >= now).length;
+  const today = now.toISOString().slice(0, 10);
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const rows = await db.select({
+    total: sql<number>`count(*)`,
+    active: sql<number>`count(*) filter (where ${membersTable.endDate} = '' or ${membersTable.endDate} >= ${today})`,
+    newThisMonth: sql<number>`count(*) filter (where ${membersTable.createdAt} >= ${monthStart})`,
+  }).from(membersTable);
+  const total = Number(rows[0]?.total ?? 0);
+  const active = Number(rows[0]?.active ?? 0);
   res.json({
-    total: rows.length,
+    total,
     active,
-    expired: rows.length - active,
-    newThisMonth: rows.filter((m) => {
-      const createdAt = m.createdAt instanceof Date ? m.createdAt.toISOString() : String(m.createdAt);
-      return createdAt.startsWith(thisMonth);
-    }).length,
+    expired: total - active,
+    newThisMonth: Number(rows[0]?.newThisMonth ?? 0),
   });
 });
 
 /* ── Expired list ───────────────────────────────────────────────────────── */
 router.get("/members/expired", async (_req: Request, res: Response) => {
   const today = new Date().toISOString().slice(0, 10);
-  const rows = await db.select().from(membersTable).where(and(
+  const rows = await db.select(memberListSelection).from(membersTable).where(and(
     lt(membersTable.endDate, today),
     sql`${membersTable.endDate} <> ''`,
   ));
@@ -230,7 +319,7 @@ router.get("/members", async (req: Request, res: Response) => {
         })()
       : undefined,
   ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
-  const baseQuery = db.select().from(membersTable);
+  const baseQuery = db.select(memberListSelection).from(membersTable);
   const query = filters.length ? baseQuery.where(and(...filters)) : baseQuery;
   const requestedLimit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
   const rows = requestedLimit && requestedLimit > 0
@@ -253,7 +342,7 @@ router.get("/members", async (req: Request, res: Response) => {
 /* ── GET /members/groups — all linked groups (must be before /:id) ───────── */
 router.get("/members/groups", async (_req: Request, res: Response) => {
   try {
-    const allRows = await db.select().from(membersTable);
+    const allRows = await db.select(memberListSelection).from(membersTable);
     const allMembers = allRows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
     const groupIds = [...new Set(allMembers.filter((m) => m.groupId).map((m) => m.groupId as string))];
     const groups = groupIds.map((gid) => {
@@ -271,7 +360,7 @@ router.get("/members/groups", async (_req: Request, res: Response) => {
 /* ── GET /members/group/:groupId — members in a group (before /:id) ──────── */
 router.get("/members/group/:groupId", async (req: Request, res: Response) => {
   const gid = String(req.params.groupId);
-  const rows = await db.select().from(membersTable).where(eq(membersTable.groupId, gid));
+  const rows = await db.select(memberListSelection).from(membersTable).where(eq(membersTable.groupId, gid));
   const members = rows.map(serialize).map((m) => ({ ...m, computedStatus: computeStatus(m) }));
   res.json({ members, total: members.length });
 });
@@ -323,6 +412,17 @@ router.post("/members/:id/renew", requireMemberManagementWrite, async (req: Requ
   if (packageRows[0].frozen) return void res.status(409).json({ error: "This package is currently pending and cannot be selected" });
   const renewAuth = req.headers.authorization;
   const renewStaff = renewAuth?.startsWith("Bearer ") ? decodeToken(renewAuth.slice(7)) : null;
+
+  const subscriptionResult = await cancelSubscriptionBeforeRenewal(
+    row,
+    String(packageName),
+    packageRows[0].packageType,
+  );
+  if (subscriptionResult.warning) {
+    return void res.status(409).json({
+      error: `Renewal was not applied because the existing auto-renew subscription could not be cancelled. ${subscriptionResult.warning}`,
+    });
+  }
 
   const activated = await activateMembership(row.id, {
     packageName: String(packageName),
@@ -431,15 +531,21 @@ router.post("/members", async (req: Request, res: Response) => {
     if (dateOfBirth !== undefined) patch.dateOfBirth = String(dateOfBirth);
     if (photoUrl) { patch.photoUrl = photoUrl; patch.hasFaceEnrolled = true; }
 
-    // ── Subscription guard: cancel old Paystack subscription if package changed ──
-    let subscriptionWarning: string | undefined;
+    // Package changes must fail closed when an attached recurring plan cannot
+    // be canceled. Clearing the local code without Paystack confirmation would
+    // leave the customer charged while future webhook renewals are ignored.
     const newPkg = packageName !== undefined ? String(packageName) : undefined;
-    if (newPkg !== undefined && newPkg !== existing[0].packageName && existing[0].paystackSubscriptionCode) {
-      const result = await maybeCancelOldSubscription(existing[0], newPkg);
-      if (result.warning) subscriptionWarning = result.warning;
-      // Always clear the subscription codes from the DB so billing stops
-      patch.paystackSubscriptionCode = null;
-      patch.paystackPlanCode = null;
+    if (newPkg !== undefined && newPkg !== existing[0].packageName) {
+      const subscriptionResult = await cancelSubscriptionBeforeRenewal(
+        existing[0],
+        newPkg,
+        await packageTypeForName(newPkg),
+      );
+      if (subscriptionResult.warning) {
+        return void res.status(409).json({
+          error: `Member was not updated because the existing auto-renew subscription could not be cancelled. ${subscriptionResult.warning}`,
+        });
+      }
     }
 
     await db.update(membersTable).set(patch).where(eq(membersTable.id, existing[0].id));
@@ -447,7 +553,6 @@ router.post("/members", async (req: Request, res: Response) => {
     return void res.json({
       success: true, created: false, cloudinaryUploaded: !!photoUrl,
       member: { ...m, computedStatus: computeStatus(m) },
-      ...(subscriptionWarning ? { subscriptionWarning } : {}),
     });
   }
 
@@ -534,24 +639,25 @@ router.put("/members/:id", requireMemberUpdate, async (req: Request, res: Respon
     if (req.body[k] !== undefined) patch[k] = (k === "paymentAmount" || k === "registrationFeeCharged") ? String(req.body[k]) : req.body[k];
   }
 
-  // ── Subscription guard: cancel old Paystack subscription if package changed ──
-  let subscriptionWarning: string | undefined;
+  // Package changes must fail closed: a local code must never be cleared while
+  // Paystack still owns a live recurring subscription.
   const newPkg = req.body.packageName !== undefined ? String(req.body.packageName) : undefined;
-  if (newPkg !== undefined && newPkg !== row.packageName && row.paystackSubscriptionCode) {
-    const result = await maybeCancelOldSubscription(row, newPkg);
-    if (result.warning) subscriptionWarning = result.warning;
-    // Always clear subscription codes so billing stops regardless of Paystack API outcome
-    patch.paystackSubscriptionCode = null;
-    patch.paystackPlanCode = null;
+  if (newPkg !== undefined && newPkg !== row.packageName) {
+    const subscriptionResult = await cancelSubscriptionBeforeRenewal(
+      row,
+      newPkg,
+      await packageTypeForName(newPkg),
+    );
+    if (subscriptionResult.warning) {
+      return void res.status(409).json({
+        error: `Member was not updated because the existing auto-renew subscription could not be cancelled. ${subscriptionResult.warning}`,
+      });
+    }
   }
 
   await db.update(membersTable).set(patch).where(eq(membersTable.id, row.id));
   const m = serialize((await db.select().from(membersTable).where(eq(membersTable.id, row.id)).limit(1))[0]);
-  res.json({
-    success: true,
-    member: { ...m, computedStatus: computeStatus(m) },
-    ...(subscriptionWarning ? { subscriptionWarning } : {}),
-  });
+  res.json({ success: true, member: { ...m, computedStatus: computeStatus(m) } });
 });
 
 /* ── Bulk delete by filter ──────────────────────────────────────────────── */
