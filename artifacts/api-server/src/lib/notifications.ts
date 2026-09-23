@@ -51,7 +51,7 @@ export interface RenewalMember {
   phone: string;
   email: string;
   packageName: string;
-  startDate: string;
+  startDate?: string;
   endDate: string;
 }
 
@@ -62,6 +62,11 @@ export interface RenewalResult {
   emailError?: string;
   smsOk?: boolean;
   smsError?: string;
+}
+
+export interface NotificationIdempotencyKeys {
+  email?: string;
+  sms?: string;
 }
 
 /* ── Core helper ──────────────────────────────────────────────────────────── */
@@ -93,7 +98,8 @@ export async function sendRenewalReminder(
   member: RenewalMember,
   channels: ("email" | "sms")[],
   emailSubject: string,
-  emailBody: string
+  emailBody: string,
+  options: { idempotencyKeys?: NotificationIdempotencyKeys } = {},
 ): Promise<RenewalResult> {
   let emailOk: boolean | undefined;
   let emailError: string | undefined;
@@ -108,7 +114,12 @@ export async function sendRenewalReminder(
       emailError = "Email not configured";
     } else {
       try {
-        await sendEmail(member.email, emailSubject, emailBody);
+        await sendEmail(
+          member.email,
+          emailSubject,
+          emailBody,
+          options.idempotencyKeys?.email,
+        );
         emailOk = true;
       } catch (e) {
         emailError = (e as Error).message;
@@ -136,7 +147,12 @@ export async function sendRenewalReminder(
           ? emailBody.trim()
           : `Hi ${member.name || "Member"}, your ${member.packageName || "membership"} at ${gymName} expires on ${expDate} (${Math.max(days, 0)} day(s) left). Please renew to keep your access.`;
 
-      const result = await sendSms(member.phone, smsBody, senderId);
+      const result = await sendSms(
+        member.phone,
+        smsBody,
+        senderId,
+        options.idempotencyKeys?.sms,
+      );
       smsOk = result.ok;
       smsError = result.error;
     }

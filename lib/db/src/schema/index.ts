@@ -10,3 +10,4 @@ export * from "./settings.js";
 export * from "./paystack-orders.js";
 export * from "./staff-alerts.js";
 export * from "./local-sync-history.js";
+export * from "./promo-delivery.js";

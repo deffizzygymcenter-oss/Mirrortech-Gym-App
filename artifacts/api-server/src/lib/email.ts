@@ -53,6 +53,7 @@ async function sendBrevoEmail(opts: {
   to: string;
   subject: string;
   text: string;
+  idempotencyKey?: string;
   attachments?: BrevoAttachment[];
 }): Promise<void> {
   if (!outboundMessagesEnabled()) {
@@ -77,18 +78,32 @@ async function sendBrevoEmail(opts: {
       "api-key": apiKey,
       "Content-Type": "application/json",
       Accept: "application/json",
+      ...(opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : {}),
     },
     body: JSON.stringify(body),
   });
 
   if (!res.ok) {
     const detail = await res.text().catch(() => `HTTP ${res.status}`);
+    if (opts.idempotencyKey) {
+      try {
+        const error = JSON.parse(detail) as { code?: string };
+        if (error.code === "duplicate_parameter") return;
+      } catch {
+        // Keep the original provider error for non-JSON responses.
+      }
+    }
     throw new Error(`Brevo API error ${res.status}: ${detail}`);
   }
 }
 
-export async function sendEmail(to: string, subject: string, text: string): Promise<void> {
-  await sendBrevoEmail({ to, subject, text });
+export async function sendEmail(
+  to: string,
+  subject: string,
+  text: string,
+  idempotencyKey?: string,
+): Promise<void> {
+  await sendBrevoEmail({ to, subject, text, idempotencyKey });
 }
 
 export async function sendTermsAcceptedEmail(member: {

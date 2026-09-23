@@ -50,7 +50,8 @@ export function isSmsConfigured(): boolean {
 export async function sendSms(
   phone: string,
   message: string,
-  sender = process.env.ARKESEL_SENDER_ID || "Deffizzy"
+  sender = process.env.ARKESEL_SENDER_ID || "Deffizzy",
+  idempotencyKey?: string,
 ): Promise<SmsResult> {
   if (!outboundMessagesEnabled()) {
     return { ok: false, error: "Outbound SMS is disabled in this environment" };
@@ -71,6 +72,7 @@ export async function sendSms(
       headers: {
         "api-key": apiKey,
         "Content-Type": "application/json",
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
       },
       body: JSON.stringify({
         sender,

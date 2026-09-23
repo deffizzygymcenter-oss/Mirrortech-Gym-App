@@ -9,6 +9,16 @@ import * as schema from "./schema/index.js";
 
 const { Pool } = pg;
 
+function positiveIntegerFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`${name} must be a positive integer; received "${raw}"`);
+  }
+  return parsed;
+}
+
 // Some Windows machines have a broken/unreachable IPv6 route while IPv4
 // works fine. Node's default DNS result order can pick the IPv6 address
 // first for dual-stack hosts (like Neon's pooler endpoint), causing
@@ -47,6 +57,12 @@ function createDb() {
   const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: { rejectUnauthorized: false },
+    // Keep a small, bounded pool per Render instance. These can be lowered
+    // further when using a provider with a strict connection allowance.
+    max: positiveIntegerFromEnv("DB_POOL_MAX", 10),
+    idleTimeoutMillis: positiveIntegerFromEnv("DB_POOL_IDLE_TIMEOUT_MS", 30_000),
+    connectionTimeoutMillis: positiveIntegerFromEnv("DB_POOL_CONNECTION_TIMEOUT_MS", 10_000),
+    keepAlive: true,
     // Supabase session-pooler connections may omit public from their default
     // search path. Neon rejects this startup option, so scope it to Supabase.
     ...(usesSupabasePooler ? { options: "-c search_path=public" } : {}),
@@ -55,6 +71,13 @@ function createDb() {
 }
 
 const { pool, db } = createDb();
+
+/** Create a Drizzle handle pinned to an existing pool client.
+ * Useful for isolated transactional tests that need a session-specific
+ * search_path without changing the application's shared pool. */
+export function createDbForClient(client: pg.PoolClient) {
+  return drizzle(client, { schema });
+}
 
 /** Idempotent column patches — run before Drizzle migrations on every boot.
  *  ADD COLUMN IF NOT EXISTS is safe to re-run and fixes schema drift on any
@@ -173,6 +196,39 @@ async function runSchemaPatches(): Promise<void> {
       error text
     )`,
     `CREATE INDEX IF NOT EXISTS local_sync_history_started_at_idx ON local_sync_history (started_at DESC)`,
+    // 2026-09-21: durable scheduled promo run and per-member delivery state
+    `CREATE TABLE IF NOT EXISTS promo_runs (
+      id text PRIMARY KEY,
+      run_key text NOT NULL UNIQUE,
+      scheduled_at timestamptz NOT NULL,
+      audience text NOT NULL,
+      channels jsonb NOT NULL DEFAULT '[]',
+      subject text NOT NULL,
+      message text NOT NULL,
+      status text NOT NULL DEFAULT 'running',
+      sent integer NOT NULL DEFAULT 0,
+      failed integer NOT NULL DEFAULT 0,
+      skipped integer NOT NULL DEFAULT 0,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      completed_at timestamptz
+    )`,
+    `CREATE TABLE IF NOT EXISTS promo_deliveries (
+      id text PRIMARY KEY,
+      run_id text NOT NULL,
+      member_id text NOT NULL,
+      status text NOT NULL DEFAULT 'pending',
+      email_sent boolean NOT NULL DEFAULT false,
+      sms_sent boolean NOT NULL DEFAULT false,
+      attempts integer NOT NULL DEFAULT 0,
+      last_error text,
+      lease_until timestamptz,
+      sent_at timestamptz,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS promo_deliveries_run_member_idx
+      ON promo_deliveries (run_id, member_id)`,
+    `CREATE INDEX IF NOT EXISTS promo_runs_completed_at_idx
+      ON promo_runs (completed_at)`,
   ];
   for (const sql of patches) {
     await pool.query(sql);
