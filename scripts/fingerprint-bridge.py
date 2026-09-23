@@ -41,10 +41,14 @@ ALLOWED_ORIGINS = {
         "FINGERPRINT_BRIDGE_ALLOWED_ORIGINS",
         "http://localhost:3000,http://127.0.0.1:3000,"
         "https://deffizzygym.com,https://www.deffizzygym.com,"
-        "https://mirrortech-gym-app.vercel.app",
+        "https://mirrortech-gym-app.vercel.app,https://gym-app.vercel.app",
     ).split(",")
     if origin.strip()
 }
+ALLOWED_ORIGINS.update({
+    "https://mirrortech-gym-app.vercel.app",
+    "https://gym-app.vercel.app",
+})
 
 CAPTURE_LOCK = threading.Lock()
 SDK_LOCK = threading.Lock()
