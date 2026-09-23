@@ -1,3 +1,928 @@
+import { Router, type IRouter, type Request, type Response } from "express";
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { HikvisionClient } from "../lib/hikvision.js";
+import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
+import { decodeToken, isLocalSyncRole, isFrontDeskRole, type TokenPayload } from "../lib/auth.js";
+import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
+import {
+  db,
+  membersTable,
+  devicesTable,
+  attendanceTable,
+  localSyncHistoryTable,
+  type LocalSyncFailure,
+  and,
+  desc,
+  eq,
+  sql,
+} from "@workspace/db";
+
+/**
+ * Per-device mutex: prevents concurrent ISAPI calls to the same device.
+ * DS-K1T terminals have a very small connection pool; simultaneous requests
+ * (e.g. status poll + alerts poll arriving at the same time) can crash the
+ * device. Any call that wants the device lock must go through withDeviceLock().
+ */
+const deviceLocks = new Map<string, Promise<void>>();
+
+async function withDeviceLock<T>(deviceId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = deviceLocks.get(deviceId) ?? Promise.resolve();
+  let releaseLock!: () => void;
+  const next = new Promise<void>((resolve) => { releaseLock = resolve; });
+  deviceLocks.set(deviceId, prev.then(() => next));
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    releaseLock();
+    // Clean up the map entry once nothing is waiting
+    if (deviceLocks.get(deviceId) === next) deviceLocks.delete(deviceId);
+  }
+}
+
+import multer from "multer";
+
+const FACES_DIR = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../data/faces",
+);
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
+async function readAllMembers(): Promise<Record<string, unknown>[]> {
+  try {
+    const rows = await db.select().from(membersTable);
+    return rows.map((r) => ({
+      ...r,
+      paymentAmount: Number(r.paymentAmount ?? 0),
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : (r.updatedAt ?? null),
+    })) as unknown as Record<string, unknown>[];
+  } catch { return []; }
+}
+
+async function patchMember(employeeNo: string, fields: Record<string, unknown>): Promise<void> {
+  try {
+    const patch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(fields)) {
+      if (k === "paymentAmount") patch[k] = String(v);
+      else if (k === "updatedAt" || k === "lastSyncedAt") patch[k] = v;
+      else patch[k] = v;
+    }
+    await db.update(membersTable).set(patch).where(eq(membersTable.employeeNo, employeeNo));
+  } catch { /* non-fatal */ }
+}
+
+interface Device {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  protocol: "http" | "https";
+  location: string;
+  localIp?: string | null;
+  localPort?: number | null;
+  addedAt: string;
+}
+
+async function loadDevices(): Promise<Device[]> {
+  try {
+    const rows = await db.select().from(devicesTable);
+    return rows.map((r) => ({
+      id: r.id, name: r.name, host: r.host,
+      port: r.port ?? 80, username: r.username, password: r.password,
+      protocol: (r.protocol as "http" | "https") ?? "http",
+      location: r.location ?? "Main Entrance",
+      localIp: r.localIp ?? undefined,
+      localPort: r.localPort ?? undefined,
+      addedAt: r.addedAt instanceof Date ? r.addedAt.toISOString() : String(r.addedAt ?? new Date().toISOString()),
+    }));
+  } catch { return []; }
+}
+
+async function saveDevice(device: Device): Promise<void> {
+  await db.insert(devicesTable).values({
+    id: device.id, name: device.name, host: device.host, port: device.port,
+    username: device.username, password: device.password,
+    protocol: device.protocol, location: device.location,
+    localIp: device.localIp,
+    localPort: device.localPort,
+  }).onConflictDoUpdate({ target: devicesTable.id, set: {
+    name: device.name, host: device.host, port: device.port,
+    username: device.username, password: device.password,
+    protocol: device.protocol, location: device.location,
+    localIp: device.localIp,
+    localPort: device.localPort,
+  }});
+}
+
+async function deleteDevice(id: string): Promise<void> {
+  await db.delete(devicesTable).where(eq(devicesTable.id, id));
+}
+
+export function runtimeDevice(device: Device): Device {
+  if (process.env.HIKVISION_LOCAL_MODE !== "true") return device;
+
+  const localIp = device.localIp?.trim();
+  if (!localIp) {
+    throw new Error("This device has no local LAN IP configured");
+  }
+
+  return {
+    ...device,
+    host: localIp,
+    port: Number(process.env.HIKVISION_LOCAL_PORT) || device.localPort || device.port || 80,
+    protocol: "http",
+  };
+}
+
+async function getClient(deviceId: string | string[]): Promise<{ client: HikvisionClient; device: Device }> {
+  const devices = await loadDevices();
+  const id = Array.isArray(deviceId) ? deviceId[0] : deviceId;
+  const device = devices.find((d) => d.id === id);
+  if (!device) throw new Error("Device not found");
+  const target = runtimeDevice(device);
+  await validateNetworkUrl(`${target.protocol}://${target.host}:${target.port}`);
+  return { client: new HikvisionClient(target), device: target };
+}
+
+function requireLocalSyncUser(req: Request, res: Response): TokenPayload | null {
+  if (process.env.LOCAL_SYNC_ONLY !== "true") {
+    res.status(404).json({ error: "Local sync mode is not enabled" });
+    return null;
+  }
+
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Local sync login required" });
+    return null;
+  }
+
+  const payload = decodeToken(auth.slice(7));
+  if (!payload || !isLocalSyncRole(payload.role)) {
+    res.status(403).json({ error: "Only cashier and front desk accounts can use local sync" });
+    return null;
+  }
+
+  return payload;
+}
+
+function requireStaffUser(req: Request, res: Response): TokenPayload | null {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Staff login required" });
+    return null;
+  }
+
+  const payload = decodeToken(auth.slice(7));
+  if (!payload) {
+    res.status(403).json({ error: "Staff access required" });
+    return null;
+  }
+  if (payload.role !== "admin" && payload.role !== "manager" && !isFrontDeskRole(payload.role)) {
+    res.status(403).json({ error: "Staff access required" });
+    return null;
+  }
+  return payload;
+}
+
+function requireAdmin(req: Request, res: Response): boolean {
+  const auth = req.headers.authorization;
+  if (!auth?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Admin login required" });
+    return false;
+  }
+  const payload = decodeToken(auth.slice(7));
+  if (!payload || payload.role !== "admin") {
+    res.status(403).json({ error: "Admin access required" });
+    return false;
+  }
+  return true;
+}
+
+// Extract a human-readable error message from a non-200 Hikvision ISAPI
+// response so real device rejections (e.g. "employeeNoNotExist",
+// "notSupport", "SubpicAnalysisModelingError" for an undetectable face) are
+// surfaced to the caller instead of silently reported as a generic failure.
+function describeHikError(res: { status: number; data: Record<string, unknown> }): string {
+  const d = res.data || {};
+  const errorMsg = (d.errorMsg as string) || (d.subStatusCode as string) || (d.statusString as string);
+  return errorMsg ? `HTTP ${res.status}: ${errorMsg}` : `HTTP ${res.status}`;
+}
+
+const MAX_FINGERPRINT_TEMPLATE_BYTES = 16 * 1024;
+
+export function validateFingerprintTemplate(templateBase64: unknown): { valid: true; value: string } | { valid: false; error: string } {
+  if (typeof templateBase64 !== "string" || templateBase64.length === 0) {
+    return { valid: false, error: "templateBase64 is required" };
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(templateBase64) || templateBase64.length % 4 !== 0) {
+    return { valid: false, error: "Fingerprint template must be valid base64" };
+  }
+  const bytes = Buffer.from(templateBase64, "base64");
+  if (bytes.length === 0 || bytes.length > MAX_FINGERPRINT_TEMPLATE_BYTES) {
+    return { valid: false, error: `Fingerprint template must be between 1 and ${MAX_FINGERPRINT_TEMPLATE_BYTES} bytes` };
+  }
+  if (bytes.toString("base64") !== templateBase64) {
+    return { valid: false, error: "Fingerprint template must use canonical base64 encoding" };
+  }
+  return { valid: true, value: templateBase64 };
+}
+
+function paramStr(p: string | string[]): string {
+  return Array.isArray(p) ? p[0] : p;
+}
+
+/**
+ * Fetch a remote image (e.g. a Cloudinary photoUrl) and return it as a base64
+ * string, so it can be pushed as a face template even when no local disk
+ * cache or request-body photo is available.
+ */
+async function fetchPhotoAsBase64(url: string): Promise<string | undefined> {
+  try {
+    const safeUrl = await validateNetworkUrl(url, [
+      "res.cloudinary.com",
+      "cloudinary.com",
+      ...(process.env.PHOTO_ALLOWED_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
+    ]);
+    const res = await fetch(safeUrl, { redirect: "error" });
+    if (!res.ok) return undefined;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.toString("base64");
+  } catch {
+    return undefined;
+  }
+}
+
+const SCRIPT_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../scripts/discover-hikvision.mjs",
+);
+
+/**
+ * One-time startup migration: if data/devices.json has entries that are NOT
+ * yet in the Neon devicesTable, import them now.  This handles the transition
+ * from the old JSON-file storage to the current Neon-backed storage without
+ * requiring manual re-registration.
+ */
+export async function migrateDevicesFromJson(): Promise<void> {
+  const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../data");
+  const jsonPath = path.join(DATA_DIR, "devices.json");
+  if (!fs.existsSync(jsonPath)) return;
+  let legacy: Device[] = [];
+  try {
+    const raw = fs.readFileSync(jsonPath, "utf8").trim();
+    if (!raw || raw === "[]") return;
+    legacy = JSON.parse(raw) as Device[];
+    if (!Array.isArray(legacy) || !legacy.length) return;
+  } catch { return; }
+
+  const existing = await loadDevices().catch(() => [] as Device[]);
+  const existingIds = new Set(existing.map((d) => d.id));
+
+  let imported = 0;
+  for (const d of legacy) {
+    if (!d.id || !d.host || !d.username || !d.password) continue;
+    if (existingIds.has(d.id)) continue;
+    try {
+      await saveDevice({
+        id: d.id,
+        name: d.name || "Hikvision Device",
+        host: d.host,
+        port: d.port ?? 80,
+        username: d.username,
+        password: d.password,
+        protocol: d.protocol ?? "http",
+        location: d.location ?? "Main Entrance",
+        localIp: d.localIp,
+        localPort: d.localPort,
+        addedAt: d.addedAt ?? new Date().toISOString(),
+      });
+      imported++;
+    } catch { /* skip invalid entries */ }
+  }
+
+  if (imported > 0) {
+    console.log(`[hikvision] Migrated ${imported} device(s) from data/devices.json → Neon DB`);
+    // Blank the JSON so future boots skip it cleanly
+    fs.writeFileSync(jsonPath, "[]");
+  }
+}
+
+const router: IRouter = Router();
+router.use((req, res, next) => {
+  if (req.originalUrl.split("?")[0].includes("/local-sync/")) {
+    if (process.env.LOCAL_SYNC_ONLY !== "true") {
+      res.status(404).json({ error: "Local sync mode is not enabled" });
+      return;
+    }
+    if (!requireLocalSyncUser(req, res)) return;
+    next();
+    return;
+  }
+  if (
+      /^\/api\/hik\/members\/[^/]+\/(?:sync-status|fingerprint-to-devices)$/.test(req.originalUrl.split("?")[0])) {
+    next();
+    return;
+  }
+  if (req.path.startsWith("/hik/devices")) {
+    requireAdminGuard(req, res, next);
+    return;
+  }
+  requireStaff(req, res, next);
+});
+
+/* ── Discovery script download ─────────────────────────────────────────────── */
+function serveDiscoveryScript(_req: Request, res: Response): void {
+  try {
+    if (!fs.existsSync(SCRIPT_PATH)) {
+      res.status(404).json({ error: "Discovery script not found" });
+      return;
+    }
+    res.setHeader("Content-Type", "application/javascript");
+    res.setHeader("Content-Disposition", 'attachment; filename="discover-hikvision.mjs"');
+    res.send(fs.readFileSync(SCRIPT_PATH, "utf8"));
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+}
+
+router.get("/hik/discover-script", serveDiscoveryScript);
+router.get("/discover-script", serveDiscoveryScript);
+
+router.get("/hik/devices", async (_req: Request, res: Response) => {
+  const devices = (await loadDevices()).map((d) => ({ ...d, password: "***" }));
+  res.json({ devices });
+});
+
+router.post("/hik/devices", async (req: Request, res: Response) => {
+  const { name, host, port, username, password, protocol, location } = req.body;
+  if (!host || !username || !password) {
+    return void res
+      .status(400)
+      .json({ error: "host, username, and password are required" });
+  }
+  const normalizedHost = String(host).trim().toLowerCase();
+  try {
+    await validateNetworkUrl(`${protocol === "https" ? "https" : "http"}://${normalizedHost}:${Number(port) || 80}`);
+  } catch {
+    return void res.status(400).json({ error: "Device host is not an allowed network destination" });
+  }
+  const device: Device = {
+    id: `dev_${Date.now()}`,
+    name: name || `Device @ ${host}`,
+    host,
+    port: parseInt(port) || 80,
+    username,
+    password,
+    protocol: protocol || "http",
+    location: location || "Main Entrance",
+    ...(req.body.localIp ? { localIp: String(req.body.localIp) } : {}),
+      ...(req.body.localPort ? { localPort: Number(req.body.localPort) } : {}),
+    addedAt: new Date().toISOString(),
+  };
+  await saveDevice(device);
+  res.json({ success: true, device: { ...device, password: "***" } });
+});
+
+router.put("/hik/devices/:id", async (req: Request, res: Response): Promise<void> => {
+  if (!requireAdmin(req, res)) return;
+  const id = paramStr(req.params.id);
+  const devices = await loadDevices();
+  const existing = devices.find((device) => device.id === id);
+  if (!existing) {
+    res.status(404).json({ error: "Device not found" });
+    return;
+  }
+
+  const host = req.body?.host == null ? existing.host : String(req.body.host).trim();
+  const port = req.body?.port == null || req.body.port === "" ? existing.port : Number(req.body.port);
+  const protocol = req.body?.protocol == null ? existing.protocol : String(req.body.protocol).toLowerCase();
+  const username = req.body?.username == null || String(req.body.username).trim() === ""
+    ? existing.username
+    : String(req.body.username).trim();
+  const password = req.body?.password == null || String(req.body.password) === ""
+    ? existing.password
+    : String(req.body.password);
+
+  if (!host) {
+    res.status(400).json({ error: "host is required" });
+    return;
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    res.status(400).json({ error: "port must be an integer between 1 and 65535" });
+    return;
+  }
+  if (protocol !== "http" && protocol !== "https") {
+    res.status(400).json({ error: "protocol must be http or https" });
+    return;
+  }
+  try {
+    await validateNetworkUrl(`${protocol}://${host}:${port}`);
+  } catch {
+    res.status(400).json({ error: "Device host is not an allowed network destination" });
+    return;
+  }
+
+  const updated: Device = {
+    ...existing,
+    host,
+    port,
+    protocol,
+    username,
+    password,
+  };
+  await saveDevice(updated);
+  res.json({
+    success: true,
+    device: {
+      id: updated.id,
+      name: updated.name,
+      host: updated.host,
+      port: updated.port,
+      username: updated.username,
+      protocol: updated.protocol,
+      location: updated.location,
+      localIp: updated.localIp,
+      localPort: updated.localPort,
+      addedAt: updated.addedAt,
+    },
+  });
+});
+
+router.put("/hik/devices/:id/local-network", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const id = paramStr(req.params.id);
+  const devices = await loadDevices();
+  const existing = devices.find((device) => device.id === id);
+  if (!existing) {
+    res.status(404).json({ error: "Device not found" });
+    return;
+  }
+
+  const rawIp = req.body?.localIp;
+  const rawPort = req.body?.localPort;
+  const localIp = rawIp == null || String(rawIp).trim() === "" ? null : String(rawIp).trim();
+  const localPort = rawPort == null || rawPort === "" ? null : Number(rawPort);
+
+  if (localPort !== null && (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535)) {
+    res.status(400).json({ error: "localPort must be an integer between 1 and 65535" });
+    return;
+  }
+
+  const updated: Device = {
+    ...existing,
+    localIp,
+    localPort,
+  };
+  await saveDevice(updated);
+  res.json({
+    success: true,
+    device: {
+      id: updated.id,
+      name: updated.name,
+      host: updated.host,
+      port: updated.port,
+      username: updated.username,
+      protocol: updated.protocol,
+      location: updated.location,
+      localIp: updated.localIp,
+      localPort: updated.localPort,
+      addedAt: updated.addedAt,
+    },
+  });
+});
+
+router.delete("/hik/devices/:id", async (req: Request, res: Response) => {
+  const devices = await loadDevices();
+  const exists = devices.find((d) => d.id === paramStr(req.params.id));
+  if (!exists)
+    return void res.status(404).json({ error: "Device not found" });
+  await deleteDevice(paramStr(req.params.id));
+  res.json({ success: true });
+});
+
+router.get("/hik/devices/:id/status", async (req: Request, res: Response) => {
+  const id = paramStr(req.params.id);
+  try {
+    await withDeviceLock(id, async () => {
+      const { client, device } = await getClient(id);
+      const info = await client.getDeviceInfo();
+      const online = info.status === 200;
+      const di = info.data?.DeviceInfo as Record<string, unknown> | undefined;
+      res.json({
+        online,
+        deviceName: (di?.deviceName as string) || device.name,
+        model: (di?.model as string) || "Unknown",
+        firmware: (di?.firmwareVersion as string) || "Unknown",
+        serialNo: (di?.serialNumber as string) || "Unknown",
+        location: device.location,
+      });
+    });
+  } catch (err) {
+    res.json({ online: false, error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/cards", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const page = parseInt((req.query.page as string) || "1");
+    const pageSize = parseInt((req.query.pageSize as string) || "20");
+    const result = await client.searchCards(
+      page,
+      pageSize,
+      (req.query.employeeNo as string) || "",
+    );
+    const search = result.data?.CardInfoSearch as Record<string, unknown> | undefined;
+    const cards = (search?.CardInfo as unknown[]) || [];
+    const total = (search?.totalMatches as number) || 0;
+    res.json({ cards, total, page, pageSize });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/cards/export", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const cards = await client.getAllCards();
+    if (req.query.format === "csv") {
+      const header = "employeeNo,cardNo,cardType,startDate,endDate\n";
+      const rows = (cards as Record<string, unknown>[])
+        .map(
+          (c) =>
+            `${c.employeeNo},${c.cardNo},${c.cardType || "normalCard"},${c.startDate || ""},${c.endDate || ""}`,
+        )
+        .join("\n");
+      res.setHeader("Content-Type", "text/csv");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="hikvision_cards.csv"',
+      );
+      return void res.send(header + rows);
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader(
+      "Content-Disposition",
+      'attachment; filename="hikvision_cards.json"',
+    );
+    res.json({ cards, exportedAt: new Date().toISOString(), total: cards.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/cards", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const { employeeNo, cardNo, cardType, startDate, endDate } = req.body;
+    if (!employeeNo || !cardNo) {
+      return void res
+        .status(400)
+        .json({ error: "employeeNo and cardNo are required" });
+    }
+    const result = await client.addCard({
+      employeeNo,
+      cardNo,
+      cardType: cardType || "normalCard",
+      leaderCard: "0",
+      startDate:
+        startDate || new Date().toISOString().split("T")[0],
+      endDate:
+        endDate ||
+        new Date(Date.now() + 31536000000).toISOString().split("T")[0],
+    });
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/cards/import", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const { cards } = req.body;
+    if (!Array.isArray(cards) || !cards.length) {
+      return void res
+        .status(400)
+        .json({ error: "cards array is required" });
+    }
+    const results = { success: 0, failed: 0, errors: [] as unknown[] };
+    for (const card of cards) {
+      try {
+        const r = await client.addCard({
+          employeeNo: card.employeeNo,
+          cardNo: card.cardNo,
+          cardType: card.cardType || "normalCard",
+          leaderCard: "0",
+          startDate:
+            card.startDate || new Date().toISOString().split("T")[0],
+          endDate:
+            card.endDate ||
+            new Date(Date.now() + 31536000000).toISOString().split("T")[0],
+        });
+        if (r.status === 200) results.success++;
+        else {
+          results.failed++;
+          results.errors.push({ card: card.cardNo, error: r.raw });
+        }
+      } catch (e) {
+        results.failed++;
+        results.errors.push({ card: card.cardNo, error: (e as Error).message });
+      }
+    }
+    res.json(results);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/* ── Debug: return raw user + face records from device (first 3 only) ───── */
+router.get("/hik/devices/:id/debug-users", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    // Single small page — avoids paginating all 450 members through ngrok
+    const res1 = await client.searchUsers(1, 3);
+    const search = res1.data?.UserInfoSearch as Record<string, unknown> | undefined;
+    const sampleUsers = (search?.UserInfo ?? []) as unknown[];
+    const totalMatches = search?.totalMatches ?? 0;
+
+    // Quick face search for first employee only (if any)
+    let facesSample: unknown = null;
+    const firstUser = sampleUsers[0] as Record<string, unknown> | undefined;
+    if (firstUser?.employeeNo) {
+      try {
+        const faceRes = await client.searchFaces(String(firstUser.employeeNo), "1");
+        facesSample = faceRes.data;
+      } catch { /* ignore */ }
+    }
+
+    res.json({ totalMatches, sampleUsers, facesSample });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/import-members", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+
+    const [users, cards] = await Promise.all([
+      client.getAllUsers() as Promise<Record<string, unknown>[]>,
+      client.getAllCards() as Promise<Record<string, unknown>[]>,
+    ]);
+
+    const cardsByEmployeeNo = new Map<string, Record<string, unknown>>();
+    for (const card of cards) {
+      const no = String(card.employeeNo ?? "");
+      if (no && !cardsByEmployeeNo.has(no)) cardsByEmployeeNo.set(no, card);
+    }
+
+    // Users list is the source of truth for who exists on the device;
+    // fall back to card records for anyone with a card but no UserInfo entry.
+    const byEmployeeNo = new Map<string, Record<string, unknown>>();
+    for (const user of users) {
+      const no = String(user.employeeNo ?? "");
+      if (no) byEmployeeNo.set(no, user);
+    }
+    for (const [no, card] of cardsByEmployeeNo) {
+      if (!byEmployeeNo.has(no)) byEmployeeNo.set(no, card);
+    }
+
+    const existingRows = await db
+      .select({ employeeNo: membersTable.employeeNo })
+      .from(membersTable);
+    const existing = new Set(existingRows.map((r) => r.employeeNo));
+
+    const results: {
+      imported: number;
+      skipped: number;
+      failed: number;
+      importedMembers: { employeeNo: string; name: string }[];
+      errors: { employeeNo: string; error: string }[];
+    } = { imported: 0, skipped: 0, failed: 0, importedMembers: [], errors: [] };
+
+    // Log the first raw user record so we can inspect the device's date format
+    const firstEntry = [...byEmployeeNo.entries()][0];
+    if (firstEntry) {
+      console.log("[import-members] RAW DEVICE RECORD SAMPLE:", JSON.stringify(firstEntry[1], null, 2));
+    }
+
+    for (const [employeeNo, record] of byEmployeeNo) {
+      if (!employeeNo || existing.has(employeeNo)) {
+        results.skipped++;
+        continue;
+      }
+      const card = cardsByEmployeeNo.get(employeeNo);
+      const name = String(record.name ?? "") || `Member ${employeeNo}`;
+
+      // Do NOT import dates from the device — device dates were previously
+      // corrupted by the app writing today→today+1yr as defaults during sync.
+      // Membership dates must be set manually in the app after import.
+      const startDate = "";
+      const endDate   = "";
+
+      try {
+        await db.insert(membersTable).values({
+          id: crypto.randomUUID(),
+          employeeNo,
+          name,
+          cardNo: card?.cardNo ? String(card.cardNo) : null,
+          credentialType: "card",
+          hasFaceEnrolled: false,
+          startDate: startDate || "",
+          endDate: endDate || "",
+        });
+        existing.add(employeeNo);
+        results.imported++;
+        results.importedMembers.push({ employeeNo, name });
+      } catch (e) {
+        results.failed++;
+        // Expose the real PostgreSQL error, not just the Drizzle wrapper
+        const cause = (e as { cause?: { message?: string } })?.cause?.message;
+        results.errors.push({ employeeNo, error: cause ?? (e as Error).message });
+      }
+    }
+
+    res.json(results);
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.delete("/hik/devices/:id/cards/:cardNo", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.deleteCard(paramStr(req.params.cardNo));
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/door/:doorNo/unlock", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.unlockDoor(
+      parseInt(paramStr(req.params.doorNo)),
+    );
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/door/:doorNo/lock", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.lockDoor(
+      parseInt(paramStr(req.params.doorNo)),
+    );
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/lockdown", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.lockdownAll();
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.post("/hik/devices/:id/normalmode", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.normalMode(1);
+    res.json({ success: result.status === 200, result: result.data });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/debug-search", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const userRes = await client.searchUsers(1, 5);
+    const cardRes = await client.searchCards(1, 5);
+    res.json({ userRaw: userRes.raw, userStatus: userRes.status, cardRaw: cardRes.raw, cardStatus: cardRes.status });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+/** Raw event search debug — returns the full device response so we can see
+ *  what field names / structure the firmware actually uses. */
+router.get("/hik/devices/:id/debug-events", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const now = new Date();
+    const hoursBack = parseInt((req.query.hours as string) || "72", 10);
+    const start = new Date(now.getTime() - hoursBack * 3600_000).toISOString().replace("Z", "+00:00");
+    const end = now.toISOString().replace("Z", "+00:00");
+    const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 10 });
+    res.json({
+      httpStatus: result.status,
+      raw: result.raw,          // full unparsed body from device
+      parsed: result.data,      // JSON-parsed (may be empty if device returns XML)
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/events", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.searchEvents({
+      startTime: req.query.startTime as string,
+      endTime: req.query.endTime as string,
+      page: parseInt((req.query.page as string) || "1"),
+      pageSize: parseInt((req.query.pageSize as string) || "50"),
+    });
+    const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
+    const events = (ae?.InfoList as unknown[]) || [];
+    const total = (ae?.totalMatches as number) || 0;
+    res.json({ events, total });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.get("/hik/devices/:id/events/alerts", async (req: Request, res: Response) => {
+  const id = paramStr(req.params.id);
+  try {
+    await withDeviceLock(id, async () => {
+      const { client } = await getClient(id);
+      const now = new Date();
+      const hoursBack = parseInt((req.query.hours as string) || "4", 10);
+      const start = new Date(now.getTime() - hoursBack * 3600000).toISOString().replace("Z", "+00:00");
+      const end = now.toISOString().replace("Z", "+00:00");
+      const result = await client.searchEvents({ startTime: start, endTime: end, pageSize: 100 });
+      const ae = result.data?.AcsEvent as Record<string, unknown> | undefined;
+      const raw = (ae?.InfoList as Record<string, unknown>[]) || [];
+      const ALARM_MAJOR = 5;
+      const ALARM_KEYWORDS = /force|forced|held|overtime|alarm|tamper|intrusion|lockout/i;
+      const alerts = raw
+        .filter((e) => {
+          const major = Number(e.major ?? e.majorEventType) || 0;
+          const name = String(e.eventName ?? e.eventType ?? "");
+          return major === ALARM_MAJOR || ALARM_KEYWORDS.test(name);
+        })
+        .slice(0, 20)
+        .map((e) => ({
+          eventId: String(e.searchID ?? e.eventId ?? `${Date.now()}-${Math.random()}`),
+          major: Number(e.major ?? e.majorEventType) || 0,
+          minor: Number(e.minor ?? e.minorEventType) || 0,
+          time: String(e.time ?? e.Time ?? new Date().toISOString()),
+          name: String(e.eventName ?? e.eventType ?? "Alert"),
+          doorNo: Number(e.doorNo ?? 1),
+          employeeNo: String(e.employeeNoString ?? e.employeeNo ?? ""),
+        }));
+      res.json({ alerts, deviceOnline: true });
+    });
+  } catch (err) {
+    const msg = (err as Error).message || "";
+    res.json({ alerts: [], deviceOnline: false, error: msg });
+  }
+});
+
+router.get("/hik/devices/:id/fingerprints", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const result = await client.searchFingerprints(
+      (req.query.employeeNo as string) || "",
+    );
+    const records =
+      (result.data?.FingerPrintInfo as unknown[]) || [];
+    res.json({ records, total: records.length });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+router.delete("/hik/devices/:id/fingerprints/:employeeNo", async (req: Request, res: Response) => {
+  try {
+    const { client } = await getClient(paramStr(req.params.id));
+    const fingerIDsParam = req.query.fingerIDs as string | undefined;
+    let result;
+    if (fingerIDsParam) {
+      const fingerIDs = fingerIDsParam.split(",").map(Number);
+      result = await client.deleteFingerprint(
+        paramStr(req.params.employeeNo),
+        fingerIDs,
+      );
+    } else {
       result = await client.deleteAllFingerprints(paramStr(req.params.employeeNo));
     }
     res.json({ success: result.status === 200, result: result.data });
