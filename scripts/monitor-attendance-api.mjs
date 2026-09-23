@@ -8,7 +8,7 @@
  */
 
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_API_URL = "https://deffizzy-api-production.up.railway.app";
+const DEFAULT_API_URL = "https://deffizzy-api-r9rh.onrender.com";
 
 const checkArg = process.argv.find((arg) => arg.startsWith("--check="));
 const requestedCheck = checkArg ? checkArg.slice("--check=".length) : "all";
