@@ -723,6 +723,7 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
     membersLoadError instanceof Error && membersLoadError.message
       ? membersLoadError.message
       : "The member service is unavailable. Your saved member data has not been deleted.";
+  const hasCachedMembers = Array.isArray((data as { members?: unknown } | undefined)?.members);
 
   const handleDelete = (id: string) => {
     if (!confirm("Remove this member from the roster?")) return;
@@ -847,10 +848,10 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
       {/* Stats cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Total Members", value: membersLoadFailed ? "—" : members.length, color: "text-foreground", border: "border-border" },
-          { label: "Active", value: membersLoadFailed ? "—" : activeCount, color: "text-primary", border: "border-primary/20" },
-          { label: "Expired", value: membersLoadFailed ? "—" : expiredCount, color: "text-destructive", border: "border-destructive/20" },
-          { label: "Expiring (7d)", value: membersLoadFailed ? "—" : expiringSoonCount, color: "text-amber-400", border: "border-amber-400/20" },
+          { label: "Total Members", value: membersLoadFailed && !hasCachedMembers ? "—" : members.length, color: "text-foreground", border: "border-border" },
+          { label: "Active", value: membersLoadFailed && !hasCachedMembers ? "—" : activeCount, color: "text-primary", border: "border-primary/20" },
+          { label: "Expired", value: membersLoadFailed && !hasCachedMembers ? "—" : expiredCount, color: "text-destructive", border: "border-destructive/20" },
+          { label: "Expiring (7d)", value: membersLoadFailed && !hasCachedMembers ? "—" : expiringSoonCount, color: "text-amber-400", border: "border-amber-400/20" },
         ].map(({ label, value, color, border }) => (
           <div key={label} className={`border ${border} bg-card rounded-sm p-3`}>
             <div className={`text-2xl font-display font-bold ${color}`}>{value}</div>
