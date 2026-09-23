@@ -1,5 +1,5 @@
 - [Hikvision tunnel config](hikvision-tunnel-config.md) — device must use ngrok domain (not local IP); tunnel-config.json on gym PC forwards ngrok → 192.168.0.118:80.
-- [Neon DB migration](neon-db-migration.md) — all storage migrated from JSON files to Neon PostgreSQL via Drizzle ORM; req.params needs String() wrapping for eq().
+- [Production PostgreSQL provider](neon-db-migration.md) — production fully moved from Neon to Supabase; code still uses provider-neutral Drizzle and DATABASE_URL.
 - [Email & notifications](email-notifications.md) — nodemailer + Brevo SMTP for email; Arkesel SMS (ARKESEL_API_KEY) replaces WhatsApp entirely; smsSenderId stored in whatsapp_template_name DB column; birthday + payment configs in JSON files.
 - [Replit workspace vs. gym PC sync](replit-gym-pc-sync.md) — gym PC (C:\ishield) is unreachable from this sandbox; changes must be handed off as PowerShell patch scripts.
 - [Gym PC local setup constraints](gym-pc-local-setup.md) — PM2 service; start-api-win.mjs must read from .env.gym; frontend built locally with VITE_API_URL=http://localhost:8080; ngrok → 192.168.0.118:80.
@@ -11,8 +11,12 @@
 - [Feature missing from parallel flow](feature-missing-from-parallel-flow.md) — a feature (DB+API+UI) wired into only one of several parallel record-creation flows; grep the field name app-wide to find every flow that needs it.
 - [Hikvision sync always-200 bug](hikvision-sync-always-200.md) — device sync routes returned HTTP 200 even when every device push failed; frontend only checked res.ok, so failures showed as false "success" toasts.
 - [Hikvision face upload endpoint](hikvision-face-upload-endpoint.md) — DS-K1T terminals need `PUT /ISAPI/Intelligent/FDLib/FDSetUp` (not the picture/Snapshot endpoints); user must exist first; retry on transient 401/503.
+- [Hikvision fingerprint enrollment](hikvision-fingerprint-enrollment.md) — provision the member on each DS-K1T terminal before sending its fingerprint; preserve per-device errors from non-2xx partial results.
 - [Group / Family Package System](group-family-packages.md) — two nullable columns on members (group_id, primary_payer_id); packages get package_type/min_members/max_members; Group Linker tab + QR flow + ApproveDialog all wired.
 - [pnpm container deployment](pnpm-container-deployment.md) — pnpm 10 workspace deploys need legacy mode unless injected workspace packages are enabled.
-- [Production hosting split](production-hosting-split.md) — Vercel serves the frontend while Railway runs the persistent API, SSE attendance stream, pollers, and schedulers.
 - [Remote GitHub publishing](remote-github-publishing.md) — check the live GitHub ref before publishing; a stale local origin and expired Git credentials can diverge from main.
 - [Vercel frontend release rules](vercel-frontend-release-rules.md) — production uses same-origin API proxying; keep SPA fallback free of Vercel clean-URL redirects.
+- [Package availability](package-availability.md) — frozen packages remain visible but must display Pending and be rejected server-side across registration, renewal, and payment paths.
+- [Paystack plan switching](paystack-plan-switching.md) — cancel an incompatible recurring subscription before changing package; webhook renewals must match its exact stored code.
+- [Hikvision ngrok protocol](hikvision-ngrok-https.md) — production uses HTTPS/443 through ngrok; LAN sync remains HTTP/80.
+- [Drizzle migration generation](drizzle-migration-generation.md) — when schema snapshots are out of sync, generated migrations may include the whole baseline; review and reduce them before applying.
