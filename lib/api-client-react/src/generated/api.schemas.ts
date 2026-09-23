@@ -46,6 +46,8 @@ export interface Member {
   /** @nullable */
   hasFaceEnrolled?: boolean | null;
   /** @nullable */
+  hasFingerprintEnrolled?: boolean | null;
+  /** @nullable */
   lastSyncedAt?: string | null;
 }
 
@@ -320,6 +322,7 @@ export interface DeviceSyncStatus {
   online: boolean;
   hasCard: boolean;
   hasFace: boolean;
+  hasFingerprint: boolean;
   /** @nullable */
   error?: string | null;
 }
@@ -444,16 +447,33 @@ export interface AppSettings {
   registrationFee: number;
 }
 
+/**
+ * @nullable
+ */
+export type FingerprintPushInputFingerType = typeof FingerprintPushInputFingerType[keyof typeof FingerprintPushInputFingerType] | null;
+
+
+export const FingerprintPushInputFingerType = {
+  normalFP: 'normalFP',
+} as const;
+
 export interface FingerprintPushInput {
-  /** Base64-encoded Hikvision fingerprint template captured via USB reader */
+  /**
+     * Base64-encoded Hikvision fingerprint template captured via USB reader
+     * @minLength 4
+     * @maxLength 21848
+     * @pattern ^[A-Za-z0-9+/]+={0,2}$
+     */
   templateBase64: string;
   /**
      * Finger index 1-10 (defaults to 1)
+     * @minimum 1
+     * @maximum 10
      * @nullable
      */
   fingerNo?: number | null;
   /** @nullable */
-  fingerType?: string | null;
+  fingerType?: FingerprintPushInputFingerType;
 }
 
 export interface FingerprintPushResult {
