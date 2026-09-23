@@ -386,6 +386,39 @@ export class HikvisionClient {
     fingerType?: string;
     fingerID?: number;
   }): Promise<HikvisionResponse> {
+    // Current DS-K1T firmware uses SetUp/FingerPrintCfg and rejects the older
+    // Record/FingerPrintInfo contract with HTTP 400 "notSupport". Try the
+    // current contract first, then retain Record as a compatibility fallback
+    // for older access-control firmware.
+    const setupResult = await this._request(
+      "PUT",
+      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      {
+        FingerPrintCfg: {
+          employeeNo,
+          fingerPrintID: fingerID,
+          fingerType,
+          fingerData,
+        },
+      },
+    );
+    if (setupResult.status === 200) return setupResult;
+
+    const setupError = String(
+      setupResult.data.errorMsg
+        ?? setupResult.data.subStatusCode
+        ?? setupResult.data.statusString
+        ?? "",
+    ).toLowerCase();
+    if (
+      setupResult.status !== 404
+      && setupResult.status !== 405
+      && !setupError.includes("notsupport")
+      && !setupError.includes("not support")
+    ) {
+      return setupResult;
+    }
+
     return this._request(
       "PUT",
       "/ISAPI/AccessControl/FingerPrint/Record?format=json",
