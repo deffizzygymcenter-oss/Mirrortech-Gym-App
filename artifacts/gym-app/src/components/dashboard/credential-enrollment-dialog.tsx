@@ -89,20 +89,10 @@ function FingerprintSection({
   const [pushResults, setPushResults] = useState<{ deviceId: string; deviceName: string; pushed: boolean; error?: string }[] | null>(null);
 
   const onlineDevices = deviceStatuses.filter((d) => d.online);
+  const pushedCount = pushResults?.filter((result) => result.pushed).length ?? 0;
+  const failedCount = pushResults?.filter((result) => !result.pushed).length ?? 0;
+  const registrationComplete = pushedCount > 0;
   const bridgeUrl = import.meta.env.VITE_FINGERPRINT_BRIDGE_URL || "http://127.0.0.1:18082";
-
-  const speak = useCallback((message: string) => {
-    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message);
-    utterance.rate = 0.9;
-    utterance.volume = 1;
-    window.speechSynthesis.speak(utterance);
-  }, []);
-
-  useEffect(() => {
-    return () => window.speechSynthesis?.cancel();
-  }, []);
 
   const checkBridge = useCallback(async () => {
     setBridgeError(null);
@@ -138,15 +128,9 @@ function FingerprintSection({
       for (let sample = 0; sample < REQUIRED_CAPTURES; sample++) {
         const currentCapture = sample + 1;
         setCaptureStep(currentCapture);
-        speak(
-          currentCapture === 1
-            ? "Place the same finger flat on the scanner."
-            : `Lift your finger. Now place the same finger again for capture ${currentCapture} of ${REQUIRED_CAPTURES}.`,
-        );
-
-        // Give the member time to hear the instruction and lift/reposition
+        // Give the member time to read the instruction and lift/reposition
         // before the SDK starts waiting for the next scan.
-        await new Promise((resolve) => window.setTimeout(resolve, 900));
+        await new Promise((resolve) => window.setTimeout(resolve, 700));
 
         const response = await fetch(`${bridgeUrl}/capture`, {
           method: "POST",
@@ -168,10 +152,7 @@ function FingerprintSection({
         });
 
         if (currentCapture < REQUIRED_CAPTURES) {
-          speak("Good. Lift your finger.");
-          await new Promise((resolve) => window.setTimeout(resolve, 900));
-        } else {
-          speak("Three captures complete. Fingerprint ready.");
+          await new Promise((resolve) => window.setTimeout(resolve, 700));
         }
       }
 
@@ -183,7 +164,6 @@ function FingerprintSection({
       setBridgeReady(true);
     } catch (error) {
       if (error instanceof TypeError) setBridgeReady(false);
-      speak("Fingerprint capture did not complete. Please try again.");
       setTemplateError(error instanceof Error ? error.message : "Fingerprint capture failed");
     } finally {
       setCapturing(false);
@@ -224,11 +204,9 @@ function FingerprintSection({
           .filter((result) => !result.pushed && result.error)
           .map((result) => `${result.deviceName}: ${result.error}`)
           .join("; ");
-        throw new Error(res.error || deviceErrors || `Fingerprint was not accepted by the device (${response.status})`);
-      }
-
-      if ((res.pushed ?? 0) > 0) {
-        speak("Fingerprint enrolled on the access device.");
+        if (results.length === 0) {
+          setTemplateError(res.error || deviceErrors || `Fingerprint was not accepted by the device (${response.status})`);
+        }
       }
     } catch (error) {
       setTemplateError(error instanceof Error ? error.message : "Could not enroll fingerprint on the devices");
@@ -296,18 +274,43 @@ function FingerprintSection({
                 </Button>
               </div>
             )}
-            {templateError && <p className="text-xs font-mono text-destructive">{templateError}</p>}
+            {templateError && (
+              <div className="border border-destructive/40 bg-destructive/10 rounded-sm p-3 flex items-start gap-2" role="alert">
+                <XCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
+                <div className="text-xs font-mono">
+                  <div className="font-bold text-destructive">Registration could not be completed</div>
+                  <div className="text-destructive/90 mt-0.5">{templateError}</div>
+                </div>
+              </div>
+            )}
 
-            {templateB64 && (
+            {templateB64 && !registrationComplete && (
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
-                <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
+                <Fingerprint className="h-4 w-4 text-primary flex-shrink-0" />
                 <div className="flex-1 min-w-0 text-xs font-mono">
-                    <div className="text-primary font-bold">Three fingerprint captures completed</div>
-                    <div className="text-muted-foreground">
-                      Best scan quality: {captureQuality ?? "—"} · Finger {fingerNo} · no file upload
-                    </div>
+                  <div className="text-primary font-bold">Three scans captured — ready to register</div>
+                  <div className="text-muted-foreground">
+                    Best scan quality: {captureQuality ?? "—"} · Finger {fingerNo} · no file upload
+                  </div>
                 </div>
                 <button onClick={() => setTemplateB64(null)} className="text-muted-foreground hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
+              </div>
+            )}
+
+            {pushedCount > 0 && (
+              <div
+                className="border border-primary/40 bg-primary/10 rounded-sm p-3 flex items-center gap-2"
+                data-testid="status-fingerprint-registered"
+                role="status"
+              >
+                <CheckCircle className="h-5 w-5 text-primary flex-shrink-0" />
+                <div className="text-xs font-mono">
+                  <div className="text-primary font-bold">Fingerprint registration complete</div>
+                  <div className="text-muted-foreground">
+                    Registered on {pushedCount} {pushedCount === 1 ? "device" : "devices"}
+                    {failedCount > 0 ? `; ${failedCount} ${failedCount === 1 ? "device needs attention" : "devices need attention"}.` : "."}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -325,15 +328,28 @@ function FingerprintSection({
 
             <Button
               onClick={pushTemplate}
-              disabled={!templateB64 || pushing || capturing || onlineDevices.length === 0}
+              disabled={!templateB64 || pushing || capturing || onlineDevices.length === 0 || registrationComplete}
               className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
             >
               {pushing ? (
                 <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Pushing to Devices…</>
+              ) : registrationComplete ? (
+                <><CheckCircle className="h-3.5 w-3.5 mr-1.5" /> Fingerprint Registered</>
               ) : (
                 <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Push Fingerprint to All Devices</>
               )}
             </Button>
+
+            {registrationComplete && (
+              <Button
+                variant="outline"
+                onClick={captureFingerprint}
+                disabled={capturing || bridgeReady === false}
+                className="w-full rounded-none font-mono text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Register Another Finger
+              </Button>
+            )}
           </div>
         </div>
     </div>
@@ -697,18 +713,20 @@ export default function CredentialEnrollmentDialog({
 
         {/* ── Action footer ── */}
         <div className="space-y-2 border-t border-border pt-4">
-          <Button
-            variant="outline"
-            onClick={handleSyncAll}
-            disabled={syncAllLoading || noDevices}
-            className="w-full rounded-none font-mono text-xs border-primary/30 text-primary hover:bg-primary/5 disabled:opacity-40"
-          >
-            {syncAllLoading ? (
-              <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Syncing All Stored…</>
-            ) : (
-              <><ShieldCheck className="h-3.5 w-3.5 mr-1.5" /> Sync All Stored Credentials to Devices</>
-            )}
-          </Button>
+          {!fingerprintOnly && (
+            <Button
+              variant="outline"
+              onClick={handleSyncAll}
+              disabled={syncAllLoading || noDevices}
+              className="w-full rounded-none font-mono text-xs border-primary/30 text-primary hover:bg-primary/5 disabled:opacity-40"
+            >
+              {syncAllLoading ? (
+                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Syncing All Stored…</>
+              ) : (
+                <><ShieldCheck className="h-3.5 w-3.5 mr-1.5" /> Sync All Stored Credentials to Devices</>
+              )}
+            </Button>
+          )}
           <div className="flex gap-2">
             <Button variant="outline" onClick={handleClose} className="flex-1 rounded-none font-mono text-xs">
               Close
