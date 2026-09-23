@@ -76,7 +76,10 @@ async function apiGet(url: string) {
 function FingerprintSection({
   member, deviceStatuses, onTriggered,
 }: { member: Member; deviceStatuses: DeviceStatus[]; onTriggered: () => void }) {
+  const REQUIRED_CAPTURES = 3;
   const [templateB64, setTemplateB64] = useState<string | null>(null);
+  const [captureQuality, setCaptureQuality] = useState<number | null>(null);
+  const [captureStep, setCaptureStep] = useState(0);
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [fingerNo, setFingerNo] = useState(1);
   const [pushing, setPushing] = useState(false);
@@ -87,6 +90,19 @@ function FingerprintSection({
 
   const onlineDevices = deviceStatuses.filter((d) => d.online);
   const bridgeUrl = import.meta.env.VITE_FINGERPRINT_BRIDGE_URL || "http://127.0.0.1:18082";
+
+  const speak = useCallback((message: string) => {
+    if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.rate = 0.9;
+    utterance.volume = 1;
+    window.speechSynthesis.speak(utterance);
+  }, []);
+
+  useEffect(() => {
+    return () => window.speechSynthesis?.cancel();
+  }, []);
 
   const checkBridge = useCallback(async () => {
     setBridgeError(null);
@@ -111,20 +127,63 @@ function FingerprintSection({
   const captureFingerprint = async () => {
     setCapturing(true);
     setTemplateB64(null);
+    setCaptureQuality(null);
+    setCaptureStep(0);
     setTemplateError(null);
+    setPushResults(null);
+
+    const samples: { templateBase64: string; quality: number }[] = [];
+
     try {
-      const response = await fetch(`${bridgeUrl}/capture`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok || !data.templateBase64) {
-        throw new Error(data.error || "Fingerprint capture failed");
+      for (let sample = 0; sample < REQUIRED_CAPTURES; sample++) {
+        const currentCapture = sample + 1;
+        setCaptureStep(currentCapture);
+        speak(
+          currentCapture === 1
+            ? "Place the same finger flat on the scanner."
+            : `Lift your finger. Now place the same finger again for capture ${currentCapture} of ${REQUIRED_CAPTURES}.`,
+        );
+
+        // Give the member time to hear the instruction and lift/reposition
+        // before the SDK starts waiting for the next scan.
+        await new Promise((resolve) => window.setTimeout(resolve, 900));
+
+        const response = await fetch(`${bridgeUrl}/capture`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        });
+        const data = await response.json() as {
+          ok?: boolean;
+          templateBase64?: string;
+          quality?: number;
+          error?: string;
+        };
+        if (!response.ok || !data.ok || !data.templateBase64) {
+          throw new Error(data.error || `Fingerprint capture ${currentCapture} failed`);
+        }
+
+        samples.push({
+          templateBase64: data.templateBase64,
+          quality: typeof data.quality === "number" ? data.quality : 0,
+        });
+
+        if (currentCapture < REQUIRED_CAPTURES) {
+          speak("Good. Lift your finger.");
+          await new Promise((resolve) => window.setTimeout(resolve, 900));
+        } else {
+          speak("Three captures complete. Fingerprint ready.");
+        }
       }
-      setTemplateB64(data.templateBase64);
+
+      const bestSample = samples.reduce((best, current) =>
+        current.quality > best.quality ? current : best,
+      );
+      setTemplateB64(bestSample.templateBase64);
+      setCaptureQuality(bestSample.quality);
       setBridgeReady(true);
     } catch (error) {
-      setBridgeReady(false);
+      if (error instanceof TypeError) setBridgeReady(false);
+      speak("Fingerprint capture did not complete. Please try again.");
       setTemplateError(error instanceof Error ? error.message : "Fingerprint capture failed");
     } finally {
       setCapturing(false);
@@ -156,10 +215,28 @@ function FingerprintSection({
         <div className="space-y-3">
           <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
             <span className="text-primary font-bold">How it works: </span>
-            Capture directly from the Hikvision USB reader. Place the same finger on the scanner 3–4 times when prompted; the template is sent straight to the terminals and no file is created.
+            Capture directly from the Hikvision USB reader. Place the same finger on the scanner three separate times when prompted. The best-quality scan is sent straight to the terminals and no file is created.
           </div>
 
           <div className="space-y-3">
+            {capturing && (
+              <div
+                className="border border-primary/30 bg-primary/5 rounded-sm p-3 text-xs font-mono text-primary space-y-1"
+                aria-live="polite"
+              >
+                <div className="font-bold">
+                  Capture {captureStep} of {REQUIRED_CAPTURES}
+                </div>
+                <div className="text-muted-foreground">
+                  {captureStep === 1
+                    ? "Place the same finger flat on the scanner."
+                    : "Lift your finger, then place the same finger again."}
+                </div>
+                <div className="text-muted-foreground/80">
+                  Keep the finger still until the scanner finishes.
+                </div>
+              </div>
+            )}
             <div className="flex gap-2">
               <select
                 value={fingerNo}
@@ -177,7 +254,7 @@ function FingerprintSection({
                 className="flex-1 rounded-none font-mono text-xs"
               >
                 {capturing ? (
-                  <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Place Finger…</>
+                  <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Capture {captureStep} of {REQUIRED_CAPTURES}…</>
                 ) : (
                   <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Capture Fingerprint</>
                 )}
@@ -198,8 +275,10 @@ function FingerprintSection({
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
                 <div className="flex-1 min-w-0 text-xs font-mono">
-                    <div className="text-primary font-bold">Fingerprint captured directly</div>
-                    <div className="text-muted-foreground">Hikvision template ready · Finger {fingerNo} · no file upload</div>
+                    <div className="text-primary font-bold">Three fingerprint captures completed</div>
+                    <div className="text-muted-foreground">
+                      Best scan quality: {captureQuality ?? "—"} · Finger {fingerNo} · no file upload
+                    </div>
                 </div>
                 <button onClick={() => setTemplateB64(null)} className="text-muted-foreground hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
               </div>
