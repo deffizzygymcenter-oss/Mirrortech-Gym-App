@@ -85,9 +85,15 @@ app.use(
 );
 const corsOrigins = new Set(
   (process.env.CORS_ORIGINS ??
-    "https://deffizzygym.com,https://www.deffizzygym.com,https://mirrortech-gym-app.vercel.app,http://localhost:3000,http://localhost:5173")
+    "https://deffizzygym.com,https://www.deffizzygym.com,https://mirrortech-gym-app.vercel.app,https://gym-app.vercel.app,http://localhost:3000,http://localhost:5173")
     .split(",").map((origin) => origin.trim()).filter(Boolean),
 );
+for (const origin of [
+  "https://mirrortech-gym-app.vercel.app",
+  "https://gym-app.vercel.app",
+]) {
+  corsOrigins.add(origin);
+}
 for (const domain of [process.env.REPLIT_DEV_DOMAIN, ...(process.env.REPLIT_DOMAINS ?? "").split(",")]) {
   const normalized = domain?.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
   if (normalized) corsOrigins.add(`https://${normalized}`);
