@@ -30,6 +30,7 @@ export const membersTable = pgTable("members", {
   paymentDate:     text("payment_date").notNull().default(""),
   cardNo:          text("card_no"),
   hasFaceEnrolled: boolean("has_face_enrolled").notNull().default(false),
+  hasFingerprintEnrolled: boolean("has_fingerprint_enrolled").notNull().default(false),
   lastSyncedAt:    text("last_synced_at"),
   photoUrl:        text("photo_url"),
   emergencyRelationship: text("emergency_relationship").notNull().default(""),
