@@ -7,6 +7,7 @@ const PUBLIC_PATHS = [
   /^\/healthz(?:\/|$)/,
   /^\/auth\/(?:login|me|logout)$/,
   /^\/users\/stats$/,
+  /^\/members\/stats$/,
   /^\/local-sync(?:\/|$)/,
   /^\/member-lookup$/,
   /^\/renewal-requests$/,
