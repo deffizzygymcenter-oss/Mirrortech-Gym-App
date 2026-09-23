@@ -12,6 +12,9 @@ import { requireApiAuth, rateLimit } from "./lib/security.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const app: Express = express();
+// Render's health check must reach the live API before authenticated routes are
+// mounted. Keep this app-level proxy configuration and health-route ordering
+// stable so a failed deploy cannot present as an empty member roster.
 // Render/Replit terminate TLS in a trusted reverse proxy. Express then derives
 // req.ip from the first proxy hop for rate limiting without trusting spoofed
 // X-Forwarded-For headers from direct clients.
