@@ -668,6 +668,7 @@ function MemberFormDialog({ open, onClose, onSaved, editMember, phoneOnlyEdit = 
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
 export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: { readOnly?: boolean; phoneOnlyEdit?: boolean }) {
+  const fingerprintOnly = readOnly && phoneOnlyEdit;
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "expired">("all");
   const [packageFilter, setPackageFilter] = useState<string>("all");
@@ -685,7 +686,13 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
   const [deletingAll, setDeletingAll] = useState(false);
 
   const queryClient = useQueryClient();
-  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
+  const {
+    data,
+    isLoading,
+    isError: membersLoadFailed,
+    error: membersLoadError,
+    refetch: refetchMembers,
+  } = useListMembers({ query: { queryKey: getListMembersQueryKey() } });
   const deleteMember = useDeleteMember();
 
   const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
@@ -711,6 +718,11 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+  const retryMembers = () => { void refetchMembers(); };
+  const membersLoadErrorMessage =
+    membersLoadError instanceof Error && membersLoadError.message
+      ? membersLoadError.message
+      : "The member service is unavailable. Your saved member data has not been deleted.";
 
   const handleDelete = (id: string) => {
     if (!confirm("Remove this member from the roster?")) return;
@@ -807,13 +819,38 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
         </div>
       </div>
 
+      {membersLoadFailed && (
+        <div
+          className="border border-destructive/40 bg-destructive/10 rounded-sm p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+          role="alert"
+        >
+          <AlertTriangle className="h-5 w-5 text-destructive flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="font-display font-bold text-destructive">Member data could not be loaded</div>
+            <div className="text-xs font-mono text-destructive/80 mt-1">
+              {membersLoadErrorMessage}. The screen is not showing an empty roster as real data.
+            </div>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={retryMembers}
+            disabled={isLoading}
+            className="rounded-none border-destructive/40 text-destructive hover:bg-destructive/10 font-mono text-xs flex-shrink-0"
+          >
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Stats cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Total Members", value: members.length, color: "text-foreground", border: "border-border" },
-          { label: "Active", value: activeCount, color: "text-primary", border: "border-primary/20" },
-          { label: "Expired", value: expiredCount, color: "text-destructive", border: "border-destructive/20" },
-          { label: "Expiring (7d)", value: expiringSoonCount, color: "text-amber-400", border: "border-amber-400/20" },
+          { label: "Total Members", value: membersLoadFailed ? "—" : members.length, color: "text-foreground", border: "border-border" },
+          { label: "Active", value: membersLoadFailed ? "—" : activeCount, color: "text-primary", border: "border-primary/20" },
+          { label: "Expired", value: membersLoadFailed ? "—" : expiredCount, color: "text-destructive", border: "border-destructive/20" },
+          { label: "Expiring (7d)", value: membersLoadFailed ? "—" : expiringSoonCount, color: "text-amber-400", border: "border-amber-400/20" },
         ].map(({ label, value, color, border }) => (
           <div key={label} className={`border ${border} bg-card rounded-sm p-3`}>
             <div className={`text-2xl font-display font-bold ${color}`}>{value}</div>
@@ -1020,7 +1057,7 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
               {(!readOnly || phoneOnlyEdit) && (
                 <>
                   {/* Credential button */}
-                  {!readOnly && <button
+                  {(!readOnly || fingerprintOnly) && <button
                     onClick={() => { setCredentialMember(m); setCredentialOpen(true); }}
                     className="absolute top-3 right-[68px] w-6 h-6 rounded-sm border border-transparent opacity-0 group-hover:opacity-100 hover:border-amber-400/40 hover:bg-amber-400/10 flex items-center justify-center transition-all text-muted-foreground hover:text-amber-400"
                     title="Enroll credentials"
@@ -1117,9 +1154,10 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
             onSaved={refresh}
           />
           {!readOnly && <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} existingNos={existingNos} onImported={refresh} />}
-          {!readOnly && <CredentialEnrollmentDialog
+           {(!readOnly || fingerprintOnly) && <CredentialEnrollmentDialog
               member={credentialMember}
               open={credentialOpen}
+              fingerprintOnly={fingerprintOnly}
               onClose={() => { setCredentialOpen(false); setCredentialMember(null); }}
             />}
           {!readOnly && renewMember && (
