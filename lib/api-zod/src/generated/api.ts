@@ -198,6 +198,7 @@ export const ListMembersResponse = zod.object({
   "updatedAt": zod.string().nullish(),
   "cardNo": zod.string().nullish(),
   "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
   "lastSyncedAt": zod.string().nullish()
 })),
   "total": zod.number()
@@ -250,6 +251,7 @@ export const UpsertMemberResponse = zod.object({
   "updatedAt": zod.string().nullish(),
   "cardNo": zod.string().nullish(),
   "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
   "lastSyncedAt": zod.string().nullish()
 })
 })
@@ -293,6 +295,7 @@ export const ListExpiredMembersResponse = zod.object({
   "updatedAt": zod.string().nullish(),
   "cardNo": zod.string().nullish(),
   "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
   "lastSyncedAt": zod.string().nullish()
 })),
   "total": zod.number()
@@ -357,6 +360,7 @@ export const GetMemberResponse = zod.object({
   "updatedAt": zod.string().nullish(),
   "cardNo": zod.string().nullish(),
   "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
   "lastSyncedAt": zod.string().nullish()
 })
 })
@@ -411,6 +415,7 @@ export const RenewMemberResponse = zod.object({
   "updatedAt": zod.string().nullish(),
   "cardNo": zod.string().nullish(),
   "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
   "lastSyncedAt": zod.string().nullish()
 })
 })
@@ -828,7 +833,7 @@ export const SyncMemberToDevicesResponse = zod.object({
 
 
 /**
- * @summary Get per-device sync status (user/card/face presence) for a member
+ * @summary Get per-device sync status (user/card/face/fingerprint presence) for a member
  */
 export const GetMemberSyncStatusParams = zod.object({
   "memberId": zod.coerce.string()
@@ -841,6 +846,7 @@ export const GetMemberSyncStatusResponse = zod.object({
   "online": zod.boolean(),
   "hasCard": zod.boolean(),
   "hasFace": zod.boolean(),
+  "hasFingerprint": zod.boolean(),
   "error": zod.string().nullish()
 })),
   "employeeNo": zod.string(),
@@ -855,10 +861,19 @@ export const PushFingerprintToDevicesParams = zod.object({
   "memberId": zod.coerce.string()
 })
 
+export const pushFingerprintToDevicesBodyTemplateBase64Min = 4;
+export const pushFingerprintToDevicesBodyTemplateBase64Max = 21848;
+
+
+export const pushFingerprintToDevicesBodyTemplateBase64RegExp = new RegExp('^[A-Za-z0-9+/]+={0,2}$');
+export const pushFingerprintToDevicesBodyFingerNoMax = 10;
+
+
+
 export const PushFingerprintToDevicesBody = zod.object({
-  "templateBase64": zod.string().describe('Base64-encoded Hikvision fingerprint template captured via USB reader'),
-  "fingerNo": zod.number().nullish().describe('Finger index 1-10 (defaults to 1)'),
-  "fingerType": zod.string().nullish()
+  "templateBase64": zod.string().min(pushFingerprintToDevicesBodyTemplateBase64Min).max(pushFingerprintToDevicesBodyTemplateBase64Max).regex(pushFingerprintToDevicesBodyTemplateBase64RegExp).describe('Base64-encoded Hikvision fingerprint template captured via USB reader'),
+  "fingerNo": zod.number().min(1).max(pushFingerprintToDevicesBodyFingerNoMax).nullish().describe('Finger index 1-10 (defaults to 1)'),
+  "fingerType": zod.union([zod.literal('normalFP'),zod.literal(null)]).nullish()
 })
 
 export const PushFingerprintToDevicesResponse = zod.object({
