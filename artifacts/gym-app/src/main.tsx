@@ -12,19 +12,14 @@ document.documentElement.style.colorScheme = initialTheme;
 const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
 
 function resolveApiUrl(): string | undefined {
-  // Local sync must always use the same-origin LAN proxy, even if a
-  // production VITE_API_URL is present in the machine environment or .env file.
-  if (localSyncMode) return undefined;
+  // Hosted builds must use the same-origin Vercel /api rewrite. This keeps
+  // bearer-authenticated generated hooks and direct fetches on one origin and
+  // prevents CORS or hostname drift from breaking every member-dependent tab.
+  // Local sync also uses its same-origin LAN proxy.
+  if (localSyncMode || !import.meta.env.DEV) return undefined;
 
   const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, "");
-  if (envUrl) return envUrl;
-
-  if (typeof window === "undefined") return undefined;
-  const host = window.location.hostname;
-  const isLocal = host === "localhost" || host === "127.0.0.1" || host.endsWith(".replit.dev") || host.endsWith(".repl.co") || host.endsWith(".replit.app");
-  if (isLocal) return undefined;
-
-  return "https://deffizzy-api-r9rh.onrender.com";
+  return envUrl || undefined;
 }
 
 const apiUrl = resolveApiUrl();
