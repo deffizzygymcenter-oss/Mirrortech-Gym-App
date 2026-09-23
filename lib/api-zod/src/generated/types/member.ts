@@ -36,5 +36,7 @@ export interface Member {
   /** @nullable */
   hasFaceEnrolled?: boolean | null;
   /** @nullable */
+  hasFingerprintEnrolled?: boolean | null;
+  /** @nullable */
   lastSyncedAt?: string | null;
 }
