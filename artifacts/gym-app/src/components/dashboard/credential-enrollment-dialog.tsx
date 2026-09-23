@@ -59,7 +59,9 @@ async function apiPost(url: string, body: unknown) {
     },
     body: JSON.stringify(body),
   });
-  return r.json();
+  const data = await r.json();
+  if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+  return data;
 }
 
 async function apiGet(url: string) {
@@ -78,29 +80,55 @@ function FingerprintSection({
   const [templateError, setTemplateError] = useState<string | null>(null);
   const [fingerNo, setFingerNo] = useState(1);
   const [pushing, setPushing] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [bridgeReady, setBridgeReady] = useState<boolean | null>(null);
+  const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [pushResults, setPushResults] = useState<{ deviceId: string; deviceName: string; pushed: boolean; error?: string }[] | null>(null);
-  const fpFileRef = useRef<HTMLInputElement>(null);
 
   const onlineDevices = deviceStatuses.filter((d) => d.online);
+  const bridgeUrl = import.meta.env.VITE_FINGERPRINT_BRIDGE_URL || "http://127.0.0.1:18082";
 
-  const loadTemplate = (file: File) => {
+  const checkBridge = useCallback(async () => {
+    setBridgeError(null);
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 1800);
+      const response = await fetch(`${bridgeUrl}/healthz`, { signal: controller.signal });
+      window.clearTimeout(timeout);
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || "Scanner bridge is not ready");
+      setBridgeReady(true);
+    } catch (error) {
+      setBridgeReady(false);
+      setBridgeError(error instanceof Error ? error.message : "USB scanner bridge is unavailable");
+    }
+  }, [bridgeUrl]);
+
+  useEffect(() => {
+    void checkBridge();
+  }, [checkBridge]);
+
+  const captureFingerprint = async () => {
+    setCapturing(true);
     setTemplateB64(null);
     setTemplateError(null);
-    if (!/\.(bin|dat|fp|raw)$/i.test(file.name)) {
-      setTemplateError("Choose a Hikvision template file (.bin, .dat, .fp, or .raw).");
-      return;
+    try {
+      const response = await fetch(`${bridgeUrl}/capture`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok || !data.templateBase64) {
+        throw new Error(data.error || "Fingerprint capture failed");
+      }
+      setTemplateB64(data.templateBase64);
+      setBridgeReady(true);
+    } catch (error) {
+      setBridgeReady(false);
+      setTemplateError(error instanceof Error ? error.message : "Fingerprint capture failed");
+    } finally {
+      setCapturing(false);
     }
-    if (file.size < 1 || file.size > 16 * 1024) {
-      setTemplateError("Template files must be between 1 byte and 16 KB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const ab = e.target?.result as ArrayBuffer;
-      const b64 = btoa(Array.from(new Uint8Array(ab)).map((b) => String.fromCharCode(b)).join(""));
-      setTemplateB64(b64);
-    };
-    reader.readAsArrayBuffer(file);
   };
 
   const pushTemplate = async () => {
@@ -115,8 +143,9 @@ function FingerprintSection({
       });
       setPushResults(res.results ?? []);
       if (res.pushed > 0) onTriggered();
-    } catch {
+    } catch (error) {
       setPushResults([]);
+      setTemplateError(error instanceof Error ? error.message : "Could not enroll fingerprint on the devices");
     } finally {
       setPushing(false);
     }
@@ -127,7 +156,7 @@ function FingerprintSection({
         <div className="space-y-3">
           <div className="border border-primary/10 bg-primary/3 rounded-sm p-3 text-xs font-mono text-muted-foreground">
             <span className="text-primary font-bold">How it works: </span>
-            Capture the fingerprint template using a Hikvision USB reader (DS-K1F820F) via iVMS-4200 or the biometric SDK on this desk PC, export the template file (.bin / .dat), then upload it here to push directly to all Hikvision access terminals via API.
+            Capture directly from the Hikvision USB reader. Place the same finger on the scanner 3–4 times when prompted; the template is sent straight to the terminals and no file is created.
           </div>
 
           <div className="space-y-3">
@@ -141,20 +170,36 @@ function FingerprintSection({
                   <option key={i + 1} value={i + 1}>Finger {i + 1}</option>
                 ))}
               </select>
-              <Button variant="outline" onClick={() => fpFileRef.current?.click()} className="flex-1 rounded-none font-mono text-xs">
-                <Upload className="h-3.5 w-3.5 mr-1.5" /> {templateB64 ? "Replace Template" : "Load Template File"}
+              <Button
+                variant="outline"
+                onClick={captureFingerprint}
+                disabled={capturing || bridgeReady === false}
+                className="flex-1 rounded-none font-mono text-xs"
+              >
+                {capturing ? (
+                  <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Place Finger…</>
+                ) : (
+                  <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Capture Fingerprint</>
+                )}
               </Button>
             </div>
-            <input ref={fpFileRef} type="file" accept=".bin,.dat,.fp,.raw" className="hidden"
-              onChange={(e) => { if (e.target.files?.[0]) loadTemplate(e.target.files[0]); }} />
+            {bridgeReady === false && (
+              <div className="border border-amber-400/30 bg-amber-400/5 rounded-sm p-3 text-xs font-mono text-amber-200 space-y-2">
+                <div className="font-bold">USB scanner bridge is not ready</div>
+                <div>{bridgeError || "Start the iSHIELD fingerprint bridge on this gym PC, then try again."}</div>
+                <Button variant="outline" onClick={checkBridge} className="rounded-none font-mono text-[10px] h-7">
+                  <RefreshCw className="h-3 w-3 mr-1.5" /> Check Scanner
+                </Button>
+              </div>
+            )}
             {templateError && <p className="text-xs font-mono text-destructive">{templateError}</p>}
 
             {templateB64 && (
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
                 <CheckCircle className="h-4 w-4 text-primary flex-shrink-0" />
                 <div className="flex-1 min-w-0 text-xs font-mono">
-                  <div className="text-primary font-bold">Template loaded</div>
-                  <div className="text-muted-foreground">{Math.round((templateB64.length * 3) / 4)} bytes · Finger {fingerNo}</div>
+                    <div className="text-primary font-bold">Fingerprint captured directly</div>
+                    <div className="text-muted-foreground">Hikvision template ready · Finger {fingerNo} · no file upload</div>
                 </div>
                 <button onClick={() => setTemplateB64(null)} className="text-muted-foreground hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
               </div>
@@ -174,7 +219,7 @@ function FingerprintSection({
 
             <Button
               onClick={pushTemplate}
-              disabled={!templateB64 || pushing || onlineDevices.length === 0}
+              disabled={!templateB64 || pushing || capturing || onlineDevices.length === 0}
               className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
             >
               {pushing ? (

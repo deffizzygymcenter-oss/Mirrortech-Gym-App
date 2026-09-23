@@ -37,6 +37,16 @@ module.exports = {
       },
     },
     {
+      name: "ishield-fingerprint",
+      script: "python",
+      args: "scripts\\fingerprint-bridge.py",
+      cwd: "C:\\ishield",
+      env: {
+        FINGERPRINT_BRIDGE_PORT: "18082",
+        NODE_ENV: "production",
+      },
+    },
+    {
       name: "ishield-tunnel",
       script: "C:\\ishield\\ngrok.exe",
       args: "http 192.168.0.118:80 --url=audible-overprice-passover.ngrok-free.dev",
