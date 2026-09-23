@@ -6,13 +6,15 @@
  * Email is sent via Brevo Transactional API (HTTP). Logs are stored in Neon DB.
  */
 import cron from "node-cron";
+import crypto from "node:crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { logger } from "./lib/logger.js";
 import {
   db, membersTable, notificationLogsTable, appSettingsTable,
-  eq, and, gte, lte,
+  promoRunsTable, promoDeliveriesTable,
+  eq, and, or, gte, lte, lt, inArray, isNull, sql,
 } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember } from "./lib/notifications.js";
 import { sendSms, isSmsConfigured } from "./lib/sms.js";
@@ -587,6 +589,72 @@ export interface PromoScheduleConfig {
   lastRunStatus: "ok" | "partial" | "failed" | null;
 }
 
+export type PromoAudience = PromoScheduleConfig["audience"];
+
+const promoMemberSelection = {
+  id: membersTable.id,
+  employeeNo: membersTable.employeeNo,
+  name: membersTable.name,
+  phone: membersTable.phone,
+  email: membersTable.email,
+  packageName: membersTable.packageName,
+  endDate: membersTable.endDate,
+} as const;
+
+export const PROMO_MEMBER_FIELDS = [
+  "id",
+  "employeeNo",
+  "name",
+  "phone",
+  "email",
+  "packageName",
+  "endDate",
+] as const;
+
+export interface PromoAudienceMeasurement {
+  audience: PromoAudience;
+  rowCount: number;
+  payloadBytes: number;
+  fields: readonly string[];
+}
+
+function promoAudienceFilter(audience: PromoAudience, today: string) {
+  if (audience === "active") {
+    return or(eq(membersTable.endDate, ""), gte(membersTable.endDate, today));
+  }
+  if (audience === "expired") {
+    return and(lt(membersTable.endDate, today), sql`${membersTable.endDate} <> ''`);
+  }
+  return undefined;
+}
+
+export async function loadPromoAudience(audience: PromoAudience): Promise<RenewalMember[]> {
+  const today = new Date().toISOString().slice(0, 10);
+  const baseQuery = db.select(promoMemberSelection).from(membersTable);
+  const filter = promoAudienceFilter(audience, today);
+  const rows = filter ? await baseQuery.where(filter) : await baseQuery;
+  return rows.map((row) => ({
+    id: row.id,
+    employeeNo: row.employeeNo,
+    name: row.name,
+    phone: row.phone,
+    email: row.email,
+    packageName: row.packageName,
+    endDate: row.endDate,
+  }));
+}
+
+export async function measurePromoAudience(audience: PromoAudience): Promise<PromoAudienceMeasurement> {
+  const rows = await loadPromoAudience(audience);
+  const payloadBytes = Buffer.byteLength(JSON.stringify(rows), "utf8");
+  return {
+    audience,
+    rowCount: rows.length,
+    payloadBytes,
+    fields: PROMO_MEMBER_FIELDS,
+  };
+}
+
 const DEFAULT_PROMO_CONFIG: PromoScheduleConfig = {
   enabled: false,
   hour: 9,
@@ -635,30 +703,297 @@ export function computePromoNextRun(config: PromoScheduleConfig): string | null 
   return null;
 }
 
-export async function runPromoJob(overrideConfig?: Partial<PromoScheduleConfig>): Promise<{
+export type PromoJobResult = {
   sent: number; failed: number; skipped: number;
-}> {
-  const config = { ...(await readPromoScheduleConfig()), ...overrideConfig };
-  const gymName = await import("./lib/notifications.js").then((m) => m.getGymName());
-  const today = new Date().toISOString().slice(0, 10);
+};
 
-  const allRows = await db.select().from(membersTable);
-  const rows = allRows.filter((m) => {
-    if (config.audience === "active")  return m.endDate ? m.endDate >= today : true;
-    if (config.audience === "expired") return m.endDate ? m.endDate < today : false;
-    return true;
+/**
+ * Completed promo history is retained for 90 days for operational review.
+ * Only fully completed runs are eligible; failed, partial, running, leased,
+ * and otherwise retryable delivery state is retained indefinitely.
+ */
+export const PROMO_HISTORY_RETENTION_DAYS = 90;
+
+export interface PromoHistoryCleanupResult {
+  cutoff: Date;
+  runsDeleted: number;
+  deliveriesDeleted: number;
+}
+
+type PromoCleanupDatabase = Pick<typeof db, "transaction">;
+
+/**
+ * Remove old, terminal promo history without touching notification logs or
+ * schedule configuration. The parent rows are locked while their deliveries
+ * and run rows are deleted so concurrent workers cannot observe a partial
+ * cleanup.
+ */
+export async function cleanupPromoHistory(
+  now: Date = new Date(),
+  database: PromoCleanupDatabase = db,
+): Promise<PromoHistoryCleanupResult> {
+  const cutoff = new Date(
+    now.getTime() - PROMO_HISTORY_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+  );
+
+  const result = await database.transaction(async (tx) => {
+    const eligibleRuns = await tx.execute<{ id: string }>(sql`
+      SELECT r.id
+      FROM promo_runs AS r
+      WHERE r.status = 'completed'
+        AND r.completed_at IS NOT NULL
+        AND r.completed_at < ${cutoff}
+        AND NOT EXISTS (
+          SELECT 1
+          FROM promo_deliveries AS d
+          WHERE d.run_id = r.id
+            AND (
+              d.status NOT IN ('sent', 'skipped')
+              OR d.lease_until IS NOT NULL
+            )
+        )
+      FOR UPDATE
+    `);
+    const runIds = eligibleRuns.rows.map((row) => row.id);
+    if (runIds.length === 0) {
+      return { runsDeleted: 0, deliveriesDeleted: 0 };
+    }
+
+    const deletedDeliveries = await tx.delete(promoDeliveriesTable)
+      .where(inArray(promoDeliveriesTable.runId, runIds))
+      .returning({ id: promoDeliveriesTable.id });
+    const deletedRuns = await tx.delete(promoRunsTable)
+      .where(inArray(promoRunsTable.id, runIds))
+      .returning({ id: promoRunsTable.id });
+
+    return {
+      runsDeleted: deletedRuns.length,
+      deliveriesDeleted: deletedDeliveries.length,
+    };
   });
 
-  logger.info({ count: rows.length, audience: config.audience }, "Promo job: sending bulk broadcast");
+  const cleanupResult = { cutoff, ...result };
+  logger.info(cleanupResult, "Promo history cleanup complete");
+  return cleanupResult;
+}
+
+export interface PromoJobOptions {
+  /** Stable key for a cron slot. Manual runs should omit this to create a new run. */
+  runKey?: string;
+  scheduledAt?: Date;
+}
+
+const PROMO_DELIVERY_LEASE_MS = 10 * 60 * 1000;
+
+/**
+ * Providers use this key to recognize a retry of the same promo channel.
+ * Hashing keeps the key stable across workers while producing the UUID format
+ * required by Brevo's idempotency header.
+ */
+export function promoChannelIdempotencyKey(
+  runId: string,
+  memberId: string,
+  channel: "email" | "sms",
+): string {
+  const bytes = crypto.createHash("sha256")
+    .update(`promo:${runId}:${memberId}:${channel}`)
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** The same scheduled slot must resolve to the same run on every API instance. */
+export function promoRunKeyForSchedule(scheduledAt: Date = new Date()): string {
+  return `scheduled:${scheduledAt.toISOString().slice(0, 16)}`;
+}
+
+let activePromoRun: Promise<PromoJobResult> | null = null;
+
+export async function runPromoJob(
+  overrideConfig?: Partial<PromoScheduleConfig>,
+  options: PromoJobOptions = {},
+): Promise<PromoJobResult> {
+  if (activePromoRun) return activePromoRun;
+
+  const run = runPromoJobInternal(overrideConfig, options);
+  activePromoRun = run;
+  try {
+    return await run;
+  } finally {
+    if (activePromoRun === run) activePromoRun = null;
+  }
+}
+
+async function getOrCreatePromoRun(
+  config: PromoScheduleConfig,
+  options: PromoJobOptions,
+): Promise<typeof promoRunsTable.$inferSelect> {
+  const scheduledAt = options.scheduledAt ?? new Date();
+  const runKey = options.runKey ?? `manual:${crypto.randomUUID()}`;
+  await db.insert(promoRunsTable).values({
+    id: crypto.randomUUID(),
+    runKey,
+    scheduledAt,
+    audience: config.audience,
+    channels: config.channels,
+    subject: config.subject,
+    message: config.message,
+  }).onConflictDoNothing({ target: promoRunsTable.runKey });
+
+  const rows = await db.select().from(promoRunsTable)
+    .where(eq(promoRunsTable.runKey, runKey))
+    .limit(1);
+  if (!rows[0]) throw new Error(`Unable to create promo run ${runKey}`);
+  return rows[0];
+}
+
+async function getOrCreatePromoDelivery(runId: string, memberId: string) {
+  await db.insert(promoDeliveriesTable).values({
+    id: crypto.randomUUID(),
+    runId,
+    memberId,
+  }).onConflictDoNothing({
+    target: [promoDeliveriesTable.runId, promoDeliveriesTable.memberId],
+  });
+
+  const rows = await db.select().from(promoDeliveriesTable).where(and(
+    eq(promoDeliveriesTable.runId, runId),
+    eq(promoDeliveriesTable.memberId, memberId),
+  )).limit(1);
+  if (!rows[0]) throw new Error(`Unable to create promo delivery for ${memberId}`);
+  return rows[0];
+}
+
+/**
+ * Claim a member for delivery with a short lease. The conditional update is
+ * the cross-process single-flight guard; an expired lease makes a crashed
+ * attempt retryable.
+ */
+async function claimPromoDelivery(deliveryId: string) {
+  const now = new Date();
+  const leaseUntil = new Date(now.getTime() + PROMO_DELIVERY_LEASE_MS);
+  const rows = await db.update(promoDeliveriesTable).set({
+    status: "sending",
+    attempts: sql`${promoDeliveriesTable.attempts} + 1`,
+    leaseUntil,
+    updatedAt: now,
+  }).where(and(
+    eq(promoDeliveriesTable.id, deliveryId),
+    sql`${promoDeliveriesTable.status} NOT IN ('sent', 'skipped')`,
+    or(isNull(promoDeliveriesTable.leaseUntil), lt(promoDeliveriesTable.leaseUntil, now)),
+  )).returning();
+  return rows[0] ?? null;
+}
+
+async function finalizePromoRun(runId: string, expectedDeliveries: number): Promise<PromoJobResult | null> {
+  const deliveries = await db.select({
+    status: promoDeliveriesTable.status,
+  }).from(promoDeliveriesTable).where(eq(promoDeliveriesTable.runId, runId));
+
+  // A competing worker may still own a leased member. Let that worker (or a
+  // later retry after its lease expires) publish the durable run summary.
+  if (deliveries.length < expectedDeliveries || deliveries.some((delivery) =>
+    delivery.status === "pending" || delivery.status === "sending"
+  )) {
+    return null;
+  }
+
+  const summary: PromoJobResult = {
+    sent: deliveries.filter((delivery) =>
+      delivery.status === "sent" || delivery.status === "partial"
+    ).length,
+    failed: deliveries.filter((delivery) => delivery.status === "failed").length,
+    skipped: deliveries.filter((delivery) => delivery.status === "skipped").length,
+  };
+  const status = summary.failed > 0 && summary.sent === 0
+    ? "failed"
+    : summary.failed > 0 ? "partial" : "completed";
+  await db.update(promoRunsTable).set({
+    status,
+    sent: summary.sent,
+    failed: summary.failed,
+    skipped: summary.skipped,
+    completedAt: new Date(),
+  }).where(eq(promoRunsTable.id, runId));
+  return summary;
+}
+
+async function runPromoJobInternal(
+  overrideConfig?: Partial<PromoScheduleConfig>,
+  options: PromoJobOptions = {},
+): Promise<PromoJobResult> {
+  const requestedConfig = { ...(await readPromoScheduleConfig()), ...overrideConfig };
+  const run = await getOrCreatePromoRun(requestedConfig, options);
+  // A retry uses the original snapshot, even if the schedule was edited after
+  // the process that started this run went down.
+  const config: PromoScheduleConfig = {
+    ...requestedConfig,
+    audience: run.audience as PromoAudience,
+    channels: (run.channels ?? []) as ("email" | "sms")[],
+    subject: run.subject,
+    message: run.message,
+  };
+  const gymName = await import("./lib/notifications.js").then((m) => m.getGymName());
+  const rows = await loadPromoAudience(config.audience);
+  const payloadBytes = Buffer.byteLength(JSON.stringify(rows), "utf8");
+
+  logger.info({
+    count: rows.length,
+    audience: config.audience,
+    payloadBytes,
+    selectedFields: PROMO_MEMBER_FIELDS,
+  }, "Promo job: sending bulk broadcast");
 
   let sent = 0, failed = 0, skipped = 0;
 
   for (const row of rows) {
-    const member: RenewalMember = {
-      id: row.id, employeeNo: row.employeeNo, name: row.name,
-      phone: row.phone, email: row.email,
-      packageName: row.packageName, startDate: row.startDate, endDate: row.endDate,
-    };
+    const member = row;
+    const delivery = await getOrCreatePromoDelivery(run.id, member.id);
+    const pendingChannels = config.channels.filter((channel) =>
+      channel === "email" ? !delivery.emailSent : !delivery.smsSent
+    );
+
+    // An empty channel override is still reported through the old skipped path,
+    // but it is recorded so a restart does not turn it into a send attempt.
+    if (config.channels.length === 0) {
+      skipped++;
+      await db.update(promoDeliveriesTable).set({
+        status: "skipped",
+        leaseUntil: null,
+        updatedAt: new Date(),
+      }).where(eq(promoDeliveriesTable.id, delivery.id));
+      await appendLog({
+        id: `promo-${run.id}-${member.id}-${delivery.attempts}`,
+        memberId: member.id, memberName: member.name,
+        channels: config.channels, sentAt: new Date().toISOString(),
+        status: "partial",
+        notificationType: "promo_schedule",
+      });
+      continue;
+    }
+
+    if (pendingChannels.length === 0) {
+      skipped++;
+      if (delivery.status !== "sent") {
+        await db.update(promoDeliveriesTable).set({
+          status: "sent",
+          leaseUntil: null,
+          sentAt: delivery.sentAt ?? new Date(),
+          updatedAt: new Date(),
+        }).where(eq(promoDeliveriesTable.id, delivery.id));
+      }
+      continue;
+    }
+
+    const claimed = await claimPromoDelivery(delivery.id);
+    if (!claimed) {
+      skipped++;
+      continue;
+    }
+
     const rendered = (tpl: string) =>
       tpl
         .replace(/\{name\}/gi,        member.name || "Member")
@@ -666,21 +1001,68 @@ export async function runPromoJob(overrideConfig?: Partial<PromoScheduleConfig>)
         .replace(/\{employee_no\}/gi, member.employeeNo || "")
         .replace(/\{gym_name\}/gi,    gymName);
 
-    const result = await sendRenewalReminder(member, config.channels, rendered(config.subject), rendered(config.message));
+    let result: Awaited<ReturnType<typeof sendRenewalReminder>>;
+    try {
+      const idempotencyKeys = Object.fromEntries(
+        pendingChannels.map((channel) => [
+          channel,
+          promoChannelIdempotencyKey(run.id, member.id, channel),
+        ]),
+      ) as Partial<Record<"email" | "sms", string>>;
+      result = await sendRenewalReminder(
+        member,
+        pendingChannels,
+        rendered(config.subject),
+        rendered(config.message),
+        { idempotencyKeys },
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      result = {
+        memberId: member.id,
+        name: member.name,
+        emailOk: pendingChannels.includes("email") ? false : undefined,
+        emailError: pendingChannels.includes("email") ? message : undefined,
+        smsOk: pendingChannels.includes("sms") ? false : undefined,
+        smsError: pendingChannels.includes("sms") ? message : undefined,
+      };
+    }
 
-    const oks = [
-      config.channels.includes("email") ? result.emailOk : undefined,
-      config.channels.includes("sms")   ? result.smsOk   : undefined,
-    ].filter((v) => v !== undefined) as boolean[];
-    const anyOk   = oks.some(Boolean);
-    const allFail = oks.length > 0 && oks.every((ok) => !ok);
-    const allOk   = oks.length > 0 && oks.every(Boolean);
-    const status: "ok" | "partial" | "failed" = allOk ? "ok" : allFail ? "failed" : "partial";
+    const emailSent = delivery.emailSent || (
+      pendingChannels.includes("email") && result.emailOk === true
+    );
+    const smsSent = delivery.smsSent || (
+      pendingChannels.includes("sms") && result.smsOk === true
+    );
+    const anyOk = pendingChannels.some((channel) =>
+      channel === "email" ? result.emailOk === true : result.smsOk === true
+    );
+    const allFail = pendingChannels.every((channel) =>
+      channel === "email" ? result.emailOk !== true : result.smsOk !== true
+    );
+    const deliveryStatus: "sent" | "partial" | "failed" =
+      config.channels.every((channel) => channel === "email" ? emailSent : smsSent)
+        ? "sent"
+        : anyOk ? "partial" : "failed";
+    const status: "ok" | "partial" | "failed" =
+      deliveryStatus === "sent" ? "ok" : deliveryStatus;
 
     if (anyOk) sent++; else if (allFail) failed++; else skipped++;
 
+    await db.update(promoDeliveriesTable).set({
+      status: deliveryStatus,
+      emailSent,
+      smsSent,
+      lastError: deliveryStatus === "sent"
+        ? null
+        : [result.emailError, result.smsError].filter(Boolean).join("; ") || null,
+      leaseUntil: null,
+      sentAt: deliveryStatus === "sent" ? new Date() : delivery.sentAt,
+      updatedAt: new Date(),
+    }).where(eq(promoDeliveriesTable.id, delivery.id));
+
     await appendLog({
-      id: `promo-${Date.now()}-${member.id}`,
+      id: `promo-${run.id}-${member.id}-${claimed.attempts}`,
       memberId: member.id, memberName: member.name,
       channels: config.channels, sentAt: new Date().toISOString(),
       status, emailOk: result.emailOk,
@@ -692,11 +1074,16 @@ export async function runPromoJob(overrideConfig?: Partial<PromoScheduleConfig>)
     await new Promise((r) => setTimeout(r, 200));
   }
 
-  const updated = await readPromoScheduleConfig();
-  updated.lastRun = new Date().toISOString();
-  updated.lastRunCount = sent;
-  updated.lastRunStatus = sent > 0 ? "ok" : failed > 0 ? "failed" : "ok";
-  await writePromoScheduleConfig(updated);
+  const durableSummary = await finalizePromoRun(run.id, rows.length);
+  if (durableSummary) {
+    const updated = await readPromoScheduleConfig();
+    updated.lastRun = new Date().toISOString();
+    updated.lastRunCount = durableSummary.sent;
+    updated.lastRunStatus = durableSummary.sent > 0
+      ? "ok"
+      : durableSummary.failed > 0 ? "failed" : "ok";
+    await writePromoScheduleConfig(updated);
+  }
 
   logger.info({ sent, failed, skipped }, "Promo job: complete");
   return { sent, failed, skipped };
@@ -705,8 +1092,23 @@ export async function runPromoJob(overrideConfig?: Partial<PromoScheduleConfig>)
 /* ── Promo cron singleton ─────────────────────────────────────────────────── */
 
 let promoTask: ReturnType<typeof cron.schedule> | null = null;
+let promoCleanupTask: ReturnType<typeof cron.schedule> | null = null;
 
 export async function initPromoScheduler(): Promise<void> {
+  if (promoCleanupTask) { promoCleanupTask.stop(); promoCleanupTask = null; }
+  try {
+    await cleanupPromoHistory();
+  } catch (err) {
+    logger.error({ err }, "Promo history cleanup failed");
+  }
+  promoCleanupTask = cron.schedule("17 3 * * *", async () => {
+    try {
+      await cleanupPromoHistory();
+    } catch (err) {
+      logger.error({ err }, "Promo history cleanup failed");
+    }
+  });
+
   const config = await readPromoScheduleConfig();
   if (!config.enabled || config.daysOfWeek.length === 0) {
     logger.info("Promo scheduler: disabled or no days configured");
@@ -717,12 +1119,21 @@ export async function initPromoScheduler(): Promise<void> {
   if (!cron.validate(expr)) { logger.error({ expr }, "Promo scheduler: invalid cron"); return; }
   promoTask = cron.schedule(expr, async () => {
     logger.info("Promo scheduler: job triggered");
-    try { await runPromoJob(); } catch (err) { logger.error({ err }, "Promo scheduler: error"); }
+    const scheduledAt = new Date();
+    try {
+      await runPromoJob(undefined, {
+        runKey: promoRunKeyForSchedule(scheduledAt),
+        scheduledAt,
+      });
+    } catch (err) {
+      logger.error({ err }, "Promo scheduler: error");
+    }
   });
   logger.info({ hour: config.hour, minute: config.minute, daysOfWeek: config.daysOfWeek }, "Promo scheduler: started");
 }
 
 export async function restartPromoScheduler(): Promise<void> {
   if (promoTask) { promoTask.stop(); promoTask = null; }
+  if (promoCleanupTask) { promoCleanupTask.stop(); promoCleanupTask = null; }
   await initPromoScheduler();
 }
