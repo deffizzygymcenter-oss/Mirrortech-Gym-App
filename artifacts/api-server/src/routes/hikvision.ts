@@ -213,6 +213,9 @@ function requireAdmin(req: Request, res: Response): boolean {
 function describeHikError(res: { status: number; data: Record<string, unknown> }): string {
   const d = res.data || {};
   const errorMsg = (d.errorMsg as string) || (d.subStatusCode as string) || (d.statusString as string);
+  if (String(errorMsg ?? "").toLowerCase().replaceAll(" ", "").includes("notsupport")) {
+    return "This terminal firmware does not support fingerprint template upload. Update the terminal firmware or enroll the fingerprint directly on the terminal.";
+  }
   return errorMsg ? `HTTP ${res.status}: ${errorMsg}` : `HTTP ${res.status}`;
 }
 
@@ -1692,7 +1695,10 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
   }
 
   if (results.some((r) => r.pushed)) {
-    await patchMember(member.employeeNo, { lastSyncedAt: new Date().toISOString() });
+    await patchMember(member.employeeNo, {
+      hasFingerprintEnrolled: true,
+      lastSyncedAt: new Date().toISOString(),
+    });
   }
 
   const pushed = results.filter((r) => r.pushed).length;
