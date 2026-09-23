@@ -6,10 +6,12 @@ The web app and API can be deployed as separate services:
 
 - Render runs the Express API from this monorepo.
 - Vercel continues to build and serve the Vite web app in `artifacts/gym-app`.
-  Set its build-time `VITE_API_URL` to the public Render API URL.
+  The hosted frontend uses Vercel's same-origin `/api/*` rewrite to reach the
+  public Render API.
 
-The frontend uses `VITE_API_URL` for generated API clients and its SSE
-attendance stream.
+Hosted frontend requests, including generated API clients and the attendance
+SSE stream, use the same-origin `/api/*` rewrite. `VITE_API_URL` remains an
+optional development-only override.
 
 ### Render API service
 
@@ -92,10 +94,11 @@ service. Device addresses and credentials are stored in the application's
 device settings. Legacy WhatsApp/Twilio variables are unnecessary unless that
 code path is deliberately re-enabled.
 
-`VITE_API_URL` is **not** a Render API variable. Set it in Vercel to the current
-Render service URL, `https://deffizzy-api-r9rh.onrender.com`, and redeploy the
-frontend. The Vercel rewrite in `vercel.json` must match the final Render URL if
-Render assigns a different hostname.
+`VITE_API_URL` is **not** a Render API variable. Leave it unset for hosted
+Vercel builds: the frontend uses the same-origin `/api/*` rewrite in
+`vercel.json`. The rewrite must match the final Render URL if Render assigns a
+different hostname. Local or gym-PC builds may set an explicit API URL only
+when they are intentionally bypassing the hosted rewrite.
 
 For a Supabase staging service, set both safety switches to `false`. See
 [`docs/supabase-staging-migration.md`](docs/supabase-staging-migration.md) for
@@ -131,8 +134,8 @@ or scheduling delays that change notification semantics.
    with the build/start commands above, then configure the environment.
 2. Confirm `GET https://<api>/api/healthz` and
    `GET https://<api>/api/healthz/db` return success.
-3. Build the static frontend with `BASE_PATH=/` and `VITE_API_URL` set to the
-   API URL. The build must produce `artifacts/gym-app/dist/public`.
+3. Build the static frontend with `BASE_PATH=/` and the hosted same-origin API
+   rewrite. The build must produce `artifacts/gym-app/dist/public`.
 4. Open the frontend domain directly at `/login` and `/dashboard` to verify
    the SPA fallback and root-domain assets.
 5. Log in and confirm the browser opens `/api/attendance/stream`; create one
