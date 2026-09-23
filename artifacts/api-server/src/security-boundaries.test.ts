@@ -3,6 +3,20 @@ import request from "supertest";
 import app from "./app.js";
 
 describe("anonymous API security boundaries", () => {
+  it("keeps aggregate login counters public without exposing member records", async () => {
+    const [memberStats, userStats, members] = await Promise.all([
+      request(app).get("/api/members/stats"),
+      request(app).get("/api/users/stats"),
+      request(app).get("/api/members"),
+    ]);
+
+    expect(memberStats.status).toBe(200);
+    expect(memberStats.body.total).toEqual(expect.any(Number));
+    expect(memberStats.body.active).toEqual(expect.any(Number));
+    expect(userStats.status).toBe(200);
+    expect(members.status).toBe(401);
+  });
+
   it.each([
     ["GET", "/api/expenses"],
     ["GET", "/api/notifications/log"],
