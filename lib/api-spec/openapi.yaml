@@ -732,7 +732,7 @@ paths:
     get:
       operationId: getMemberSyncStatus
       tags: [devices]
-      summary: Get per-device sync status (user/card/face presence) for a member
+      summary: Get per-device sync status (user/card/face/fingerprint presence) for a member
       parameters:
         - in: path
           name: memberId
@@ -829,6 +829,8 @@ components:
         cardNo:
           type: ["string", "null"]
         hasFaceEnrolled:
+          type: ["boolean", "null"]
+        hasFingerprintEnrolled:
           type: ["boolean", "null"]
         lastSyncedAt:
           type: ["string", "null"]
@@ -1274,9 +1276,11 @@ components:
           type: boolean
         hasFace:
           type: boolean
+        hasFingerprint:
+          type: boolean
         error:
           type: ["string", "null"]
-      required: [deviceId, deviceName, online, hasCard, hasFace]
+      required: [deviceId, deviceName, online, hasCard, hasFace, hasFingerprint]
 
     MemberSyncStatus:
       type: object
@@ -1459,11 +1463,17 @@ components:
         templateBase64:
           type: string
           description: Base64-encoded Hikvision fingerprint template captured via USB reader
+          minLength: 4
+          maxLength: 21848
+          pattern: "^[A-Za-z0-9+/]+={0,2}$"
         fingerNo:
           type: ["integer", "null"]
           description: Finger index 1-10 (defaults to 1)
+          minimum: 1
+          maximum: 10
         fingerType:
           type: ["string", "null"]
+          enum: [normalFP, null]
       required: [templateBase64]
 
     FingerprintPushResult:
