@@ -1,58 +1,113 @@
-# iSHIELD deployment design
+# iSHIELD Render and Vercel deployment
 
 ## Hosting layout
 
 The web app and API can be deployed as separate services:
 
-- A persistent Railway/Zeabur container runs the API from the repository-root
-  `Dockerfile`. It must remain a long-running Node service because it owns
-  attendance streams and in-process device and notification workers.
-- The Vite web app in `artifacts/gym-app` can be served as a static service by
-  the same provider or another static host. Set its build-time `VITE_API_URL`
-  to the public URL of the persistent API service.
+- Render runs the Express API from this monorepo.
+- Vercel continues to build and serve the Vite web app in `artifacts/gym-app`.
+  Set its build-time `VITE_API_URL` to the public Render API URL.
 
 The frontend uses `VITE_API_URL` for generated API clients and its SSE
 attendance stream.
 
-### Persistent container hosting
+### Render API service
 
-The API can also run as one persistent container on Railway, Zeabur, or a
-similar Node/Docker provider. The repository root `Dockerfile` builds the
-workspace and starts the existing API process; the process listens on the
-provider-supplied `PORT` and keeps the Hikvision poller, SSE stream, and
-notification schedulers alive.
+The repository includes `render.yaml` for an API-only Render Blueprint. Render
+uses the repository root so pnpm can resolve the workspace lockfile, but its
+build filter and commands target only `@workspace/api-server` plus its
+workspace dependencies (`@workspace/db` and `@workspace/api-zod`). It does not
+build `@workspace/gym-app`; Vercel owns that package. The service starts
+`artifacts/api-server/dist/index.mjs` and checks `/api/healthz`.
 
-Use the repository root as the service context and set the provider's build
-method to Dockerfile. Do not deploy the API as a serverless function. If the
-provider uses build/start commands instead, use:
+For a manually configured Render Web Service, use:
 
 ```text
-Build: pnpm install --frozen-lockfile && pnpm run build:api
-Start: pnpm start
+Build: pnpm install --frozen-lockfile --filter @workspace/api-server... && pnpm --filter @workspace/api-server run build
+Start: node --max-old-space-size=192 --enable-source-maps artifacts/api-server/dist/index.mjs
 ```
 
-The container does not rename or translate application variables. Configure
-the same names from `.env.example` in the provider's environment settings:
+The `...` install filter includes the API's workspace dependencies without
+selecting the frontend. Do not replace this with the root `pnpm run build`,
+which typechecks and builds every workspace package.
 
-- `DATABASE_URL` — PostgreSQL connection string (Neon or Supabase)
-- `HIKVISION_BASE_URL`, `HIKVISION_USERNAME`, `HIKVISION_PASSWORD` —
-  Hikvision terminal/ngrok access
-- `FONNTE_TOKEN` — Fonnte onboarding WhatsApp delivery
-- `SESSION_SECRET` — required signing secret
-- `PORT` — supplied by Railway/Zeabur automatically; the image defaults to
-  `8080` for local Docker runs
+Do not add `PORT` in the Render dashboard. Render injects it (commonly `10000`);
+the server validates it and binds to `0.0.0.0`. The Dockerfile's `8080` value is
+only a local-container default.
+
+### Render Free-tier limitation
+
+The Blueprint selects Render's Free plan as requested. A Free web service may
+sleep while idle. During sleep:
+
+- attendance SSE connections are disconnected;
+- the Hikvision poller does not run; and
+- renewal, birthday, and promotion schedules do not run.
+
+The service resumes after a request wakes it, but missed background work is not
+made equivalent to an always-on process. Use an always-on Render plan if those
+jobs must run continuously. Do not use external keep-alive traffic as a
+substitute for the appropriate hosting plan.
+
+## Railway-to-Render environment checklist
+
+Copy the values from the Railway service's Variables page into the Render
+service's Environment page. Never paste values into Git, `.env.example`, build
+logs, or chat.
+
+### Required
+
+- `DATABASE_URL` — PostgreSQL connection string. For Supabase, prefer its pooler
+  URL for this long-running service and retain `sslmode=require`.
+- `SESSION_SECRET` — copy the existing value so currently issued tokens remain
+  valid.
 - `NODE_ENV=production`
 
-Keep the remaining configured integrations (`CLOUDINARY_*`, `SMTP_*`,
-`ARKESEL_*`, and Paystack variables) under their existing names as needed by
-the enabled features. Never commit a filled `.env` file.
+### Required when the feature is enabled
 
-For a Supabase staging service, set `BACKGROUND_WORKERS_ENABLED=false` and
-`OUTBOUND_MESSAGES_ENABLED=false`. This prevents device polling, scheduler
-execution, device JSON imports, and email/SMS delivery while the copied database
-is being validated. Leave both values unset in production. See
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`,
+  `CLOUDINARY_API_SECRET` — member images and signed documents.
+- `BREVO_API_KEY` — transactional email over HTTPS.
+- `ARKESEL_API_KEY` — SMS delivery.
+- `PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY` — online and recurring payments.
+- `FONNTE_TOKEN` — onboarding Terms & Conditions delivery if still used.
+
+### Optional settings
+
+- `SMTP_FROM`, `SMTP_FROM_NAME` — Brevo sender address and display name.
+- `ARKESEL_SENDER_ID` — approved SMS sender ID.
+- `GYM_NAME` — fallback gym name when no database setting exists.
+- `LOG_LEVEL` — defaults to `info`.
+- `DB_POOL_MAX`, `DB_POOL_IDLE_TIMEOUT_MS`,
+  `DB_POOL_CONNECTION_TIMEOUT_MS` — optional PostgreSQL pool tuning; defaults
+  are `10`, `30000`, and `10000`.
+- `BACKGROUND_WORKERS_ENABLED=false` — staging-only switch that disables device
+  polling and schedulers.
+- `OUTBOUND_MESSAGES_ENABLED=false` — staging-only switch that blocks email and
+  SMS delivery.
+
+Leave `API_BIND_HOST`, `LOCAL_SYNC_ONLY`, `HIKVISION_LOCAL_MODE`, and
+`HIKVISION_LOCAL_PORT` unset on Render; they are for the gym-PC local sync
+service. Device addresses and credentials are stored in the application's
+device settings. Legacy WhatsApp/Twilio variables are unnecessary unless that
+code path is deliberately re-enabled.
+
+`VITE_API_URL` is **not** a Render API variable. Set it in Vercel to the current
+Render service URL, `https://deffizzy-api-r9rh.onrender.com`, and redeploy the
+frontend. The Vercel rewrite in `vercel.json` must match the final Render URL if
+Render assigns a different hostname.
+
+For a Supabase staging service, set both safety switches to `false`. See
 [`docs/supabase-staging-migration.md`](docs/supabase-staging-migration.md) for
 the full staging procedure.
+
+## PostgreSQL connection behavior
+
+The API uses `pg.Pool`, TLS, connection timeouts, idle connection cleanup, and a
+bounded per-instance pool. Supabase pooler hosts also receive the required
+`public` search path. Use the provider's pooled connection string when
+available; do not point several Render instances at a low-limit direct database
+endpoint without adjusting `DB_POOL_MAX`.
 
 ## Why the API remains persistent
 
@@ -72,9 +127,8 @@ or scheduling delays that change notification semantics.
 
 ## Release checklist
 
-1. Deploy the repository-root Dockerfile as a persistent API service and
-   configure its database, `SESSION_SECRET`, Cloudinary, SMTP, Arkesel,
-   Fonnte, and Hikvision variables.
+1. Deploy `render.yaml` as a Render Blueprint or create one Render Web Service
+   with the build/start commands above, then configure the environment.
 2. Confirm `GET https://<api>/api/healthz` and
    `GET https://<api>/api/healthz/db` return success.
 3. Build the static frontend with `BASE_PATH=/` and `VITE_API_URL` set to the
@@ -94,3 +148,28 @@ Do not run the API from Vercel, and do not rely on a Vercel cron to replace the
 three schedulers. If the persistent API is unavailable, attendance history
 remains in PostgreSQL, but live SSE delivery and device polling resume only
 after the API process is healthy again.
+
+## Push to GitHub and connect Render
+
+The configured GitHub remote is
+`https://github.com/deffizzygymcenter-oss/Mirrortech-Gym-App.git`. Reconcile
+your local branch with `origin/main` rather than force-pushing.
+
+```bash
+git status
+git fetch origin
+git pull --rebase origin main
+pnpm run build:api
+git add package.json artifacts/api-server/src/index.ts lib/db/src/index.ts \
+  render.yaml Dockerfile .env.example DEPLOYMENT.md vercel.json
+git commit -m "Prepare API for Render deployment"
+git push origin main
+```
+
+If the rebase reports conflicts, resolve and re-run the build before pushing.
+Do not use `git push --force` on `main`.
+
+In Render, choose **New → Blueprint**, connect the GitHub repository, and select
+the root `render.yaml`. After the API is healthy, set Vercel's production
+`VITE_API_URL` to the Render URL, update the Vercel rewrite if necessary, and
+redeploy Vercel.
