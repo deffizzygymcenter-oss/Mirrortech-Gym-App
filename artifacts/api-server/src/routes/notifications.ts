@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import {
-  db, membersTable, notificationLogsTable, desc, and, gte, lte, lt, sql,
+  db, membersTable, notificationLogsTable, desc, and, or, gte, lte, lt, sql, inArray,
 } from "@workspace/db";
 import { isEmailConfigured } from "../lib/email.js";
 import { isSmsConfigured } from "../lib/sms.js";
@@ -13,8 +13,10 @@ import {
   readPaymentConfig, writePaymentConfig,
   type ScheduleConfig, type BirthdayConfig, type PaymentConfig, type Member,
 } from "../scheduler.js";
+import { requireStaff } from "../lib/security.js";
 
 const router = Router();
+router.use(requireStaff);
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
 
@@ -84,7 +86,20 @@ router.get("/notifications/expired", async (_req: Request, res: Response) => {
 
 /* ── GET /api/notifications/log ─────────────────────────────────────────── */
 router.get("/notifications/log", async (_req: Request, res: Response) => {
-  const rows = await db.select().from(notificationLogsTable)
+  const rows = await db.select({
+    id: notificationLogsTable.id,
+    memberId: notificationLogsTable.memberId,
+    memberName: notificationLogsTable.memberName,
+    channels: notificationLogsTable.channels,
+    sentAt: notificationLogsTable.sentAt,
+    status: notificationLogsTable.status,
+    notificationType: notificationLogsTable.notificationType,
+    emailOk: notificationLogsTable.emailOk,
+    waOk: notificationLogsTable.waOk,
+    error: notificationLogsTable.error,
+    waError: notificationLogsTable.waError,
+    waMessageId: notificationLogsTable.waMessageId,
+  }).from(notificationLogsTable)
     .orderBy(desc(notificationLogsTable.sentAt))
     .limit(500);
   const log = rows.map((r) => ({
@@ -112,7 +127,23 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
   if (!memberIds?.length) return void res.status(400).json({ error: "No members selected" });
   if (!message?.trim()) return void res.status(400).json({ error: "Message template is required" });
 
-  const allRows = await db.select().from(membersTable);
+  const rows = await db.select({
+    id: membersTable.id,
+    employeeNo: membersTable.employeeNo,
+    name: membersTable.name,
+    phone: membersTable.phone,
+    email: membersTable.email,
+    packageName: membersTable.packageName,
+    startDate: membersTable.startDate,
+    endDate: membersTable.endDate,
+  }).from(membersTable).where(or(
+    inArray(membersTable.id, memberIds),
+    inArray(membersTable.employeeNo, memberIds),
+  ));
+  const membersById = new Map(rows.flatMap((row) => [
+    [row.id, row] as const,
+    [row.employeeNo, row] as const,
+  ]));
   const results: {
     memberId: string;
     name: string;
@@ -123,7 +154,7 @@ router.post("/notifications/send", async (req: Request, res: Response) => {
   }[] = [];
 
   for (const id of memberIds) {
-    const row = allRows.find((m) => m.id === id || m.employeeNo === id);
+    const row = membersById.get(id);
     if (!row) {
       results.push({ memberId: id, name: "Unknown", emailError: "Member not found" });
       continue;

@@ -109,6 +109,11 @@ function requireStaff(req: Request, res: Response, next: NextFunction): void {
   if (!auth?.startsWith("Bearer ")) { res.status(401).json({ error: "Unauthorized" }); return; }
   const payload = decodeToken(auth.slice(7));
   if (!payload) { res.status(401).json({ error: "Invalid or expired token" }); return; }
+  const role = payload.role.toLowerCase().replace(/[\s_-]/g, "");
+  if (!["admin", "manager", "frontdesk", "cashier"].includes(role)) {
+    res.status(403).json({ error: "Staff access required" });
+    return;
+  }
   next();
 }
 
@@ -142,8 +147,6 @@ router.get("/member-lookup", async (req: Request, res: Response) => {
       id: row.id,
       name: row.name,
       employeeNo: row.employeeNo,
-      phone: row.phone,
-      email: row.email,
       packageName: row.packageName,
       endDate: row.endDate,
       status,
@@ -152,10 +155,6 @@ router.get("/member-lookup", async (req: Request, res: Response) => {
       groupMemberCount: groupRows.length || undefined,
       groupPrimaryName: groupPrimary?.name ?? undefined,
       groupPackageName: groupPrimary?.packageName ?? undefined,
-      // Included so the /renew portal can show a "manage auto-renew" card.
-      // The code itself is opaque (not a secret) — it can only be acted on
-      // via a signed cancel-intent token issued by the server.
-      paystackSubscriptionCode: row.paystackSubscriptionCode ?? null,
     },
   });
 });
@@ -266,7 +265,13 @@ router.post("/applications", async (req: Request, res: Response) => {
   });
   const row = (await db.select().from(applicationsTable).where(eq(applicationsTable.id, id)).limit(1))[0];
 
-  res.json({ success: true, application: serialize(row) });
+  // Do not echo medical, emergency, biometric, payment, or contact data to the
+  // unauthenticated applicant. Staff can retrieve the complete record through
+  // the authenticated GET /applications endpoint.
+  res.status(201).json({
+    success: true,
+    application: { id, status: row.status, submittedAt: row.submittedAt },
+  });
 });
 
 /* ── GET /applications/next-member-no (staff) ────────────────────────────── */
@@ -527,7 +532,7 @@ router.post("/applications/:id/approve", requireStaff, async (req: Request, res:
     const e = err as Error & { cause?: Error };
     const detail = e.cause?.message ?? e.message ?? "Internal server error";
     logger.error({ err, detail }, "Approval failed");
-    res.status(500).json({ error: detail });
+    res.status(500).json({ error: "Approval failed. Please try again." });
   }
 });
 

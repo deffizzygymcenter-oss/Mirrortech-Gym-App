@@ -9,6 +9,7 @@ import {
 } from "@workspace/db";
 import emitter from "../lib/attendanceEmitter.js";
 import { HikvisionClient } from "../lib/hikvision.js";
+import { requireStaff, requireAdmin } from "../lib/security.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, "../../data");
@@ -28,8 +29,25 @@ interface Device {
 }
 
 type DBAttendance = typeof attendanceTable.$inferSelect;
+type AttendancePayload = Pick<
+  DBAttendance,
+  | "id"
+  | "timestamp"
+  | "employeeNo"
+  | "name"
+  | "cardNo"
+  | "credentialType"
+  | "doorNo"
+  | "deviceId"
+  | "deviceName"
+  | "direction"
+  | "eventType"
+  | "membershipStatus"
+  | "membershipExpiry"
+  | "memberPackage"
+>;
 
-function serializeRecord(row: DBAttendance) {
+function serializeRecord(row: AttendancePayload) {
   return {
     id: row.id,
     timestamp: row.timestamp instanceof Date ? row.timestamp.toISOString() : String(row.timestamp),
@@ -45,7 +63,6 @@ function serializeRecord(row: DBAttendance) {
     membershipStatus: row.membershipStatus,
     membershipExpiry: row.membershipExpiry ?? null,
     memberPackage: row.memberPackage ?? null,
-    raw: (row.raw ?? {}) as Record<string, unknown>,
   };
 }
 
@@ -252,7 +269,7 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
   if (record.direction === "exit") return { status: "duplicate" };
 
   await db.insert(attendanceTable).values(record);
-  const serialized = serializeRecord({ ...record, timestamp: record.timestamp, raw: record.raw });
+  const serialized = serializeRecord({ ...record, timestamp: record.timestamp });
   emitter.emit("record", serialized);
 
   if (serialized.membershipStatus === "expired") {
@@ -262,13 +279,35 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
 }
 
 const router: IRouter = Router();
+router.use((req, res, next) => {
+  if (req.path === "/attendance/stream" || req.path === "/attendance/stats" || req.path === "/attendance/member/:empNo") {
+    requireStaff(req, res, next);
+    return;
+  }
+  requireAdmin(req, res, next);
+});
 
 router.get("/attendance/stats", async (_req: Request, res: Response) => {
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const dayStart = new Date(`${today}T00:00:00.000Z`);
   const [todayRows, totalRows] = await Promise.all([
-    db.select().from(attendanceTable)
+    db.select({
+      id: attendanceTable.id,
+      timestamp: attendanceTable.timestamp,
+      employeeNo: attendanceTable.employeeNo,
+      name: attendanceTable.name,
+      cardNo: attendanceTable.cardNo,
+      credentialType: attendanceTable.credentialType,
+      doorNo: attendanceTable.doorNo,
+      deviceId: attendanceTable.deviceId,
+      deviceName: attendanceTable.deviceName,
+      direction: attendanceTable.direction,
+      eventType: attendanceTable.eventType,
+      membershipStatus: attendanceTable.membershipStatus,
+      membershipExpiry: attendanceTable.membershipExpiry,
+      memberPackage: attendanceTable.memberPackage,
+    }).from(attendanceTable)
       .where(gte(attendanceTable.timestamp, dayStart))
       .orderBy(desc(attendanceTable.timestamp)),
     db.select({ count: sql<number>`count(*)` }).from(attendanceTable),
@@ -315,7 +354,22 @@ router.get("/attendance/export", async (req: Request, res: Response) => {
     startDate ? gte(attendanceTable.timestamp, new Date(startDate)) : undefined,
     endDate ? sql`${attendanceTable.timestamp} <= ${new Date(endDate)}` : undefined,
   ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
-  const baseQuery = db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
+  const baseQuery = db.select({
+    id: attendanceTable.id,
+    timestamp: attendanceTable.timestamp,
+    employeeNo: attendanceTable.employeeNo,
+    name: attendanceTable.name,
+    cardNo: attendanceTable.cardNo,
+    credentialType: attendanceTable.credentialType,
+    doorNo: attendanceTable.doorNo,
+    deviceId: attendanceTable.deviceId,
+    deviceName: attendanceTable.deviceName,
+    direction: attendanceTable.direction,
+    eventType: attendanceTable.eventType,
+    membershipStatus: attendanceTable.membershipStatus,
+    membershipExpiry: attendanceTable.membershipExpiry,
+    memberPackage: attendanceTable.memberPackage,
+  }).from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
   const rows = filters.length ? await baseQuery.where(and(...filters)) : await baseQuery;
   const records = rows.map(serializeRecord);
   const header = "timestamp,employeeNo,name,credentialType,direction,doorNo,deviceName,cardNo,eventType\n";
@@ -335,7 +389,22 @@ router.get("/attendance/stream", async (req: Request, res: Response) => {
   res.write(`data: ${JSON.stringify({ type: "connected" })}\n\n`);
 
   try {
-    const last10 = (await db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp)).limit(10))
+    const last10 = (await db.select({
+      id: attendanceTable.id,
+      timestamp: attendanceTable.timestamp,
+      employeeNo: attendanceTable.employeeNo,
+      name: attendanceTable.name,
+      cardNo: attendanceTable.cardNo,
+      credentialType: attendanceTable.credentialType,
+      doorNo: attendanceTable.doorNo,
+      deviceId: attendanceTable.deviceId,
+      deviceName: attendanceTable.deviceName,
+      direction: attendanceTable.direction,
+      eventType: attendanceTable.eventType,
+      membershipStatus: attendanceTable.membershipStatus,
+      membershipExpiry: attendanceTable.membershipExpiry,
+      memberPackage: attendanceTable.memberPackage,
+    }).from(attendanceTable).orderBy(desc(attendanceTable.timestamp)).limit(10))
       .map(serializeRecord).reverse();
     last10.forEach((r) => res.write(`data: ${JSON.stringify({ type: "record", record: r })}\n\n`));
   } catch {}
@@ -350,7 +419,22 @@ router.get("/attendance/stream", async (req: Request, res: Response) => {
 });
 
 router.get("/attendance/member/:empNo", async (req: Request, res: Response) => {
-  const rows = await db.select().from(attendanceTable)
+  const rows = await db.select({
+    id: attendanceTable.id,
+    timestamp: attendanceTable.timestamp,
+    employeeNo: attendanceTable.employeeNo,
+    name: attendanceTable.name,
+    cardNo: attendanceTable.cardNo,
+    credentialType: attendanceTable.credentialType,
+    doorNo: attendanceTable.doorNo,
+    deviceId: attendanceTable.deviceId,
+    deviceName: attendanceTable.deviceName,
+    direction: attendanceTable.direction,
+    eventType: attendanceTable.eventType,
+    membershipStatus: attendanceTable.membershipStatus,
+    membershipExpiry: attendanceTable.membershipExpiry,
+    memberPackage: attendanceTable.memberPackage,
+  }).from(attendanceTable)
     .where(eq(attendanceTable.employeeNo, String(req.params.empNo)))
     .orderBy(desc(attendanceTable.timestamp)).limit(200);
   const records = rows.map(serializeRecord);
@@ -427,20 +511,41 @@ router.post("/attendance/sync-devices", async (req: Request, res: Response) => {
 
 router.get("/attendance", async (req: Request, res: Response) => {
   const { employeeNo, credType, deviceId, startDate, endDate, limit } = req.query as Record<string, string>;
-  const rows = await db.select().from(attendanceTable).orderBy(desc(attendanceTable.timestamp)).limit(parseInt(limit || "100"));
-  let records = rows.map(serializeRecord);
-  if (employeeNo) records = records.filter((r) => r.employeeNo === employeeNo);
-  if (credType && credType !== "all") records = records.filter((r) => r.credentialType === credType);
-  if (deviceId) records = records.filter((r) => r.deviceId === deviceId);
-  if (startDate) records = records.filter((r) => r.timestamp >= new Date(startDate).toISOString());
-  if (endDate) records = records.filter((r) => r.timestamp <= new Date(endDate).toISOString());
+  const filters = [
+    employeeNo ? eq(attendanceTable.employeeNo, employeeNo) : undefined,
+    credType && credType !== "all" ? eq(attendanceTable.credentialType, credType) : undefined,
+    deviceId ? eq(attendanceTable.deviceId, deviceId) : undefined,
+    startDate ? gte(attendanceTable.timestamp, new Date(startDate)) : undefined,
+    endDate ? sql`${attendanceTable.timestamp} <= ${new Date(endDate)}` : undefined,
+  ].filter((filter): filter is NonNullable<typeof filter> => Boolean(filter));
+  const baseQuery = db.select({
+    id: attendanceTable.id,
+    timestamp: attendanceTable.timestamp,
+    employeeNo: attendanceTable.employeeNo,
+    name: attendanceTable.name,
+    cardNo: attendanceTable.cardNo,
+    credentialType: attendanceTable.credentialType,
+    doorNo: attendanceTable.doorNo,
+    deviceId: attendanceTable.deviceId,
+    deviceName: attendanceTable.deviceName,
+    direction: attendanceTable.direction,
+    eventType: attendanceTable.eventType,
+    membershipStatus: attendanceTable.membershipStatus,
+    membershipExpiry: attendanceTable.membershipExpiry,
+    memberPackage: attendanceTable.memberPackage,
+  }).from(attendanceTable).orderBy(desc(attendanceTable.timestamp));
+  const parsedLimit = Number.parseInt(limit || "100", 10);
+  const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 500) : 100;
+  const query = filters.length ? baseQuery.where(and(...filters)) : baseQuery;
+  const rows = await query.limit(safeLimit);
+  const records = rows.map(serializeRecord);
   res.json({ records, total: records.length });
 });
 
 router.post("/attendance", async (req: Request, res: Response) => {
   const record = await buildRecord(req.body, null);
   await db.insert(attendanceTable).values(record);
-  const serialized = serializeRecord({ ...record, raw: record.raw });
+  const serialized = serializeRecord({ ...record });
   emitter.emit("record", serialized);
   res.json({ success: true, record: serialized });
 });

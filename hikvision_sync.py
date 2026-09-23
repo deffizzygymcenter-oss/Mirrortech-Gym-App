@@ -14,24 +14,26 @@ Usage:
 
 import io
 import json
+import os
 import requests
 from requests.auth import HTTPDigestAuth
 
 # ── Configuration ──────────────────────────────────────────────────────────────
-# URL of your deployed Render app (no trailing slash)
-RENDER_APP_URL = "https://your-app.onrender.com"
+def require_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError(f"Required environment variable {name} is not set")
+    return value
 
-# Local Hikvision device network address (IP or hostname on your LAN)
-HIKVISION_IP = "192.168.1.64"
-HIKVISION_PORT = 80
 
-# Hikvision admin credentials
-HIKVISION_USERNAME = "admin"
-HIKVISION_PASSWORD = "your_hikvision_password"
-
-# Hikvision face library ID (FDID) — find this in the device web UI
-# under Access Control → Face Recognition → Face Picture Library
-FACE_LIBRARY_ID = "1"
+# Supply configuration through the process environment; never commit device or
+# API credentials into this script.
+RENDER_APP_URL = require_env("ISHIELD_API_URL").rstrip("/")
+HIKVISION_IP = require_env("HIKVISION_IP")
+HIKVISION_PORT = int(os.environ.get("HIKVISION_PORT", "80"))
+HIKVISION_USERNAME = require_env("HIKVISION_USERNAME")
+HIKVISION_PASSWORD = require_env("HIKVISION_PASSWORD")
+FACE_LIBRARY_ID = os.environ.get("HIKVISION_FACE_LIBRARY_ID", "1")
 # ───────────────────────────────────────────────────────────────────────────────
 
 

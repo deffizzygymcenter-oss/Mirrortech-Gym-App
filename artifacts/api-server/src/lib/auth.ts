@@ -1,7 +1,13 @@
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 
-const SECRET = process.env.SESSION_SECRET ?? "ishield-fallback-2026-change-me";
+function getSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 32 || /^(?:change[-_ ]?me|fallback|default|development)$/i.test(secret)) {
+    throw new Error("SESSION_SECRET must be configured with at least 32 non-placeholder characters");
+  }
+  return secret;
+}
 
 export interface TokenPayload {
   userId: string;
@@ -19,12 +25,12 @@ export function verifyPassword(plain: string, hash: string): boolean {
 }
 
 export function signToken(payload: TokenPayload): string {
-  return jwt.sign(payload, SECRET, { expiresIn: "24h" });
+  return jwt.sign(payload, getSecret(), { expiresIn: "8h" });
 }
 
 export function decodeToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, SECRET) as TokenPayload;
+    return jwt.verify(token, getSecret()) as TokenPayload;
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import crypto from "crypto";
 import { db, packagesTable, membersTable, eq } from "@workspace/db";
+import { requireStaff } from "../lib/security.js";
 
 export interface Package {
   id: string; name: string; price: number; renewalPrice?: number | null;
@@ -69,7 +70,7 @@ router.get("/packages", async (_req: Request, res: Response) => {
   res.json({ packages: withCount, total: withCount.length });
 });
 
-router.post("/packages", async (req: Request, res: Response) => {
+router.post("/packages", requireStaff, async (req: Request, res: Response) => {
   const { name, price, renewalPrice, duration, months, features, active = true, frozen = false, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
   if (!name || !price) return void res.status(400).json({ error: "name and price are required" });
   const dup = await db.select({ id: packagesTable.id }).from(packagesTable).where(eq(packagesTable.name, String(name))).limit(1);
@@ -90,7 +91,7 @@ router.post("/packages", async (req: Request, res: Response) => {
   res.status(201).json({ package: serialize(row) });
 });
 
-router.put("/packages/:id", async (req: Request, res: Response) => {
+router.put("/packages/:id", requireStaff, async (req: Request, res: Response) => {
   const rows = await db.select().from(packagesTable).where(eq(packagesTable.id, String(req.params.id))).limit(1);
   if (!rows.length) return void res.status(404).json({ error: "Package not found" });
   const { name, price, renewalPrice, duration, months, features, active, frozen, packageType, minMembers, maxMembers } = req.body as Partial<Package>;
@@ -111,7 +112,7 @@ router.put("/packages/:id", async (req: Request, res: Response) => {
   res.json({ package: serialize(updated) });
 });
 
-router.delete("/packages/:id", async (req: Request, res: Response) => {
+router.delete("/packages/:id", requireStaff, async (req: Request, res: Response) => {
   const rows = await db.select({ id: packagesTable.id }).from(packagesTable).where(eq(packagesTable.id, String(req.params.id))).limit(1);
   if (!rows.length) return void res.status(404).json({ error: "Package not found" });
   await db.delete(packagesTable).where(eq(packagesTable.id, String(req.params.id)));

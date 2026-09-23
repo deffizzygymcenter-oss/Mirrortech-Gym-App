@@ -14,6 +14,7 @@ import { isSmsConfigured } from "../lib/sms.js";
 import { isEmailConfigured } from "../lib/email.js";
 import {
   appendLog,
+  loadPromoAudience,
   readPromoScheduleConfig,
   writePromoScheduleConfig,
   computePromoNextRun,
@@ -21,8 +22,10 @@ import {
   restartPromoScheduler,
   type PromoScheduleConfig,
 } from "../scheduler.js";
+import { requireStaff } from "../lib/security.js";
 
 const router = Router();
+router.use(requireStaff);
 
 /* ── POST /api/marketing/send-renewals ────────────────────────────────────── */
 router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
@@ -185,15 +188,7 @@ router.post("/marketing/send-bulk", async (req: Request, res: Response) => {
     gymName,
   };
 
-  const today = new Date().toISOString().slice(0, 10);
-
-  // Load and filter members by audience
-  const allRows = await db.select().from(membersTable);
-  const rows = allRows.filter((m) => {
-    if (audience === "active") return m.endDate ? m.endDate >= today : true;
-    if (audience === "expired") return m.endDate ? m.endDate < today : false;
-    return true; // "all"
-  });
+  const rows = await loadPromoAudience(audience);
 
   const results: {
     memberId: string;

@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import crypto from "crypto";
 import multer from "multer";
 import { db, expensesTable, eq } from "@workspace/db";
+import { requireStaff } from "../lib/security.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -44,6 +45,7 @@ function getUser(req: Request) {
 }
 
 const router: IRouter = Router();
+router.use(requireStaff);
 
 router.get("/expenses", async (_req: Request, res: Response) => {
   const { month } = _req.query as { month?: string };
@@ -92,7 +94,9 @@ router.get("/expenses/:id/receipt", async (req: Request, res: Response) => {
   const exp = serialize(rows[0]);
   if (!exp.receipt) return void res.status(404).json({ error: "No receipt for this expense" });
   const buf = Buffer.from(exp.receipt, "base64");
-  res.setHeader("Content-Type", exp.receiptMime ?? "image/jpeg");
+  const allowedMime = exp.receiptMime === "image/png" ? "image/png"
+    : exp.receiptMime === "image/webp" ? "image/webp" : "image/jpeg";
+  res.setHeader("Content-Type", allowedMime);
   res.setHeader("Cache-Control", "private, max-age=86400");
   res.send(buf);
 });

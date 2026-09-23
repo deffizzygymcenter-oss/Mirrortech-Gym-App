@@ -139,7 +139,9 @@ export class HikvisionClient {
         path,
         method,
         timeout: this.timeout,
-        rejectUnauthorized: false,
+        // Never silently disable certificate verification. Legacy devices with
+        // self-signed certificates may opt in explicitly at deployment time.
+        rejectUnauthorized: process.env.HIKVISION_ALLOW_INSECURE_TLS !== "true",
         headers: { ...baseHeaders },
       };
 
