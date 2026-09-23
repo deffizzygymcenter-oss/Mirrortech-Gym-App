@@ -542,7 +542,7 @@ export class HikvisionClient {
     // enable:false = "Long-Term Effective User" toggle ON (no real expiry).
     // We still supply begin/endTime because some firmware rejects the payload
     // without them even when enable is false.
-    const hasRealDates = !!(user.startDate || user.endDate);
+    const hasRealDates = !!(user.startDate && user.endDate);
     const valid = hasRealDates
       ? { enable: true,  beginTime: `${user.startDate || today}T00:00:00`, endTime: `${user.endDate}T23:59:59` }
       : { enable: false, beginTime: "2000-01-01T00:00:00", endTime: "2037-12-31T23:59:59" };

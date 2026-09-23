@@ -32,14 +32,15 @@ async function withDeviceLock<T>(deviceId: string, fn: () => Promise<T>): Promis
   const prev = deviceLocks.get(deviceId) ?? Promise.resolve();
   let releaseLock!: () => void;
   const next = new Promise<void>((resolve) => { releaseLock = resolve; });
-  deviceLocks.set(deviceId, prev.then(() => next));
+  const queued = prev.then(() => next);
+  deviceLocks.set(deviceId, queued);
   await prev;
   try {
     return await fn();
   } finally {
     releaseLock();
     // Clean up the map entry once nothing is waiting
-    if (deviceLocks.get(deviceId) === next) deviceLocks.delete(deviceId);
+    if (deviceLocks.get(deviceId) === queued) deviceLocks.delete(deviceId);
   }
 }
 
@@ -1628,15 +1629,62 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
   for (const device of devices) {
     const r: (typeof results)[0] = { deviceId: device.id, deviceName: device.name, pushed: false };
     try {
-      const client = new HikvisionClient(runtimeDevice(device));
-      const fpRes = await client.addFingerprint({
-        employeeNo: member.employeeNo,
-        fingerData: template.value,
-        fingerType: fingerType || "normalFP",
-        fingerID: fingerNo ?? 1,
+      await withDeviceLock(device.id, async () => {
+        const client = new HikvisionClient(runtimeDevice(device));
+
+        // DS-K1T terminals reject fingerprints for an employee number that
+        // has not first been created on the device. Upsert the member here so
+        // staff can enroll a fingerprint directly from the fingerprint screen,
+        // even when the member has never been synced before.
+        let userRes: Awaited<ReturnType<typeof client.createUser>> | undefined;
+        let userSetupError: string | undefined;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
+          try {
+            userRes = await client.createUser({
+              employeeNo: member.employeeNo,
+              name: member.name,
+              startDate: member.startDate,
+              endDate: member.endDate,
+            });
+            if (userRes.status === 200) break;
+            userSetupError = describeHikError(userRes);
+            if (![401, 502, 503, 504].includes(userRes.status)) break;
+          } catch (error) {
+            userSetupError = error instanceof Error ? error.message : "Terminal connection failed";
+          }
+        }
+        if (userRes?.status !== 200) {
+          r.error = `Member setup failed: ${userSetupError || "Terminal did not accept the member"}`;
+          return;
+        }
+
+        // The device may acknowledge the user write before its biometric
+        // store can reference it. Give it a moment, then retry only the
+        // transient responses observed on DS-K1T terminals.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        let fpRes: Awaited<ReturnType<typeof client.addFingerprint>> | undefined;
+        let fingerprintError: string | undefined;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 700 * attempt));
+          try {
+            fpRes = await client.addFingerprint({
+              employeeNo: member.employeeNo,
+              fingerData: template.value,
+              fingerType: fingerType || "normalFP",
+              fingerID: fingerNo ?? 1,
+            });
+            if (fpRes.status === 200) break;
+            fingerprintError = describeHikError(fpRes);
+            if (![401, 502, 503, 504].includes(fpRes.status)) break;
+          } catch (error) {
+            fingerprintError = error instanceof Error ? error.message : "Terminal connection failed";
+          }
+        }
+
+        r.pushed = fpRes?.status === 200;
+        if (!r.pushed) r.error = fingerprintError || "Fingerprint was not accepted by the terminal";
       });
-      r.pushed = fpRes.status === 200;
-      if (!r.pushed) r.error = describeHikError(fpRes);
     } catch (err) {
       r.error = (err as Error).message;
     }
@@ -1648,7 +1696,18 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
   }
 
   const pushed = results.filter((r) => r.pushed).length;
-  res.status(pushed === devices.length ? 200 : 502).json({ results, pushed, total: devices.length });
+  const error = pushed === devices.length
+    ? undefined
+    : results
+      .filter((result) => !result.pushed)
+      .map((result) => `${result.deviceName}: ${result.error || "Fingerprint was not accepted"}`)
+      .join("; ");
+  res.status(pushed === devices.length ? 200 : 502).json({
+    results,
+    pushed,
+    total: devices.length,
+    ...(error ? { error } : {}),
+  });
 });
 
 /* ── Trigger fingerprint capture on device ──────────────────────────────────── */

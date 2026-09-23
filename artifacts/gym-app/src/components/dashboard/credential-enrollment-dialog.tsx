@@ -194,16 +194,43 @@ function FingerprintSection({
     if (!templateB64) return;
     setPushing(true);
     setPushResults(null);
+    setTemplateError(null);
     try {
-      const res = await apiPost(`/api/hik/members/${member.id}/fingerprint-to-devices`, {
-        templateBase64: templateB64,
-        fingerNo,
-        fingerType: "normalFP",
+      const token = localStorage.getItem("deffizzy_token");
+      const response = await fetch(`/api/hik/members/${member.id}/fingerprint-to-devices`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          templateBase64: templateB64,
+          fingerNo,
+          fingerType: "normalFP",
+        }),
       });
-      setPushResults(res.results ?? []);
-      if (res.pushed > 0) onTriggered();
+      const res = await response.json().catch(() => ({})) as {
+        results?: { deviceId: string; deviceName: string; pushed: boolean; error?: string }[];
+        pushed?: number;
+        total?: number;
+        error?: string;
+      };
+      const results = res.results ?? [];
+      setPushResults(results);
+      if ((res.pushed ?? 0) > 0) onTriggered();
+
+      if (!response.ok) {
+        const deviceErrors = results
+          .filter((result) => !result.pushed && result.error)
+          .map((result) => `${result.deviceName}: ${result.error}`)
+          .join("; ");
+        throw new Error(res.error || deviceErrors || `Fingerprint was not accepted by the device (${response.status})`);
+      }
+
+      if ((res.pushed ?? 0) > 0) {
+        speak("Fingerprint enrolled on the access device.");
+      }
     } catch (error) {
-      setPushResults([]);
       setTemplateError(error instanceof Error ? error.message : "Could not enroll fingerprint on the devices");
     } finally {
       setPushing(false);
