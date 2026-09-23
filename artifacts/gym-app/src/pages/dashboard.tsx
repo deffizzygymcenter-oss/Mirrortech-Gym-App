@@ -10,6 +10,7 @@ import MembersTab from "@/components/dashboard/members-tab";
 import AttendanceTab from "@/components/dashboard/attendance-tab";
 import AccessControlTab from "@/components/dashboard/access-control-tab";
 import FaceTab from "@/components/dashboard/face-tab";
+import FingerprintTab from "@/components/dashboard/fingerprint-tab";
 import OnboardingTab from "@/components/dashboard/onboarding-tab";
 import QrStudioTab from "@/components/dashboard/qr-studio-tab";
 import PackagesTab from "@/components/dashboard/packages-tab";
@@ -66,6 +67,7 @@ import {
   TrendingUp, LockOpen, UserCheck, Users, Megaphone, ClipboardList,
   ShieldCheck, Terminal, Camera, ChevronRight, KeyRound, Loader2,
   Lock, Menu, X, PanelLeftClose, PanelLeftOpen, Receipt, Link2, CreditCard,
+  Fingerprint,
 } from "lucide-react";
 
 const NAV_SECTIONS = [
@@ -96,6 +98,7 @@ const NAV_SECTIONS = [
       { value: "attendance", label: "Attendance", Icon: UserCheck },
       { value: "members", label: "Member Management", Icon: Users },
       { value: "cards", label: "Face ID", Icon: Camera },
+      { value: "fingerprints", label: "Fingerprint", Icon: Fingerprint },
     ],
   },
   {
@@ -402,6 +405,7 @@ export default function Dashboard() {
             {activeTab === "attendance" && <AttendanceTab />}
             {activeTab === "members" && <MembersTab readOnly={frontDeskUser} phoneOnlyEdit={frontDeskUser} />}
             {activeTab === "cards" && <FaceTab />}
+            {activeTab === "fingerprints" && <FingerprintTab />}
             {activeTab === "marketing" && <TabErrorBoundary tabName="Marketing"><MarketingTab /></TabErrorBoundary>}
             {activeTab === "change-requests" && <ChangeRequestsTab />}
             {activeTab === "team" && <TeamTab />}
