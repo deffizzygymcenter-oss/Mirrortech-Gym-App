@@ -104,6 +104,8 @@ async function runSchemaPatches(): Promise<void> {
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS date_of_birth text NOT NULL DEFAULT ''`,
     // 2026-07-13: registration_fee_charged added to members (nullable numeric)
     `ALTER TABLE members ADD COLUMN IF NOT EXISTS registration_fee_charged numeric(12,2)`,
+    // 2026-07-14: fingerprint enrollment state added to members
+    `ALTER TABLE members ADD COLUMN IF NOT EXISTS has_fingerprint_enrolled boolean NOT NULL DEFAULT false`,
     // 2026-07-13: notification_type added to notification_logs
     `ALTER TABLE notification_logs ADD COLUMN IF NOT EXISTS notification_type text NOT NULL DEFAULT 'unknown'`,
     // 2026-07-16: tax_rate and discounts added to app_settings
