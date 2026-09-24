@@ -68,7 +68,7 @@ function redactRawResponseBody(raw: string): string {
   }
 }
 
-export class HikvisionClient {}
+export class HikvisionClient {
   private host: string;
   private port: number;
   private username: string;
