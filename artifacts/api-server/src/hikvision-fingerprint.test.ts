@@ -14,7 +14,7 @@ function client(): HikvisionClient {
 }
 
 describe("Hikvision fingerprint template upload", () => {
-  it("uses the DS-K1T SetUp contract first", async () => {
+  it("uses the DS-K1T SetUp contract with POST first", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request").mockResolvedValue(response(200));
 
@@ -27,7 +27,7 @@ describe("Hikvision fingerprint template upload", () => {
     expect(result.status).toBe(200);
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
-      "PUT",
+      "POST",
       "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
       {
         FingerPrintCfg: {
@@ -40,7 +40,7 @@ describe("Hikvision fingerprint template upload", () => {
     );
   });
 
-  it("falls back to the older Record contract when SetUp is unsupported", async () => {
+  it("falls back to the Record contract when SetUp is unsupported", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request")
       .mockResolvedValueOnce(response(400, { subStatusCode: "notSupport" }))
@@ -55,7 +55,7 @@ describe("Hikvision fingerprint template upload", () => {
     expect(result.status).toBe(200);
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith(
-      "PUT",
+      "POST",
       "/ISAPI/AccessControl/FingerPrint/Record?format=json",
       {
         FingerPrintInfo: {
@@ -68,17 +68,50 @@ describe("Hikvision fingerprint template upload", () => {
     );
   });
 
-  it("does not hide a real SetUp validation error behind the legacy fallback", async () => {
+  it("falls back to Record for an HTTP 400 from SetUp", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request")
-      .mockResolvedValue(response(400, { subStatusCode: "invalidParam" }));
+      .mockResolvedValueOnce(response(400, { subStatusCode: "invalidParam" }))
+      .mockResolvedValueOnce(response(200));
 
     const result = await hik.addFingerprint({
       employeeNo: "287",
       fingerData: "dGVtcGxhdGU=",
     });
 
-    expect(result.status).toBe(400);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe(200);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(
+      "POST",
+      "/ISAPI/AccessControl/FingerPrint/Record?format=json",
+      {
+        FingerPrintInfo: {
+          employeeNo: "287",
+          fingerType: "normalFP",
+          fingerData: "dGVtcGxhdGU=",
+          fingerID: 1,
+        },
+      },
+    );
+  });
+
+  it("falls back when the SetUp error text contains methodNotAllowed", async () => {
+    const hik = client();
+    const request = vi.spyOn(hik, "_request")
+      .mockResolvedValueOnce(response(500, { errorMsg: "", subStatusCode: "methodNotAllowed" }))
+      .mockResolvedValueOnce(response(200));
+
+    const result = await hik.addFingerprint({
+      employeeNo: "287",
+      fingerData: "dGVtcGxhdGU=",
+    });
+
+    expect(result.status).toBe(200);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(
+      "POST",
+      "/ISAPI/AccessControl/FingerPrint/Record?format=json",
+      expect.objectContaining({ FingerPrintInfo: expect.any(Object) }),
+    );
   });
 });
