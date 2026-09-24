@@ -17,7 +17,58 @@ export interface HikvisionResponse {
   raw: string;
 }
 
-export class HikvisionClient {
+function describePayloadShape(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return {
+      type: "array",
+      length: value.length,
+      itemShape: value.length > 0 ? describePayloadShape(value[0]) : "empty",
+    };
+  }
+  if (value === null) return "null";
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        describePayloadShape(item),
+      ]),
+    );
+  }
+  return typeof value;
+}
+
+const SENSITIVE_LOG_FIELD = /finger.*data|template.?base64|password|token|authorization|employee.?no/i;
+
+function redactSensitiveLogValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactSensitiveLogValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        SENSITIVE_LOG_FIELD.test(key) ? "[REDACTED]" : redactSensitiveLogValue(item),
+      ]),
+    );
+  }
+  return value;
+}
+
+function redactRawResponseBody(raw: string): string {
+  try {
+    return JSON.stringify(redactSensitiveLogValue(JSON.parse(raw)));
+  } catch {
+    return raw
+      .replace(
+        /<((?:[\w.-]+:)?(?:finger\w*data|templatebase64|password|token|authorization|employeeno))(\s[^>]*)?>([\s\S]*?)<\/\1>/gi,
+        "<$1$2>[REDACTED]</$1>",
+      )
+      .replace(
+        /((?:finger\w*data|template.?base64|password|token|authorization|employee.?no)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}]+)/gi,
+        "$1[REDACTED]",
+      );
+  }
+}
+
+export class HikvisionClient {}
   private host: string;
   private port: number;
   private username: string;
@@ -116,6 +167,27 @@ export class HikvisionClient {
     }
   }
 
+  private _logNon200(
+    method: string,
+    path: string,
+    body: unknown,
+    status: number,
+    rawResponse: string,
+  ): void {
+    // Log request structure and the device response, but never biometric data,
+    // credentials, or member identifiers.
+    console.error(
+      "[hikvision] ISAPI non-200 response",
+      JSON.stringify({
+        method,
+        path,
+        status,
+        payloadShape: describePayloadShape(body),
+        rawResponseBody: redactRawResponseBody(rawResponse),
+      }),
+    );
+  }
+
   _request(
     method: string,
     path: string,
@@ -148,7 +220,21 @@ export class HikvisionClient {
       const req1 = transport.request(options, (res1) => {
         if (res1.statusCode === 401) {
           const wwwAuth = res1.headers["www-authenticate"];
-          if (!wwwAuth) return reject(new Error("No WWW-Authenticate header"));
+          if (!wwwAuth) {
+            let challengeBody = "";
+            res1.on("data", (chunk) => (challengeBody += chunk));
+            res1.on("end", () => {
+              this._logNon200(
+                method,
+                path,
+                body,
+                res1.statusCode ?? 401,
+                challengeBody,
+              );
+              reject(new Error("No WWW-Authenticate header"));
+            });
+            return;
+          }
           res1.resume();
           const authParams = this._parseWWWAuth(
             Array.isArray(wwwAuth) ? wwwAuth[0] : wwwAuth,
@@ -161,11 +247,15 @@ export class HikvisionClient {
               let data = "";
               res2.on("data", (chunk) => (data += chunk));
               res2.on("end", () => {
-                resolve({
+                const response = {
                   status: res2.statusCode ?? 0,
                   data: this._parseResponseBody(data),
                   raw: data,
-                });
+                };
+                if (response.status !== 200) {
+                  this._logNon200(method, path, body, response.status, data);
+                }
+                resolve(response);
               });
             },
           );
@@ -180,11 +270,15 @@ export class HikvisionClient {
           let data = "";
           res1.on("data", (chunk) => (data += chunk));
           res1.on("end", () => {
-            resolve({
+            const response = {
               status: res1.statusCode ?? 0,
               data: this._parseResponseBody(data),
               raw: data,
-            });
+            };
+            if (response.status !== 200) {
+              this._logNon200(method, path, body, response.status, data);
+            }
+            resolve(response);
           });
         }
       });
@@ -386,12 +480,10 @@ export class HikvisionClient {
     fingerType?: string;
     fingerID?: number;
   }): Promise<HikvisionResponse> {
-    // Current DS-K1T firmware uses SetUp/FingerPrintCfg and rejects the older
-    // Record/FingerPrintInfo contract with HTTP 400 "notSupport". Try the
-    // current contract first, then retain Record as a compatibility fallback
-    // for older access-control firmware.
+    // Try SetUp first, then use Record when the device rejects the SetUp
+    // method/endpoint. Both writes use POST per the supplied ISAPI contract.
     const setupResult = await this._request(
-      "PUT",
+      "POST",
       "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
       {
         FingerPrintCfg: {
@@ -404,23 +496,27 @@ export class HikvisionClient {
     );
     if (setupResult.status === 200) return setupResult;
 
-    const setupError = String(
-      setupResult.data.errorMsg
-        ?? setupResult.data.subStatusCode
-        ?? setupResult.data.statusString
-        ?? "",
-    ).toLowerCase();
-    if (
-      setupResult.status !== 404
-      && setupResult.status !== 405
-      && !setupError.includes("notsupport")
-      && !setupError.includes("not support")
-    ) {
+    const setupError = [
+      setupResult.data.errorMsg,
+      setupResult.data.subStatusCode,
+      setupResult.data.statusString,
+    ]
+      .map((value) => String(value ?? "").toLowerCase())
+      .join(" ");
+    const shouldTryRecord =
+      setupResult.status === 400
+      || setupResult.status === 404
+      || setupResult.status === 405
+      || setupError.includes("methodnotallowed")
+      || setupError.includes("method not allowed")
+      || setupError.includes("notsupport")
+      || setupError.includes("not support");
+    if (!shouldTryRecord) {
       return setupResult;
     }
 
     return this._request(
-      "PUT",
+      "POST",
       "/ISAPI/AccessControl/FingerPrint/Record?format=json",
       { FingerPrintInfo: { employeeNo, fingerType, fingerData, fingerID } },
     );
