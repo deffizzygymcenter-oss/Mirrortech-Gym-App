@@ -58,6 +58,7 @@ function isLocalSyncRequest(pathname: string, method: string): boolean {
   if (pathname === "/local-sync/devices" || pathname.startsWith("/local-sync/devices/")) return true;
   if (/^\/hik\/members\/[^/]+\/sync-status$/.test(pathname) && method === "GET") return true;
   if (/^\/hik\/members\/[^/]+\/fingerprint-to-devices$/.test(pathname) && method === "POST") return true;
+  if (/^\/hik\/members\/[^/]+\/sync-to-devices$/.test(pathname) && method === "POST") return true;
   return pathname === "/members" || pathname.startsWith("/members/");
 }
 

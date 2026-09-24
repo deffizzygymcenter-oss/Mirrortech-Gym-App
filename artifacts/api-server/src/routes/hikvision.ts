@@ -5,7 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
-import { decodeToken, isLocalSyncRole, isFrontDeskRole, type TokenPayload } from "../lib/auth.js";
+import { decodeToken, isLocalSyncRole, type TokenPayload } from "../lib/auth.js";
 import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
 import {
   db,
@@ -185,7 +185,8 @@ function requireStaffUser(req: Request, res: Response): TokenPayload | null {
     res.status(403).json({ error: "Staff access required" });
     return null;
   }
-  if (payload.role !== "admin" && payload.role !== "manager" && !isFrontDeskRole(payload.role)) {
+  const role = payload.role.toLowerCase().replace(/[\s_-]/g, "");
+  if (role !== "admin" && role !== "manager" && !isLocalSyncRole(role)) {
     res.status(403).json({ error: "Staff access required" });
     return null;
   }
@@ -1091,7 +1092,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
   for (const device of devices) {
     const r: (typeof results)[0] = { deviceId: device.id, deviceName: device.name, userPush: false };
     try {
-      const client = new HikvisionClient(device);
+      const client = new HikvisionClient(runtimeDevice(device));
 
       // 1. Create user record on device
       const userRes = await client.createUser({

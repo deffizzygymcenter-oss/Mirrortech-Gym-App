@@ -280,7 +280,18 @@ export async function logEvent(event: Record<string, unknown>, device: Device | 
 
 const router: IRouter = Router();
 router.use((req, res, next) => {
-  if (req.path === "/attendance/stream" || req.path === "/attendance/stats" || req.path === "/attendance/member/:empNo") {
+  const isAttendancePath =
+    req.path === "/attendance" || req.path.startsWith("/attendance/");
+  if (!isAttendancePath) {
+    next();
+    return;
+  }
+
+  if (
+    req.path === "/attendance/stream" ||
+    req.path === "/attendance/stats" ||
+    /^\/attendance\/member\/[^/]+$/.test(req.path)
+  ) {
     requireStaff(req, res, next);
     return;
   }

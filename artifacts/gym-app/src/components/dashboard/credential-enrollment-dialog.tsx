@@ -69,13 +69,15 @@ async function apiGet(url: string) {
   const r = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  return r.json();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data?.error || `Request failed (${r.status})`);
+  return data;
 }
 
 /* ── Fingerprint section ── */
 function FingerprintSection({
-  member, deviceStatuses, onTriggered,
-}: { member: Member; deviceStatuses: DeviceStatus[]; onTriggered: () => void }) {
+  member, deviceStatuses, deviceStatusError, onTriggered,
+}: { member: Member; deviceStatuses: DeviceStatus[]; deviceStatusError: string | null; onTriggered: () => void }) {
   const REQUIRED_CAPTURES = 3;
   const [templateB64, setTemplateB64] = useState<string | null>(null);
   const [captureQuality, setCaptureQuality] = useState<number | null>(null);
@@ -283,6 +285,11 @@ function FingerprintSection({
                 </div>
               </div>
             )}
+            {deviceStatusError && (
+              <div className="border border-destructive/40 bg-destructive/10 rounded-sm p-3 text-xs font-mono text-destructive" role="alert">
+                Could not check device availability: {deviceStatusError}
+              </div>
+            )}
 
             {templateB64 && !registrationComplete && (
               <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 flex items-center gap-2">
@@ -421,6 +428,7 @@ export default function CredentialEnrollmentDialog({
   const [syncResults, setSyncResults] = useState<SyncResult[] | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [deviceStatuses, setDeviceStatuses] = useState<DeviceStatus[] | null>(null);
+  const [deviceStatusError, setDeviceStatusError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -436,6 +444,7 @@ export default function CredentialEnrollmentDialog({
     setSyncResults(null);
     setSyncError(null);
     setDeviceStatuses(null);
+    setDeviceStatusError(null);
   };
 
   const handleClose = () => { reset(); onClose(); };
@@ -443,11 +452,13 @@ export default function CredentialEnrollmentDialog({
   const loadStatus = useCallback(async () => {
     if (!member) return;
     setStatusLoading(true);
+    setDeviceStatusError(null);
     try {
       const r = await apiGet(`/api/hik/members/${member.id}/sync-status`);
       setDeviceStatuses(r.statuses ?? []);
-    } catch {
-      setDeviceStatuses([]);
+    } catch (error) {
+      setDeviceStatuses(null);
+      setDeviceStatusError(error instanceof Error ? error.message : "Could not check device status");
     } finally {
       setStatusLoading(false);
     }
@@ -478,9 +489,9 @@ export default function CredentialEnrollmentDialog({
       setSyncResults(r.results ?? []);
       if (r.success === false) setSyncError(r.error || "Sync failed — nothing was pushed to any device");
       await loadStatus();
-    } catch {
+    } catch (error) {
       setSyncResults([]);
-      setSyncError("Network error — could not reach the server");
+      setSyncError(error instanceof Error ? error.message : "Network error — could not reach the server");
     } finally {
       setLoading(false);
     }
@@ -497,9 +508,9 @@ export default function CredentialEnrollmentDialog({
       setSyncResults(r.results ?? []);
       if (r.success === false) setSyncError(r.error || "Sync failed — nothing was pushed to any device");
       await loadStatus();
-    } catch {
+    } catch (error) {
       setSyncResults([]);
-      setSyncError("Network error — could not reach the server");
+      setSyncError(error instanceof Error ? error.message : "Network error — could not reach the server");
     } finally {
       setSyncAllLoading(false);
     }
@@ -662,7 +673,12 @@ export default function CredentialEnrollmentDialog({
 
         {/* ── Fingerprint Section ── */}
         {section === "fingerprint" && (
-          <FingerprintSection member={member} deviceStatuses={deviceStatuses ?? []} onTriggered={loadStatus} />
+          <FingerprintSection
+            member={member}
+            deviceStatuses={deviceStatuses ?? []}
+            deviceStatusError={deviceStatusError}
+            onTriggered={loadStatus}
+          />
         )}
 
         {/* ── Sync results ── */}
@@ -699,6 +715,10 @@ export default function CredentialEnrollmentDialog({
             <div className="flex items-center gap-2 py-3 text-xs font-mono text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Checking devices…
             </div>
+          ) : deviceStatusError ? (
+            <p className="text-xs font-mono text-destructive py-2" role="alert">
+              Could not check device status: {deviceStatusError}
+            </p>
           ) : noDevices ? (
             <p className="text-xs font-mono text-muted-foreground py-2 flex items-center gap-2">
               <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />

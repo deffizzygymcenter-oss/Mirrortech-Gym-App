@@ -92,12 +92,42 @@ describe("local sync authorization boundary", () => {
     expect(isLocalSyncPathAllowed("/members/device-1", "GET")).toBe(true);
     expect(isLocalSyncPathAllowed("/members/device-1", "PUT")).toBe(true);
     expect(isLocalSyncPathAllowed("/members/device-1/transactions", "GET")).toBe(true);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "POST")).toBe(true);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "GET")).toBe(false);
     expect(isLocalSyncPathAllowed("/members", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/members/device-1/renew", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/packages")).toBe(false);
     expect(isLocalSyncPathAllowed("/hik/devices/device-1/door/1/unlock")).toBe(false);
   });
 
+  it("routes local face sync through staff authentication", async () => {
+    process.env.LOCAL_SYNC_ONLY = "true";
+
+    const response = await request(app)
+      .post("/api/hik/members/member-1/sync-to-devices")
+      .send({});
+
+    expect(response.status).toBe(401);
+    expect(response.body.error).toBe("Staff login required");
+  });
+
+  it("lets cashier staff reach the local face-sync handler", async () => {
+    process.env.LOCAL_SYNC_ONLY = "true";
+    const token = signToken({
+      userId: "cashier-1",
+      username: "cashier",
+      name: "Cashier",
+      role: "cashier",
+    });
+
+    const response = await request(app)
+      .post("/api/hik/members/member-1/sync-to-devices")
+      .set("Authorization", `Bearer ${token}`)
+      .send({});
+
+    expect(response.status).not.toBe(401);
+    expect(response.status).not.toBe(403);
+  });
   it("allows only read-only member data and phone-update routes", () => {
     expect(isLocalSyncMemberPathAllowed("/members", "GET")).toBe(true);
     expect(isLocalSyncMemberPathAllowed("/members/stats", "GET")).toBe(true);

@@ -20,3 +20,4 @@
 - [Paystack plan switching](paystack-plan-switching.md) — cancel an incompatible recurring subscription before changing package; webhook renewals must match its exact stored code.
 - [Hikvision ngrok protocol](hikvision-ngrok-https.md) — production uses HTTPS/443 through ngrok; LAN sync remains HTTP/80.
 - [Drizzle migration generation](drizzle-migration-generation.md) — when schema snapshots are out of sync, generated migrations may include the whole baseline; review and reduce them before applying.
+- [Express router guard boundaries](express-router-guard-boundaries.md) — scope router-wide authorization to that router’s URL namespace when routers are composed flat.
