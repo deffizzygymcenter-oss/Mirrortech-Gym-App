@@ -32,7 +32,7 @@ describe("Hikvision fingerprint template upload", () => {
       {
         FingerPrintCfg: {
           employeeNo: "287",
-          enableCardReader: 1,
+          enableCardReader: [1],
           fingerPrintID: 2,
           fingerType: "normalFP",
           fingerData: "dGVtcGxhdGU=",
@@ -58,7 +58,7 @@ describe("Hikvision fingerprint template upload", () => {
       "POST",
       "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
       expect.objectContaining({
-        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: [1] }),
       }),
     );
   });
@@ -80,7 +80,7 @@ describe("Hikvision fingerprint template upload", () => {
       "POST",
       "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
       expect.objectContaining({
-        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: [1] }),
       }),
     );
   });
@@ -137,7 +137,7 @@ describe("Hikvision fingerprint template upload", () => {
       "POST",
       "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
       expect.objectContaining({
-        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: [1] }),
       }),
     );
   });

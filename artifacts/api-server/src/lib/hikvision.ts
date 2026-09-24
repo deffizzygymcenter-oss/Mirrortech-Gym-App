@@ -518,7 +518,7 @@ export class HikvisionClient {
         {
           FingerPrintCfg: {
             employeeNo,
-            enableCardReader: 1,
+            enableCardReader: [1],
             fingerPrintID: fingerID,
             fingerType,
             fingerData,
@@ -539,7 +539,7 @@ export class HikvisionClient {
       {
         FingerPrintCfg: {
           employeeNo,
-          enableCardReader: 1,
+          enableCardReader: [1],
           fingerPrintID: fingerID,
           fingerType,
           fingerData,
