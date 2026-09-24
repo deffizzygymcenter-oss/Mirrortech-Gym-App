@@ -14,7 +14,7 @@ function client(): HikvisionClient {
 }
 
 describe("Hikvision fingerprint template upload", () => {
-  it("uses the DS-K1T SetUp contract with POST first", async () => {
+  it("uses FingerPrintDownload with the required reader flag first", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request").mockResolvedValue(response(200));
 
@@ -28,10 +28,11 @@ describe("Hikvision fingerprint template upload", () => {
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith(
       "POST",
-      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      "/ISAPI/AccessControl/FingerPrintDownload?format=json",
       {
         FingerPrintCfg: {
           employeeNo: "287",
+          enableCardReader: 1,
           fingerPrintID: 2,
           fingerType: "normalFP",
           fingerData: "dGVtcGxhdGU=",
@@ -40,7 +41,29 @@ describe("Hikvision fingerprint template upload", () => {
     );
   });
 
-  it("falls back to the Record contract when SetUp is unsupported", async () => {
+  it("falls back to SetUp when Download returns a method error", async () => {
+    const hik = client();
+    const request = vi.spyOn(hik, "_request")
+      .mockResolvedValueOnce(response(400, { subStatusCode: "methodNotAllowed" }))
+      .mockResolvedValueOnce(response(200));
+
+    const result = await hik.addFingerprint({
+      employeeNo: "287",
+      fingerData: "dGVtcGxhdGU=",
+    });
+
+    expect(result.status).toBe(200);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(
+      "POST",
+      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      expect.objectContaining({
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+      }),
+    );
+  });
+
+  it("falls back to SetUp for an unsupported capability response", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request")
       .mockResolvedValueOnce(response(400, { subStatusCode: "notSupport" }))
@@ -49,28 +72,37 @@ describe("Hikvision fingerprint template upload", () => {
     const result = await hik.addFingerprint({
       employeeNo: "287",
       fingerData: "dGVtcGxhdGU=",
-      fingerID: 1,
     });
 
     expect(result.status).toBe(200);
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith(
       "POST",
-      "/ISAPI/AccessControl/FingerPrint/Record?format=json",
-      {
-        FingerPrintInfo: {
-          employeeNo: "287",
-          fingerType: "normalFP",
-          fingerData: "dGVtcGxhdGU=",
-          fingerID: 1,
-        },
-      },
+      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      expect.objectContaining({
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+      }),
     );
   });
 
-  it("falls back to Record for an HTTP 400 from SetUp", async () => {
+  it("does not fall back for an unrelated Download validation error", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request")
+      .mockResolvedValueOnce(response(400, { subStatusCode: "invalidParam" }));
+
+    const result = await hik.addFingerprint({
+      employeeNo: "287",
+      fingerData: "dGVtcGxhdGU=",
+    });
+
+    expect(result.status).toBe(400);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues to Record if the SetUp compatibility request is rejected", async () => {
+    const hik = client();
+    const request = vi.spyOn(hik, "_request")
+      .mockResolvedValueOnce(response(404, { subStatusCode: "notSupport" }))
       .mockResolvedValueOnce(response(400, { subStatusCode: "invalidParam" }))
       .mockResolvedValueOnce(response(200));
 
@@ -80,25 +112,18 @@ describe("Hikvision fingerprint template upload", () => {
     });
 
     expect(result.status).toBe(200);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     expect(request).toHaveBeenLastCalledWith(
       "POST",
       "/ISAPI/AccessControl/FingerPrint/Record?format=json",
-      {
-        FingerPrintInfo: {
-          employeeNo: "287",
-          fingerType: "normalFP",
-          fingerData: "dGVtcGxhdGU=",
-          fingerID: 1,
-        },
-      },
+      expect.objectContaining({ FingerPrintInfo: expect.any(Object) }),
     );
   });
 
-  it("falls back when the SetUp error text contains methodNotAllowed", async () => {
+  it("falls back when the Download request throws a method error", async () => {
     const hik = client();
     const request = vi.spyOn(hik, "_request")
-      .mockResolvedValueOnce(response(500, { errorMsg: "", subStatusCode: "methodNotAllowed" }))
+      .mockRejectedValueOnce(new Error("methodNotAllowed"))
       .mockResolvedValueOnce(response(200));
 
     const result = await hik.addFingerprint({
@@ -110,8 +135,10 @@ describe("Hikvision fingerprint template upload", () => {
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenLastCalledWith(
       "POST",
-      "/ISAPI/AccessControl/FingerPrint/Record?format=json",
-      expect.objectContaining({ FingerPrintInfo: expect.any(Object) }),
+      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      expect.objectContaining({
+        FingerPrintCfg: expect.objectContaining({ enableCardReader: 1 }),
+      }),
     );
   });
 });

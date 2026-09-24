@@ -480,14 +480,66 @@ export class HikvisionClient {
     fingerType?: string;
     fingerID?: number;
   }): Promise<HikvisionResponse> {
-    // Try SetUp first, then use Record when the device rejects the SetUp
-    // method/endpoint. Both writes use POST per the supplied ISAPI contract.
+    const isMethodOrCapabilityError = (response: HikvisionResponse): boolean => {
+      const error = [
+        response.data.errorMsg,
+        response.data.subStatusCode,
+        response.data.statusString,
+      ]
+        .map((value) => String(value ?? "").toLowerCase())
+        .join(" ")
+        .replace(/[\s_-]/g, "");
+      return response.status === 404
+        || response.status === 405
+        || response.status === 501
+        || error.includes("methodnotallowed")
+        || error.includes("methodnotsupported")
+        || error.includes("notsupport")
+        || error.includes("unsupported")
+        || error.includes("capability");
+    };
+
+    const isMethodOrCapabilityException = (error: unknown): boolean => {
+      const message = error instanceof Error ? error.message : String(error);
+      const normalized = message.toLowerCase().replace(/[\s_-]/g, "");
+      return normalized.includes("methodnotallowed")
+        || normalized.includes("methodnotsupported")
+        || normalized.includes("notsupport")
+        || normalized.includes("unsupported")
+        || normalized.includes("capability");
+    };
+
+    const downloadPath = "/ISAPI/AccessControl/FingerPrintDownload?format=json";
+    let downloadResult: HikvisionResponse | undefined;
+    try {
+      downloadResult = await this._request(
+        "POST",
+        downloadPath,
+        {
+          FingerPrintCfg: {
+            employeeNo,
+            enableCardReader: 1,
+            fingerPrintID: fingerID,
+            fingerType,
+            fingerData,
+          },
+        },
+      );
+    } catch (error) {
+      if (!isMethodOrCapabilityException(error)) throw error;
+    }
+    if (downloadResult && !isMethodOrCapabilityError(downloadResult)) {
+      return downloadResult;
+    }
+
+    const setupPath = "/ISAPI/AccessControl/FingerPrint/SetUp?format=json";
     const setupResult = await this._request(
       "POST",
-      "/ISAPI/AccessControl/FingerPrint/SetUp?format=json",
+      setupPath,
       {
         FingerPrintCfg: {
           employeeNo,
+          enableCardReader: 1,
           fingerPrintID: fingerID,
           fingerType,
           fingerData,
@@ -511,9 +563,7 @@ export class HikvisionClient {
       || setupError.includes("method not allowed")
       || setupError.includes("notsupport")
       || setupError.includes("not support");
-    if (!shouldTryRecord) {
-      return setupResult;
-    }
+    if (!shouldTryRecord) return setupResult;
 
     return this._request(
       "POST",
