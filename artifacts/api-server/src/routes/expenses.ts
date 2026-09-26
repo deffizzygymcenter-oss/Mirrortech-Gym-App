@@ -3,6 +3,7 @@ import crypto from "crypto";
 import multer from "multer";
 import { db, expensesTable, eq } from "@workspace/db";
 import { requireStaff } from "../lib/security.js";
+import { isInRouteNamespace } from "../lib/route-namespace.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -45,7 +46,13 @@ function getUser(req: Request) {
 }
 
 const router: IRouter = Router();
-router.use(requireStaff);
+router.use((req, res, next) => {
+  if (!isInRouteNamespace(req.path, "/expenses")) {
+    next();
+    return;
+  }
+  requireStaff(req, res, next);
+});
 
 router.get("/expenses", async (_req: Request, res: Response) => {
   const { month } = _req.query as { month?: string };

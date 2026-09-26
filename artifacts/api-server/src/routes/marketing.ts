@@ -23,9 +23,16 @@ import {
   type PromoScheduleConfig,
 } from "../scheduler.js";
 import { requireStaff } from "../lib/security.js";
+import { isInRouteNamespace } from "../lib/route-namespace.js";
 
 const router = Router();
-router.use(requireStaff);
+router.use((req, res, next) => {
+  if (!isInRouteNamespace(req.path, "/marketing")) {
+    next();
+    return;
+  }
+  requireStaff(req, res, next);
+});
 
 /* ── POST /api/marketing/send-renewals ────────────────────────────────────── */
 router.post("/marketing/send-renewals", async (req: Request, res: Response) => {

@@ -1,8 +1,32 @@
 import { describe, expect, it } from "vitest";
 import request from "supertest";
 import app from "./app.js";
+import { isInRouteNamespace } from "./lib/route-namespace.js";
 
 describe("anonymous API security boundaries", () => {
+  it("matches route namespaces without claiming neighboring or public endpoints", () => {
+    expect(isInRouteNamespace("/notifications/config", "/notifications")).toBe(true);
+    expect(isInRouteNamespace("/expenses/id/receipt", "/expenses")).toBe(true);
+    expect(isInRouteNamespace("/hik/devices", "/hik")).toBe(true);
+    expect(isInRouteNamespace("/local-sync/devices", "/local-sync")).toBe(true);
+    expect(isInRouteNamespace("/packages", "/expenses")).toBe(false);
+    expect(isInRouteNamespace("/member-lookup", "/notifications")).toBe(false);
+    expect(isInRouteNamespace("/paystack/renewal-intent", "/marketing")).toBe(false);
+    expect(isInRouteNamespace("/expenses-other", "/expenses")).toBe(false);
+  });
+
+  it("lets anonymous self-service requests reach their public route handlers", async () => {
+    const [lookup, renewalIntent] = await Promise.all([
+      request(app).get("/api/member-lookup"),
+      request(app).post("/api/paystack/renewal-intent").send({}),
+    ]);
+
+    expect(lookup.status).toBe(400);
+    expect(lookup.body).toEqual({ error: "phone is required" });
+    expect(renewalIntent.status).toBe(400);
+    expect(renewalIntent.body).toEqual({ error: "phone and packageName are required" });
+  });
+
   it("keeps aggregate login counters public without exposing member records", async () => {
     const [memberStats, userStats, members] = await Promise.all([
       request(app).get("/api/members/stats"),

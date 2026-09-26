@@ -7,6 +7,7 @@ import { HikvisionClient } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { decodeToken, isLocalSyncRole, type TokenPayload } from "../lib/auth.js";
 import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
+import { isInRouteNamespace } from "../lib/route-namespace.js";
 import {
   db,
   membersTable,
@@ -321,7 +322,16 @@ export async function migrateDevicesFromJson(): Promise<void> {
 
 const router: IRouter = Router();
 router.use((req, res, next) => {
-  if (req.originalUrl.split("?")[0].includes("/local-sync/")) {
+  const localSyncPath = isInRouteNamespace(req.path, "/local-sync");
+  const hikvisionPath = ["/hik", "/hikvision"].some((namespace) =>
+    isInRouteNamespace(req.path, namespace),
+  );
+  if (!localSyncPath && !hikvisionPath && req.path !== "/discover-script") {
+    next();
+    return;
+  }
+
+  if (localSyncPath) {
     if (process.env.LOCAL_SYNC_ONLY !== "true") {
       res.status(404).json({ error: "Local sync mode is not enabled" });
       return;

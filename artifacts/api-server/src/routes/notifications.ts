@@ -14,9 +14,16 @@ import {
   type ScheduleConfig, type BirthdayConfig, type PaymentConfig, type Member,
 } from "../scheduler.js";
 import { requireStaff } from "../lib/security.js";
+import { isInRouteNamespace } from "../lib/route-namespace.js";
 
 const router = Router();
-router.use(requireStaff);
+router.use((req, res, next) => {
+  if (!isInRouteNamespace(req.path, "/notifications")) {
+    next();
+    return;
+  }
+  requireStaff(req, res, next);
+});
 
 /* ── Types ─────────────────────────────────────────────────────────────── */
 
