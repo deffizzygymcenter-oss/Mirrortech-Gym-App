@@ -38,6 +38,7 @@ Write-Host "Repository: $Repo"
 $LocalCommit = (git rev-parse HEAD).Trim()
 Write-Host "Gym PC commit: $LocalCommit"
 Write-Host "Local sync API: http://127.0.0.1:18081"
+Write-Host "USB fingerprint bridge: http://127.0.0.1:18082"
 Write-Host "Tunnel: $TunnelDomain -> $DeviceHost`:80"
 
 Write-Host "`nInstalling locked workspace dependencies..."
@@ -95,14 +96,16 @@ function Wait-ForHttp($Url, $Label, $TimeoutSec = 60) {
 
 Remove-Pm2Process "ishield-api"
 Remove-Pm2Process "ishield-web"
+Remove-Pm2Process "ishield-fingerprint"
 Remove-Pm2Process "ishield-tunnel"
-pm2 start ecosystem.config.cjs --only ishield-api,ishield-web,ishield-tunnel
+pm2 start ecosystem.config.cjs --only ishield-api,ishield-web,ishield-fingerprint,ishield-tunnel
 if ($LASTEXITCODE -ne 0) { throw "PM2 startup failed with exit code $LASTEXITCODE" }
 pm2 save
 
 Write-Host "`nPM2 process details:"
 pm2 show ishield-api
 pm2 show ishield-web
+pm2 show ishield-fingerprint
 pm2 show ishield-tunnel
 
 Write-Host "`nChecking local sync API..."
@@ -131,6 +134,21 @@ if ($dbHealthPayload.db -ne "ok") {
   throw "Local API database health check returned an unexpected response: $($dbHealth.Content)"
 }
 
+Write-Host "`nChecking USB fingerprint bridge..."
+try {
+  $bridgeHealth = Wait-ForHttp "http://127.0.0.1:18082/healthz" "USB fingerprint bridge" 20
+  $bridgeHealthPayload = $bridgeHealth.Content | ConvertFrom-Json
+  if ($bridgeHealth.StatusCode -ne 200 -or $bridgeHealthPayload.ok -ne $true -or $bridgeHealthPayload.scanner -ne "ready") {
+    $bridgeError = $bridgeHealthPayload.error
+    if (-not $bridgeError) { $bridgeError = "HTTP $($bridgeHealth.StatusCode)" }
+    Write-Warning "USB fingerprint bridge responded but the scanner is not ready: $bridgeError"
+  } else {
+    Write-Host "USB fingerprint scanner is ready."
+  }
+} catch {
+  Write-Warning "USB fingerprint bridge is not responding at 127.0.0.1:18082. Fingerprint enrollment will not work until the bridge starts. $($_.Exception.Message)"
+}
+
 Write-Host "Checking ngrok tunnel (warning only; local sync does not depend on it)..."
 try {
   $tunnel = Invoke-WebRequest -UseBasicParsing "https://$TunnelDomain/ISAPI/System/status" -TimeoutSec 30
@@ -139,4 +157,4 @@ try {
   Write-Warning "Ngrok/device check failed. Local front-desk sync is still available on the LAN."
 }
 
-Write-Host "`nLocal sync setup checks passed. ishield-api, ishield-web, and ishield-tunnel are configured." -ForegroundColor Green
+Write-Host "`nLocal sync setup checks passed. ishield-api, ishield-web, ishield-fingerprint, and ishield-tunnel are configured." -ForegroundColor Green
