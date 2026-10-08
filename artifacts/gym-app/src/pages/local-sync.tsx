@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { CheckCircle2, Loader2, LogOut, RefreshCw, ShieldCheck, Wifi, WifiOff, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { localSyncAuthHeaders, localSyncUrl } from "@/lib/local-sync-client";
 
 type LocalDevice = {
   id: string;
@@ -34,17 +35,6 @@ type SyncResult = {
   error?: string;
 };
 
-function apiHeaders(token: string | null): HeadersInit {
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-const localSyncMode = import.meta.env.VITE_LOCAL_SYNC_MODE === "true";
-const localSyncApiOrigin = localSyncMode ? "" : "http://127.0.0.1:18081";
-
-function localSyncUrl(path: string): string {
-  return `${localSyncApiOrigin}/api${path}`;
-}
-
 export default function LocalSyncPage() {
   const { user, token, loading: authLoading, logout } = useAuth();
   const [, setLocation] = useLocation();
@@ -60,7 +50,7 @@ export default function LocalSyncPage() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(localSyncUrl("/local-sync/devices"), { headers: apiHeaders(token) });
+      const response = await fetch(localSyncUrl("/local-sync/devices"), { headers: localSyncAuthHeaders(token) });
       const data = (await response.json()) as { devices?: LocalDevice[]; error?: string };
       if (!response.ok) throw new Error(data.error || "Could not load local devices");
       setDevices(data.devices ?? []);
@@ -89,7 +79,7 @@ export default function LocalSyncPage() {
     setStatuses((current) => ({ ...current, [device.id]: { online: false } }));
     try {
       const response = await fetch(localSyncUrl(`/local-sync/devices/${encodeURIComponent(device.id)}/status`), {
-        headers: apiHeaders(token),
+        headers: localSyncAuthHeaders(token),
       });
       const data = (await response.json()) as DeviceStatus;
       setStatuses((current) => ({ ...current, [device.id]: data }));
@@ -109,7 +99,7 @@ export default function LocalSyncPage() {
     try {
       const response = await fetch(localSyncUrl(`/local-sync/devices/${encodeURIComponent(device.id)}/push-members`), {
         method: "POST",
-        headers: apiHeaders(token),
+        headers: localSyncAuthHeaders(token),
       });
       const data = (await response.json()) as SyncResult;
       if (!response.ok && !data.results) throw new Error(data.error || "Local member sync failed");

@@ -15,6 +15,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useGetSettings } from "@workspace/api-client-react";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 import { PACKAGES, usePackages, addDuration, isWalkIn, type PackageDef } from "@/lib/packages-store";
+import { localSyncAuthHeaders, localSyncUrl } from "@/lib/local-sync-client";
 
 interface DiscountDef {
   id: string; name: string; type: "percent" | "fixed"; value: number; active: boolean;
@@ -307,16 +308,65 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
   const [pushState, setPushState] = useState<"idle" | "pushing" | "done" | "error">("idle");
   const [pushResults, setPushResults] = useState<PushResult[]>([]);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [localPushAvailability, setLocalPushAvailability] = useState<"checking" | "available" | "unavailable">("checking");
+  const [localPushAvailabilityError, setLocalPushAvailabilityError] = useState<string | null>(null);
+  const [localPushCheckAttempt, setLocalPushCheckAttempt] = useState(0);
+
+  useEffect(() => {
+    const memberId = newMember?.id;
+    if (!memberId) return;
+
+    let cancelled = false;
+    const checkLocalPushAvailability = async () => {
+      setLocalPushAvailability("checking");
+      setLocalPushAvailabilityError(null);
+
+      try {
+        const token = localStorage.getItem("deffizzy_token");
+        const response = await fetch(localSyncUrl("/local-sync/devices"), {
+          headers: localSyncAuthHeaders(token),
+          cache: "no-store",
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          devices?: Array<{ ready?: boolean }>;
+          error?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(data.error || "Could not check the staff-PC sync service.");
+        }
+        if (!Array.isArray(data.devices) || !data.devices.some((device) => device.ready)) {
+          throw new Error("No local Hikvision terminal is configured on this staff PC.");
+        }
+
+        if (!cancelled) setLocalPushAvailability("available");
+      } catch (err) {
+        if (cancelled) return;
+        const message = (err as Error).message;
+        setLocalPushAvailability("unavailable");
+        setLocalPushAvailabilityError(
+          message === "Failed to fetch"
+            ? "Local push is available only on the gym staff PC while its local sync service is running."
+            : message,
+        );
+      }
+    };
+
+    void checkLocalPushAvailability();
+    return () => {
+      cancelled = true;
+    };
+  }, [newMember?.id, localPushCheckAttempt]);
 
   const handlePushToDoor = async () => {
-    if (!newMember) return;
+    if (!newMember || localPushAvailability !== "available") return;
     setPushState("pushing");
     setPushError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
-      const res = await fetch(`/api/hik/members/${newMember.id}/sync-to-devices`, {
+      const res = await fetch(localSyncUrl(`/hik/members/${encodeURIComponent(newMember.id)}/sync-to-devices`), {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        headers: { "Content-Type": "application/json", ...localSyncAuthHeaders(token) },
         body: JSON.stringify({}),
       });
       const data = await res.json();
@@ -435,27 +485,32 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-mono font-bold text-primary">Push to Access Door</div>
                     <div className="text-[11px] font-mono text-muted-foreground mt-0.5">
-                      Instantly register this member on the Hikvision door device
-                      {app.facePhotoUrl ? " with their registration photo." : "."}
+                      Push this member from the staff PC to its configured LAN terminal.
+                      {app.facePhotoUrl ? " Includes their registration photo." : ""} No cloud device push is used.
                     </div>
                   </div>
-                  {pushState === "idle" && (
+                  {localPushAvailability === "checking" && (
+                    <div className="flex-shrink-0 flex items-center gap-1.5 text-[10px] font-mono text-muted-foreground">
+                      <RefreshCw className="h-3 w-3 animate-spin" /> Checking staff PC…
+                    </div>
+                  )}
+                  {localPushAvailability === "available" && pushState === "idle" && (
                     <Button size="sm" onClick={handlePushToDoor}
                       className="flex-shrink-0 rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-[10px] px-3 py-1 flex items-center gap-1">
-                      <Zap className="h-3 w-3" /> Push Now
+                      <Zap className="h-3 w-3" /> Push Locally
                     </Button>
                   )}
-                  {pushState === "pushing" && (
+                  {localPushAvailability === "available" && pushState === "pushing" && (
                     <div className="flex-shrink-0 flex items-center gap-1.5 text-[10px] font-mono text-primary">
-                      <RefreshCw className="h-3 w-3 animate-spin" /> Pushing…
+                      <RefreshCw className="h-3 w-3 animate-spin" /> Pushing locally…
                     </div>
                   )}
-                  {pushState === "done" && (
+                  {localPushAvailability === "available" && pushState === "done" && (
                     <div className="flex-shrink-0 flex items-center gap-1 text-[10px] font-mono text-primary">
-                      <CheckCircle className="h-3.5 w-3.5" /> Pushed
+                      <CheckCircle className="h-3.5 w-3.5" /> Pushed locally
                     </div>
                   )}
-                  {pushState === "error" && (
+                  {localPushAvailability === "available" && pushState === "error" && (
                     <Button size="sm" onClick={handlePushToDoor}
                       className="flex-shrink-0 rounded-none bg-destructive/10 border border-destructive/40 text-destructive hover:bg-destructive/20 font-mono text-[10px] px-2 py-1">
                       <RefreshCw className="h-3 w-3 mr-1" /> Retry
@@ -489,6 +544,21 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
                         )}
                       </div>
                     ))}
+                  </div>
+                )}
+
+                {localPushAvailability === "unavailable" && (
+                  <div className="border-t border-border/50 px-3 py-2 text-[10px] font-mono text-muted-foreground flex items-center gap-2">
+                    <WifiOff className="h-3 w-3 shrink-0" />
+                    <span className="flex-1">{localPushAvailabilityError || "Local staff-PC sync is unavailable."}</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setLocalPushCheckAttempt((attempt) => attempt + 1)}
+                      className="rounded-none font-mono text-[10px]"
+                    >
+                      Check again
+                    </Button>
                   </div>
                 )}
 

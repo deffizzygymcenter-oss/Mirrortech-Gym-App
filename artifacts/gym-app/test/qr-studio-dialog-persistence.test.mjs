@@ -13,6 +13,10 @@ const dashboardSource = await readFile(
   resolve(here, "../src/pages/dashboard.tsx"),
   "utf8",
 );
+const localSyncClientSource = await readFile(
+  resolve(here, "../src/lib/local-sync-client.ts"),
+  "utf8",
+);
 
 const appCardStart = source.indexOf("function AppCard");
 const mainTabStart = source.indexOf("// ─── Main Tab");
@@ -42,6 +46,18 @@ test("post-approval actions remain available without an automatic close timer", 
   assert.match(approveDialogSource, /open=\{isActive && enrollOpen\}/);
   assert.match(approveDialogSource, /printApprovalReceipt\(/);
   assert.match(approveDialogSource, /onApproved\(\);\s*onClose\(\)/);
+});
+
+test("QR Studio sends its member push only through the staff-PC local sync API", () => {
+  assert.match(approveDialogSource, /fetch\(localSyncUrl\("\/local-sync\/devices"\)/);
+  assert.ok(
+    approveDialogSource.includes(
+      "fetch(localSyncUrl(`/hik/members/${encodeURIComponent(newMember.id)}/sync-to-devices`)",
+    ),
+  );
+  assert.match(approveDialogSource, /localPushAvailability !== "available"/);
+  assert.doesNotMatch(approveDialogSource, /fetch\(`\/api\/hik\/members\/.*sync-to-devices/);
+  assert.match(localSyncClientSource, /http:\/\/127\.0\.0\.1:18081/);
 });
 
 test("QR Studio remains mounted while another dashboard tab is active", () => {
