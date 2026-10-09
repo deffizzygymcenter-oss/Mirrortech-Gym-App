@@ -148,6 +148,7 @@ describe("local sync authorization boundary", () => {
 
     expect(response.status).not.toBe(401);
     expect(response.status).not.toBe(403);
+    expect(response.body.error).not.toBe("Endpoint unavailable in local sync mode");
   });
 
   it("keeps terminal face readback unavailable outside the local sync service", async () => {
