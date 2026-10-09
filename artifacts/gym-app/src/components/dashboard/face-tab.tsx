@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,13 @@ import {
 } from "@/components/ui/dialog";
 import {
   Camera, Search, Upload, Trash2, CheckCircle2, XCircle,
-  RefreshCw, Users, Scan, AlertTriangle,
+  RefreshCw, Users, Scan, AlertTriangle, Eye,
 } from "lucide-react";
 import { toast } from "sonner";
 import WebcamCapture from "./webcam-capture";
+import { localSyncAuthHeaders, localSyncUrl } from "@/lib/local-sync-client";
+
+const JOHN_FACE_READBACK_EMPLOYEE_NO = "MBR15769";
 
 interface Member {
   id: string;
@@ -25,6 +28,20 @@ interface Member {
   computedStatus?: string;
   hasFaceEnrolled?: boolean;
   lastSyncedAt?: string;
+  photoUrl?: string | null;
+  facePhotoUrl?: string | null;
+}
+
+interface LocalSyncDevice {
+  id: string;
+  name: string;
+  ready: boolean;
+}
+
+interface TerminalFacePreview {
+  deviceId: string;
+  deviceName: string;
+  url: string;
 }
 
 async function uploadFaceBase64(memberId: string, base64: string): Promise<void> {
@@ -82,6 +99,18 @@ export default function FaceTab() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [webcamMember, setWebcamMember] = useState<Member | null>(null);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [terminalFaceMember, setTerminalFaceMember] = useState<Member | null>(null);
+  const [terminalFaceDevices, setTerminalFaceDevices] = useState<LocalSyncDevice[]>([]);
+  const [terminalFaceDevicesLoading, setTerminalFaceDevicesLoading] = useState(false);
+  const [terminalFaceError, setTerminalFaceError] = useState<string | null>(null);
+  const [readingTerminalDeviceId, setReadingTerminalDeviceId] = useState<string | null>(null);
+  const [terminalFacePreview, setTerminalFacePreview] = useState<TerminalFacePreview | null>(null);
+
+  useEffect(() => {
+    const url = terminalFacePreview?.url;
+    if (!url) return;
+    return () => URL.revokeObjectURL(url);
+  }, [terminalFacePreview?.url]);
 
   const filtered = members.filter((m) => {
     const q = search.toLowerCase();
@@ -99,6 +128,82 @@ export default function FaceTab() {
   const coverage = members.length > 0 ? Math.round((enrolledCount / members.length) * 100) : 0;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+
+  const handleOpenTerminalFace = async (member: Member) => {
+    if (member.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO) return;
+    setTerminalFaceMember(member);
+    setTerminalFaceDevices([]);
+    setTerminalFacePreview(null);
+    setTerminalFaceError(null);
+    setTerminalFaceDevicesLoading(true);
+
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const response = await fetch(localSyncUrl("/local-sync/devices"), {
+        headers: localSyncAuthHeaders(token),
+        cache: "no-store",
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        devices?: LocalSyncDevice[];
+        error?: string;
+      };
+      if (!response.ok) {
+        throw new Error(data.error || "The gym staff PC local-sync service is unavailable.");
+      }
+      const devices = Array.isArray(data.devices) ? data.devices : [];
+      setTerminalFaceDevices(devices);
+      if (!devices.some((device) => device.ready)) {
+        setTerminalFaceError("No ready local terminal is configured on this staff PC.");
+      }
+    } catch (error) {
+      setTerminalFaceError((error as Error).message);
+    } finally {
+      setTerminalFaceDevicesLoading(false);
+    }
+  };
+
+  const handleReadTerminalFace = async (device: LocalSyncDevice) => {
+    if (
+      !terminalFaceMember ||
+      terminalFaceMember.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO ||
+      !device.ready
+    ) {
+      return;
+    }
+
+    setReadingTerminalDeviceId(device.id);
+    setTerminalFaceError(null);
+    setTerminalFacePreview(null);
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const response = await fetch(
+        localSyncUrl(
+          `/hik/members/${encodeURIComponent(terminalFaceMember.id)}/devices/${encodeURIComponent(device.id)}/face-photo`,
+        ),
+        {
+          headers: localSyncAuthHeaders(token),
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `Terminal photo readback failed (${response.status}).`);
+      }
+      if (!(response.headers.get("content-type") || "").toLowerCase().startsWith("image/")) {
+        throw new Error("The terminal returned an unexpected response instead of a face image.");
+      }
+
+      const url = URL.createObjectURL(await response.blob());
+      const deviceLabel = terminalFaceDevices.length > 1
+        ? `${device.name} · ${device.id.slice(-6)}`
+        : device.name;
+      setTerminalFacePreview({ deviceId: device.id, deviceName: deviceLabel, url });
+    } catch (error) {
+      setTerminalFaceError((error as Error).message);
+    } finally {
+      setReadingTerminalDeviceId(null);
+    }
+  };
 
   const handleUpload = async (member: Member, file: File) => {
     setUploading(member.id);
@@ -353,6 +458,19 @@ export default function FaceTab() {
                     </Button>
                   )}
                 </div>
+
+                {m.employeeNo === JOHN_FACE_READBACK_EMPLOYEE_NO && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleOpenTerminalFace(m)}
+                    className="w-full h-8 rounded-sm font-mono text-[10px] border border-primary/30 text-primary hover:bg-primary/10 gap-1.5"
+                    data-testid="button-read-john-terminal-face"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    View terminal face (read-only)
+                  </Button>
+                )}
               </div>
             );
           })}
@@ -382,6 +500,113 @@ export default function FaceTab() {
               onCancel={() => setWebcamMember(null)}
             />
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!terminalFaceMember}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTerminalFaceMember(null);
+            setTerminalFaceDevices([]);
+            setTerminalFaceError(null);
+            setTerminalFacePreview(null);
+          }
+        }}
+      >
+        <DialogContent className="bg-card border border-primary/40 text-foreground max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="font-display font-bold text-lg tracking-wider text-primary flex items-center gap-2">
+              <Eye className="h-4 w-4" />
+              Terminal face — {terminalFaceMember?.name} ({terminalFaceMember?.employeeNo})
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <p className="font-mono text-xs text-muted-foreground">
+              John-only diagnostic. Choose the local terminal to read its stored face photo.
+              This action does not upload, delete, or change any face data.
+            </p>
+
+            {terminalFaceDevicesLoading && (
+              <div className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                Checking local terminal…
+              </div>
+            )}
+
+            {!terminalFaceDevicesLoading && terminalFaceDevices.length > 0 && (
+              <div className="space-y-2">
+                {terminalFaceDevices.map((device) => (
+                  <div
+                    key={device.id}
+                    className="flex items-center justify-between gap-3 rounded-sm border border-border p-3"
+                  >
+                    <span className="min-w-0 truncate font-mono text-xs text-foreground">
+                      {terminalFaceDevices.length > 1
+                        ? `${device.name} · ${device.id.slice(-6)}`
+                        : device.name}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleReadTerminalFace(device)}
+                      disabled={!device.ready || readingTerminalDeviceId !== null}
+                      className="shrink-0 font-mono text-[10px]"
+                    >
+                      {readingTerminalDeviceId === device.id ? (
+                        <><RefreshCw className="mr-1 h-3 w-3 animate-spin" /> Reading…</>
+                      ) : (
+                        "Read stored face"
+                      )}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {terminalFaceError && (
+              <div
+                role="alert"
+                data-testid="status-john-terminal-face-error"
+                className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive"
+              >
+                {terminalFaceError}
+              </div>
+            )}
+
+            {terminalFacePreview && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-2 rounded-sm border border-border p-3">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    John’s profile photo
+                  </p>
+                  {terminalFaceMember?.photoUrl || terminalFaceMember?.facePhotoUrl ? (
+                    <img
+                      src={terminalFaceMember.photoUrl || terminalFaceMember.facePhotoUrl || ""}
+                      alt="John Soretire profile face"
+                      className="h-36 w-full rounded-sm bg-black object-contain"
+                    />
+                  ) : (
+                    <div className="flex h-36 items-center justify-center rounded-sm bg-black/30 font-mono text-xs text-muted-foreground">
+                      No profile photo URL is available.
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2 rounded-sm border border-primary/30 p-3">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-primary">
+                    Stored on {terminalFacePreview.deviceName}
+                  </p>
+                  <img
+                    src={terminalFacePreview.url}
+                    alt={`Face photo stored for John Soretire on ${terminalFacePreview.deviceName}`}
+                    data-testid="img-john-terminal-face"
+                    className="h-36 w-full rounded-sm bg-black object-contain"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>
