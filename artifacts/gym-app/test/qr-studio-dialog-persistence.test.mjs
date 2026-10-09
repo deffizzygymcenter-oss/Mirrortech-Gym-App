@@ -60,6 +60,17 @@ test("QR Studio sends its member push only through the staff-PC local sync API",
   assert.match(localSyncClientSource, /http:\/\/127\.0\.0\.1:18081/);
 });
 
+test("QR Studio reads terminal face photos only through the staff-PC local sync API", () => {
+  assert.match(
+    approveDialogSource,
+    /fetch\(\s*localSyncUrl\(\s*`\/hik\/members\/\$\{encodeURIComponent\(newMember\.id\)\}\/devices\/\$\{encodeURIComponent\(result\.deviceId\)\}\/face-photo`/,
+  );
+  assert.match(approveDialogSource, /localSyncAuthHeaders\(token\)/);
+  assert.match(approveDialogSource, /cache:\s*"no-store"/);
+  assert.match(approveDialogSource, /r\.facePush && \([\s\S]*?button-preview-terminal-face-/);
+  assert.doesNotMatch(approveDialogSource, /fetch\(`\/api\/hik\/members\/.*face-photo/);
+});
+
 test("QR Studio remains mounted while another dashboard tab is active", () => {
   assert.match(dashboardSource, /const \[qrStudioVisited, setQrStudioVisited\] = useState\(false\)/);
   assert.match(dashboardSource, /qrStudioVisited \|\| activeTab === "qr-studio"/);

@@ -1059,6 +1059,49 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
   }
 });
 
+router.get(
+  "/hik/members/:memberId/devices/:deviceId/face-photo",
+  async (req: Request, res: Response): Promise<void> => {
+    if (!requireLocalSyncUser(req, res)) return;
+
+    try {
+      const memberId = paramStr(req.params.memberId);
+      const deviceId = paramStr(req.params.deviceId);
+      const members = await readAllMembers();
+      const member = members.find(
+        (candidate) => candidate.id === memberId || candidate.employeeNo === memberId,
+      );
+
+      if (!member) {
+        res.status(404).json({ error: "Member not found" });
+        return;
+      }
+
+      const employeeNo = member.employeeNo;
+      if (typeof employeeNo !== "string" || !employeeNo.trim()) {
+        res.status(404).json({ error: "Member has no employee number for terminal face lookup" });
+        return;
+      }
+
+      const { client } = await getClient(deviceId);
+      const facePhoto = await client.downloadFacePicture(employeeNo);
+      if (!facePhoto) {
+        res.status(404).json({ error: "No face photo is available on this terminal for the member" });
+        return;
+      }
+
+      res
+        .status(200)
+        .set("Content-Type", "image/jpeg")
+        .set("Cache-Control", "no-store")
+        .set("X-Content-Type-Options", "nosniff")
+        .send(facePhoto);
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  },
+);
+
 /* ── Bulk member sync to all devices ──────────────────────────────────────── */
 
 router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: Response) => {

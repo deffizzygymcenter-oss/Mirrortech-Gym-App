@@ -728,6 +728,49 @@ paths:
               schema:
                 $ref: "#/components/schemas/DeviceSyncResults"
 
+  /hik/members/{memberId}/devices/{deviceId}/face-photo:
+    get:
+      operationId: getMemberDeviceFacePhoto
+      tags: [devices]
+      summary: Read a member's currently stored face photo from one Hikvision device
+      parameters:
+        - in: path
+          name: memberId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: deviceId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: JPEG face photo currently stored on the device
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Member or face photo was not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "502":
+          description: The terminal could not return the face photo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+
   /hik/members/{memberId}/sync-status:
     get:
       operationId: getMemberSyncStatus
