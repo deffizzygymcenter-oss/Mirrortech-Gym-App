@@ -17,6 +17,27 @@ export interface HikvisionResponse {
   raw: string;
 }
 
+export function isHikvisionResponseSuccessful(response: HikvisionResponse): boolean {
+  if (response.status < 200 || response.status >= 300) return false;
+
+  const body = response.data ?? {};
+  const nested = body.ResponseStatus;
+  const status = nested && typeof nested === "object"
+    ? nested as Record<string, unknown>
+    : body;
+  const statusCode = status.statusCode;
+
+  if (statusCode !== undefined && statusCode !== null && statusCode !== "") {
+    return Number(statusCode) === 1;
+  }
+
+  const subStatusCode = String(status.subStatusCode ?? "").trim().toLowerCase();
+  const statusString = String(status.statusString ?? "").trim().toLowerCase();
+  return !status.errorMsg
+    && (!subStatusCode || subStatusCode === "ok")
+    && (!statusString || statusString === "ok");
+}
+
 export interface FacePictureReadback {
   status?: number;
   contentType?: string;
