@@ -94,6 +94,8 @@ describe("local sync authorization boundary", () => {
     expect(isLocalSyncPathAllowed("/members/device-1/transactions", "GET")).toBe(true);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "POST")).toBe(true);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "GET")).toBe(false);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/fingerprint-to-devices", "POST")).toBe(true);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/fingerprint-to-devices", "GET")).toBe(false);
     expect(isLocalSyncPathAllowed("/members", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/members/device-1/renew", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/packages")).toBe(false);

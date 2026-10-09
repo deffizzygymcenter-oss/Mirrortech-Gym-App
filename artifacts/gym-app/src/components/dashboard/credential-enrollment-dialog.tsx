@@ -9,6 +9,7 @@ import {
   XCircle, Loader2, Upload, X, AlertTriangle, RefreshCw,
   ShieldCheck, Zap, Key,
 } from "lucide-react";
+import { localSyncAuthHeaders, localSyncUrl } from "@/lib/local-sync-client";
 import WebcamCapture from "./webcam-capture";
 
 interface Member {
@@ -76,8 +77,8 @@ async function apiGet(url: string) {
 
 /* ── Fingerprint section ── */
 function FingerprintSection({
-  member, deviceStatuses, deviceStatusError, onTriggered,
-}: { member: Member; deviceStatuses: DeviceStatus[]; deviceStatusError: string | null; onTriggered: () => void }) {
+  member, onTriggered,
+}: { member: Member; onTriggered: () => void }) {
   const REQUIRED_CAPTURES = 3;
   const [templateB64, setTemplateB64] = useState<string | null>(null);
   const [captureQuality, setCaptureQuality] = useState<number | null>(null);
@@ -89,8 +90,10 @@ function FingerprintSection({
   const [bridgeReady, setBridgeReady] = useState<boolean | null>(null);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [pushResults, setPushResults] = useState<{ deviceId: string; deviceName: string; pushed: boolean; error?: string }[] | null>(null);
+  const [localPushAvailability, setLocalPushAvailability] = useState<"checking" | "available" | "unavailable">("checking");
+  const [localPushAvailabilityError, setLocalPushAvailabilityError] = useState<string | null>(null);
+  const [localPushCheckAttempt, setLocalPushCheckAttempt] = useState(0);
 
-  const onlineDevices = deviceStatuses.filter((d) => d.online);
   const pushedCount = pushResults?.filter((result) => result.pushed).length ?? 0;
   const failedCount = pushResults?.filter((result) => !result.pushed).length ?? 0;
   const registrationComplete = pushedCount > 0;
@@ -115,6 +118,49 @@ function FingerprintSection({
   useEffect(() => {
     void checkBridge();
   }, [checkBridge]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const checkLocalPushAvailability = async () => {
+      setLocalPushAvailability("checking");
+      setLocalPushAvailabilityError(null);
+
+      try {
+        const token = localStorage.getItem("deffizzy_token");
+        const response = await fetch(localSyncUrl("/local-sync/devices"), {
+          headers: localSyncAuthHeaders(token),
+          cache: "no-store",
+        });
+        const data = await response.json().catch(() => ({})) as {
+          devices?: Array<{ ready?: boolean }>;
+          error?: string;
+        };
+
+        if (!response.ok) {
+          throw new Error(data.error || "Could not check the staff-PC sync service.");
+        }
+        if (!Array.isArray(data.devices) || !data.devices.some((device) => device.ready)) {
+          throw new Error("No local Hikvision terminal is configured on this staff PC.");
+        }
+
+        if (!cancelled) setLocalPushAvailability("available");
+      } catch (error) {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : "Could not check local sync availability.";
+        setLocalPushAvailability("unavailable");
+        setLocalPushAvailabilityError(
+          message === "Failed to fetch"
+            ? "Local fingerprint push is available only on the gym staff PC while its local sync service is running."
+            : message,
+        );
+      }
+    };
+
+    void checkLocalPushAvailability();
+    return () => {
+      cancelled = true;
+    };
+  }, [localPushCheckAttempt]);
 
   const captureFingerprint = async () => {
     setCapturing(true);
@@ -173,17 +219,17 @@ function FingerprintSection({
   };
 
   const pushTemplate = async () => {
-    if (!templateB64) return;
+    if (!templateB64 || localPushAvailability !== "available") return;
     setPushing(true);
     setPushResults(null);
     setTemplateError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
-      const response = await fetch(`/api/hik/members/${member.id}/fingerprint-to-devices`, {
+      const response = await fetch(localSyncUrl(`/hik/members/${encodeURIComponent(member.id)}/fingerprint-to-devices`), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...localSyncAuthHeaders(token),
         },
         body: JSON.stringify({
           templateBase64: templateB64,
@@ -285,9 +331,28 @@ function FingerprintSection({
                 </div>
               </div>
             )}
-            {deviceStatusError && (
-              <div className="border border-destructive/40 bg-destructive/10 rounded-sm p-3 text-xs font-mono text-destructive" role="alert">
-                Could not check device availability: {deviceStatusError}
+            {localPushAvailability === "checking" && (
+              <div className="border border-border/50 bg-card/40 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-muted-foreground" role="status">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Checking local staff-PC sync…
+              </div>
+            )}
+            {localPushAvailability === "available" && (
+              <div className="border border-primary/20 bg-primary/5 rounded-sm p-3 text-xs font-mono text-muted-foreground">
+                Fingerprint push is ready and will use this staff PC’s configured local terminal. No cloud device push is used.
+              </div>
+            )}
+            {localPushAvailability === "unavailable" && (
+              <div className="border border-amber-400/30 bg-amber-400/5 rounded-sm p-3 flex items-center gap-2 text-xs font-mono text-amber-200" role="status">
+                <WifiOff className="h-3.5 w-3.5 flex-shrink-0" />
+                <span className="flex-1">{localPushAvailabilityError || "Local fingerprint push is unavailable."}</span>
+                <Button
+                  variant="outline"
+                  onClick={() => setLocalPushCheckAttempt((attempt) => attempt + 1)}
+                  className="rounded-none font-mono text-[10px] h-7"
+                >
+                  <RefreshCw className="h-3 w-3 mr-1.5" /> Check again
+                </Button>
               </div>
             )}
 
@@ -335,15 +400,15 @@ function FingerprintSection({
 
             <Button
               onClick={pushTemplate}
-              disabled={!templateB64 || pushing || capturing || onlineDevices.length === 0 || registrationComplete}
+              disabled={!templateB64 || pushing || capturing || localPushAvailability !== "available" || registrationComplete}
               className="w-full rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40"
             >
               {pushing ? (
-                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Pushing to Devices…</>
+                <><Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Pushing Locally…</>
               ) : registrationComplete ? (
                 <><CheckCircle className="h-3.5 w-3.5 mr-1.5" /> Fingerprint Registered</>
               ) : (
-                <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Push Fingerprint to All Devices</>
+                <><Fingerprint className="h-3.5 w-3.5 mr-1.5" /> Push Fingerprint Locally</>
               )}
             </Button>
 
@@ -675,8 +740,6 @@ export default function CredentialEnrollmentDialog({
         {section === "fingerprint" && (
           <FingerprintSection
             member={member}
-            deviceStatuses={deviceStatuses ?? []}
-            deviceStatusError={deviceStatusError}
             onTriggered={loadStatus}
           />
         )}
