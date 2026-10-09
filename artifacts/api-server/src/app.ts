@@ -53,6 +53,8 @@ export function isLocalSyncPathAllowed(pathname: string, method = "GET"): boolea
     /^\/hik\/members\/[^/]+\/sync-to-devices$/.test(pathname) && method === "POST";
   const isMemberDeviceFacePhoto =
     /^\/hik\/members\/[^/]+\/devices\/[^/]+\/face-photo$/.test(pathname) && method === "GET";
+  const isJohnLocalFacePush =
+    pathname === "/local-sync/john-face/push" && method === "POST";
   return (
     pathname === "/auth/login" ||
     pathname === "/auth/me" ||
@@ -62,6 +64,7 @@ export function isLocalSyncPathAllowed(pathname: string, method = "GET"): boolea
     pathname === "/healthz/db" ||
     pathname === "/local-sync/devices" ||
     pathname.startsWith("/local-sync/devices/") ||
+    isJohnLocalFacePush ||
     isFingerprintStatus ||
     isFingerprintPush ||
     isMemberDeviceSync ||

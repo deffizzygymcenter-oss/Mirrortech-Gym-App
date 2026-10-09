@@ -84,10 +84,45 @@ describe("local sync authorization boundary", () => {
     expect(response.body.error).toBe("Local sync mode is not enabled");
   });
 
+  it("requires the local staff role before reaching John’s face-push endpoint", async () => {
+    process.env.LOCAL_SYNC_ONLY = "true";
+    process.env.HIKVISION_LOCAL_MODE = "true";
+    const adminToken = signToken({
+      userId: "admin-1",
+      username: "admin",
+      name: "Admin",
+      role: "admin",
+    });
+    const frontDeskToken = signToken({
+      userId: "front-desk-1",
+      username: "frontdesk",
+      name: "Front Desk",
+      role: "frontDesk",
+    });
+
+    const anonymous = await request(app).post("/api/local-sync/john-face/push").send({});
+    const admin = await request(app)
+      .post("/api/local-sync/john-face/push")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({});
+    const malformedFrontDeskRequest = await request(app)
+      .post("/api/local-sync/john-face/push")
+      .set("Authorization", `Bearer ${frontDeskToken}`)
+      .send({ employeeNo: "some-other-member" });
+
+    expect(anonymous.status).toBe(401);
+    expect(admin.status).toBe(403);
+    expect(malformedFrontDeskRequest.status).toBe(400);
+    expect(malformedFrontDeskRequest.body.error).toContain("profile photo reference");
+  });
+
   it("keeps only the dedicated local paths allowlisted", () => {
     expect(isLocalSyncPathAllowed("/auth/login")).toBe(true);
     expect(isLocalSyncPathAllowed("/local-sync/devices")).toBe(true);
     expect(isLocalSyncPathAllowed("/local-sync/devices/device-1/status")).toBe(true);
+    expect(isLocalSyncPathAllowed("/local-sync/john-face/push", "POST")).toBe(true);
+    expect(isLocalSyncPathAllowed("/local-sync/john-face/push", "GET")).toBe(false);
+    expect(isLocalSyncPathAllowed("/local-sync/john-face/other", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/members", "GET")).toBe(true);
     expect(isLocalSyncPathAllowed("/members/device-1", "GET")).toBe(true);
     expect(isLocalSyncPathAllowed("/members/device-1", "PUT")).toBe(true);
