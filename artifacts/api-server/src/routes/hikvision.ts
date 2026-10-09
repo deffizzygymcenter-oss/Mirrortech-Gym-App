@@ -10,6 +10,13 @@ import {
   type HikvisionResponse,
 } from "../lib/hikvision.js";
 import { selectMemberFacePhoto } from "../lib/member-face-photo-source.js";
+import {
+  JOHN_LOCAL_FACE_EMPLOYEE_NO,
+  JOHN_LOCAL_FACE_TERMINAL_HOST,
+  JohnLocalFacePushError,
+  pushJohnProfileFaceOnly,
+  selectJohnLocalFaceTarget,
+} from "../lib/john-local-face-push.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { decodeToken, isLocalSyncRole, type TokenPayload } from "../lib/auth.js";
 import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
@@ -1848,6 +1855,94 @@ router.post("/local-sync/devices/:id/push-members", async (req: Request, res: Re
   }
 
   res.status(result.failed ? 502 : 200).json(result);
+});
+
+router.post("/local-sync/john-face/push", async (req: Request, res: Response): Promise<void> => {
+  if (!requireLocalSyncUser(req, res)) return;
+  if (process.env.HIKVISION_LOCAL_MODE !== "true") {
+    res.status(409).json({ error: "John’s face can only be pushed from the configured staff-PC local terminal." });
+    return;
+  }
+
+  const body = req.body as Record<string, unknown> | undefined;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    Object.keys(body).some((key) => key !== "expectedProfilePhotoUrl") ||
+    typeof body.expectedProfilePhotoUrl !== "string"
+  ) {
+    res.status(400).json({ error: "The saved profile photo reference is required." });
+    return;
+  }
+
+  try {
+    const [member] = await db
+      .select()
+      .from(membersTable)
+      .where(eq(membersTable.employeeNo, JOHN_LOCAL_FACE_EMPLOYEE_NO))
+      .limit(1);
+    if (!member) {
+      res.status(404).json({ error: "John (MBR15769) was not found; no terminal changes were made." });
+      return;
+    }
+
+    if (
+      typeof member.photoUrl !== "string" ||
+      !member.photoUrl.trim() ||
+      body.expectedProfilePhotoUrl !== member.photoUrl
+    ) {
+      res.status(409).json({
+        error: "John’s saved profile photo is missing or has changed. Refresh Face ID and review the photo before pushing.",
+      });
+      return;
+    }
+
+    const localDevices = (await loadDevices()).flatMap((device) => {
+      try {
+        return [runtimeDevice(device)];
+      } catch {
+        return [];
+      }
+    });
+    const device = selectJohnLocalFaceTarget(localDevices);
+    if (device.host !== JOHN_LOCAL_FACE_TERMINAL_HOST || device.protocol !== "http") {
+      res.status(409).json({ error: "The selected device is not the approved local terminal." });
+      return;
+    }
+    await validateNetworkUrl(`${device.protocol}://${device.host}:${device.port}`);
+
+    const result = await pushJohnProfileFaceOnly({
+      employeeNo: member.employeeNo,
+      memberName: member.name,
+      profilePhotoUrl: member.photoUrl,
+      terminal: device,
+      loadProfilePhoto: fetchPhotoAsBase64,
+      uploadFace: (employeeNo, photoBase64, memberName) =>
+        withDeviceLock(device.id, () =>
+          new HikvisionClient(device).uploadFaceBase64(employeeNo, photoBase64, "1", memberName),
+        ),
+    });
+
+    if (!isHikvisionResponseSuccessful(result)) {
+      res.status(502).json({
+        success: false,
+        error: `The terminal did not accept John’s face photo: ${describeHikError(result)}`,
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      employeeNo: JOHN_LOCAL_FACE_EMPLOYEE_NO,
+      deviceName: device.name,
+      terminalHost: JOHN_LOCAL_FACE_TERMINAL_HOST,
+      operation: "face-only",
+    });
+  } catch (error) {
+    const status = error instanceof JohnLocalFacePushError ? error.statusCode : 500;
+    res.status(status).json({ success: false, error: (error as Error).message });
+  }
 });
 
 /* ── Push fingerprint template to all devices ────────────────────────────────── */

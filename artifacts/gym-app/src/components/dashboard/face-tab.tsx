@@ -7,10 +7,11 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Camera, Search, Upload, Trash2, CheckCircle2, XCircle,
-  RefreshCw, Users, Scan, AlertTriangle, Eye,
+  RefreshCw, Users, Scan, AlertTriangle, Eye, Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import WebcamCapture from "./webcam-capture";
@@ -105,6 +106,11 @@ export default function FaceTab() {
   const [terminalFaceError, setTerminalFaceError] = useState<string | null>(null);
   const [readingTerminalDeviceId, setReadingTerminalDeviceId] = useState<string | null>(null);
   const [terminalFacePreview, setTerminalFacePreview] = useState<TerminalFacePreview | null>(null);
+  const [johnLocalFaceMember, setJohnLocalFaceMember] = useState<Member | null>(null);
+  const [johnLocalFacePushing, setJohnLocalFacePushing] = useState(false);
+  const [johnLocalFacePreviewLoaded, setJohnLocalFacePreviewLoaded] = useState(false);
+  const [johnLocalFacePreviewError, setJohnLocalFacePreviewError] = useState<string | null>(null);
+  const [johnLocalFacePushError, setJohnLocalFacePushError] = useState<string | null>(null);
 
   useEffect(() => {
     const url = terminalFacePreview?.url;
@@ -202,6 +208,58 @@ export default function FaceTab() {
       setTerminalFaceError((error as Error).message);
     } finally {
       setReadingTerminalDeviceId(null);
+    }
+  };
+
+  const handleOpenJohnLocalFacePush = (member: Member) => {
+    if (member.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO) return;
+    setJohnLocalFaceMember(member);
+    setJohnLocalFacePreviewLoaded(false);
+    setJohnLocalFacePreviewError(null);
+    setJohnLocalFacePushError(null);
+  };
+
+  const handlePushJohnLocalFace = async () => {
+    const member = johnLocalFaceMember;
+    if (
+      !member ||
+      member.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO ||
+      !member.photoUrl?.trim() ||
+      !johnLocalFacePreviewLoaded ||
+      johnLocalFacePushing
+    ) {
+      return;
+    }
+
+    setJohnLocalFacePushing(true);
+    setJohnLocalFacePushError(null);
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const response = await fetch(localSyncUrl("/local-sync/john-face/push"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...localSyncAuthHeaders(token),
+        },
+        body: JSON.stringify({ expectedProfilePhotoUrl: member.photoUrl }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        terminalHost?: string;
+      };
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.error || `Local face push failed (${response.status}).`);
+      }
+
+      toast.success(`John’s profile face was pushed to ${data.terminalHost || "the local terminal"}.`);
+      setJohnLocalFaceMember(null);
+    } catch (error) {
+      const message = (error as Error).message;
+      setJohnLocalFacePushError(message);
+      toast.error(message, { duration: 5000 });
+    } finally {
+      setJohnLocalFacePushing(false);
     }
   };
 
@@ -460,16 +518,27 @@ export default function FaceTab() {
                 </div>
 
                 {m.employeeNo === JOHN_FACE_READBACK_EMPLOYEE_NO && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void handleOpenTerminalFace(m)}
-                    className="w-full h-8 rounded-sm font-mono text-[10px] border border-primary/30 text-primary hover:bg-primary/10 gap-1.5"
-                    data-testid="button-read-john-terminal-face"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    View terminal face (read-only)
-                  </Button>
+                  <div className="space-y-2">
+                    <Button
+                      size="sm"
+                      onClick={() => handleOpenJohnLocalFacePush(m)}
+                      className="w-full h-8 rounded-sm font-mono text-[10px] bg-primary/10 border border-primary/40 text-primary hover:bg-primary/20 gap-1.5"
+                      data-testid="button-push-john-local-face"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Push profile face to staff terminal
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleOpenTerminalFace(m)}
+                      className="w-full h-8 rounded-sm font-mono text-[10px] border border-primary/30 text-primary hover:bg-primary/10 gap-1.5"
+                      data-testid="button-read-john-terminal-face"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      View terminal face (read-only)
+                    </Button>
+                  </div>
                 )}
               </div>
             );
@@ -607,6 +676,97 @@ export default function FaceTab() {
               </div>
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!johnLocalFaceMember}
+        onOpenChange={(open) => {
+          if (!open && !johnLocalFacePushing) {
+            setJohnLocalFaceMember(null);
+            setJohnLocalFacePushError(null);
+          }
+        }}
+      >
+        <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display font-bold text-lg tracking-wider text-primary flex items-center gap-2">
+              <Send className="h-4 w-4" />
+              Push John’s profile face
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <p className="font-mono text-xs text-muted-foreground">
+              Review the saved profile photo below. Confirming sends only John’s face photo from this staff PC
+              to the local terminal at 192.168.0.118. It does not change the member record, create or update
+              his terminal user/card, or push any other member.
+            </p>
+
+            {johnLocalFaceMember?.photoUrl?.trim() ? (
+              <div className="flex min-h-40 items-center justify-center rounded-sm border border-border bg-background p-3">
+                <img
+                  src={johnLocalFaceMember.photoUrl}
+                  alt={`Saved profile photo for ${johnLocalFaceMember.name}`}
+                  className="max-h-56 max-w-full rounded-sm object-contain"
+                  onLoad={() => {
+                    setJohnLocalFacePreviewLoaded(true);
+                    setJohnLocalFacePreviewError(null);
+                  }}
+                  onError={() => {
+                    setJohnLocalFacePreviewLoaded(false);
+                    setJohnLocalFacePreviewError("The saved profile photo could not be previewed. No face was pushed.");
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive">
+                No saved profile photo is available for John. No face was pushed.
+              </div>
+            )}
+
+            {!johnLocalFacePreviewLoaded && !johnLocalFacePreviewError && johnLocalFaceMember?.photoUrl?.trim() && (
+              <p className="font-mono text-xs text-muted-foreground">Loading the saved profile photo…</p>
+            )}
+            {johnLocalFacePreviewError && (
+              <p className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive">
+                {johnLocalFacePreviewError}
+              </p>
+            )}
+            {johnLocalFacePushError && (
+              <p role="alert" className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive">
+                {johnLocalFacePushError}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setJohnLocalFaceMember(null)}
+              disabled={johnLocalFacePushing}
+              className="font-mono text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handlePushJohnLocalFace()}
+              disabled={
+                johnLocalFacePushing ||
+                !johnLocalFaceMember?.photoUrl?.trim() ||
+                !johnLocalFacePreviewLoaded ||
+                !!johnLocalFacePreviewError
+              }
+              className="font-mono text-xs"
+              data-testid="button-confirm-push-john-local-face"
+            >
+              {johnLocalFacePushing ? (
+                <><RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />Pushing…</>
+              ) : (
+                "Push face to local terminal"
+              )}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
