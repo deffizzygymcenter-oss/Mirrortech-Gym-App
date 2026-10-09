@@ -3,7 +3,7 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { HikvisionClient } from "../lib/hikvision.js";
+import { HikvisionClient, type FacePictureReadback, type HikvisionResponse } from "../lib/hikvision.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { decodeToken, isLocalSyncRole, type TokenPayload } from "../lib/auth.js";
 import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
@@ -242,6 +242,102 @@ export function validateFingerprintTemplate(templateBase64: unknown): { valid: t
 
 function paramStr(p: string | string[]): string {
   return Array.isArray(p) ? p[0] : p;
+}
+
+const JOHN_TERMINAL_FACE_EMPLOYEE_NO = "MBR15769";
+const JOHN_TERMINAL_FACE_DEVICE_IP = "192.168.0.118";
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function asRecordArray(value: unknown): Record<string, unknown>[] {
+  const values = Array.isArray(value) ? value : value == null ? [] : [value];
+  return values.map(asRecord).filter((item): item is Record<string, unknown> => !!item);
+}
+
+function responseText(value: unknown): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  return String(value).slice(0, 200);
+}
+
+function summarizeExactFaceSearch(
+  employeeNo: string,
+  result: HikvisionResponse,
+) {
+  const data = result.data ?? {};
+  const search = asRecord(data.FaceDataSearch);
+  const records = asRecordArray(
+    data.FaceDataRecord
+      ?? data.FaceInfo
+      ?? data.FaceData
+      ?? search?.FaceDataRecord
+      ?? search?.FaceInfo
+      ?? search?.FaceData,
+  );
+  const exactMatches = records
+    .filter((record) =>
+      String(record.FPID ?? record.fpid ?? record.employeeNo ?? "") === employeeNo,
+    )
+    .map((record) => ({
+      FPID: employeeNo,
+      ...(responseText(record.name ?? record.Name)
+        ? { name: responseText(record.name ?? record.Name) }
+        : {}),
+      ...(responseText(record.FDID ?? record.fdid)
+        ? { FDID: responseText(record.FDID ?? record.fdid) }
+        : {}),
+    }));
+  const rawTotal = search?.totalMatches ?? data.totalMatches;
+  const parsedTotal = typeof rawTotal === "number"
+    ? rawTotal
+    : typeof rawTotal === "string" && /^\d+$/.test(rawTotal)
+      ? Number(rawTotal)
+      : undefined;
+
+  return {
+    httpStatus: result.status,
+    ...(responseText(data.statusString) ? { statusString: responseText(data.statusString) } : {}),
+    ...(responseText(data.subStatusCode) ? { subStatusCode: responseText(data.subStatusCode) } : {}),
+    ...(responseText(data.errorMsg) ? { errorMsg: responseText(data.errorMsg) } : {}),
+    ...(parsedTotal !== undefined ? { totalMatches: parsedTotal } : {}),
+    exactMatches,
+  };
+}
+
+function formatFaceReadbackDiagnostic(
+  imageRead: FacePictureReadback,
+  faceLookup?: ReturnType<typeof summarizeExactFaceSearch>,
+  searchError?: string,
+): string {
+  const imageDetails = [
+    imageRead.reason,
+    imageRead.status !== undefined ? `HTTP ${imageRead.status}` : undefined,
+    imageRead.contentType ? `content type ${imageRead.contentType}` : undefined,
+    imageRead.byteLength !== undefined ? `${imageRead.byteLength} bytes` : undefined,
+  ].filter(Boolean).join("; ");
+  const lookupDetails = searchError
+    ? `Face-library lookup failed: ${searchError}`
+    : faceLookup
+      ? [
+          `face-library lookup HTTP ${faceLookup.httpStatus}`,
+          `${faceLookup.exactMatches.length} exact FPID match(es)`,
+          faceLookup.exactMatches
+            .map((match) => match.name ? `terminal record name "${match.name}"` : undefined)
+            .filter(Boolean)
+            .join(", ") || undefined,
+          faceLookup.errorMsg ?? faceLookup.subStatusCode ?? faceLookup.statusString,
+        ].filter(Boolean).join("; ")
+      : "Face-library lookup did not run";
+
+  return [
+    "The terminal did not return a readable face image.",
+    `Image endpoint: ${imageDetails}.`,
+    `${lookupDetails}.`,
+    "The FPID lookup reports record metadata only; it cannot identify the face in the stored photo. No face data was changed.",
+  ].join(" ");
 }
 
 /**
@@ -1082,11 +1178,66 @@ router.get(
         res.status(404).json({ error: "Member has no employee number for terminal face lookup" });
         return;
       }
+      if (employeeNo !== JOHN_TERMINAL_FACE_EMPLOYEE_NO) {
+        res.status(403).json({ error: "This read-only terminal diagnostic is restricted to John Soretire (MBR15769)" });
+        return;
+      }
 
-      const { client } = await getClient(deviceId);
-      const facePhoto = await client.downloadFacePicture(employeeNo);
-      if (!facePhoto) {
-        res.status(404).json({ error: "No face photo is available on this terminal for the member" });
+      const { client, device } = await getClient(deviceId);
+      if (device.host !== JOHN_TERMINAL_FACE_DEVICE_IP) {
+        res.status(403).json({
+          error: `This read-only diagnostic is restricted to the local terminal at ${JOHN_TERMINAL_FACE_DEVICE_IP}`,
+        });
+        return;
+      }
+
+      const diagnostic = await withDeviceLock(device.id, async () => {
+        const imageRead = await client.readFacePictureDiagnostic(employeeNo);
+        if (imageRead.photo) return { imageRead, faceLookup: undefined, searchError: undefined };
+
+        try {
+          const faceSearch = await client.searchFaces(employeeNo, "1");
+          return {
+            imageRead,
+            faceLookup: summarizeExactFaceSearch(employeeNo, faceSearch),
+            searchError: undefined,
+          };
+        } catch (error) {
+          return {
+            imageRead,
+            faceLookup: undefined,
+            searchError: error instanceof Error ? error.message : String(error),
+          };
+        }
+      });
+
+      if (!diagnostic.imageRead.photo) {
+        const faceLookup = diagnostic.faceLookup;
+        res.status(502).json({
+          error: formatFaceReadbackDiagnostic(
+            diagnostic.imageRead,
+            faceLookup,
+            diagnostic.searchError,
+          ),
+          diagnostic: {
+            employeeNo,
+            terminalIp: device.host,
+            imageRead: {
+              ...(diagnostic.imageRead.status !== undefined
+                ? { httpStatus: diagnostic.imageRead.status }
+                : {}),
+              ...(diagnostic.imageRead.contentType
+                ? { contentType: diagnostic.imageRead.contentType }
+                : {}),
+              ...(diagnostic.imageRead.byteLength !== undefined
+                ? { byteLength: diagnostic.imageRead.byteLength }
+                : {}),
+              reason: diagnostic.imageRead.reason,
+            },
+            ...(faceLookup ? { faceLookup } : {}),
+            ...(diagnostic.searchError ? { searchError: diagnostic.searchError } : {}),
+          },
+        });
         return;
       }
 
@@ -1095,7 +1246,7 @@ router.get(
         .set("Content-Type", "image/jpeg")
         .set("Cache-Control", "no-store")
         .set("X-Content-Type-Options", "nosniff")
-        .send(facePhoto);
+        .send(diagnostic.imageRead.photo);
     } catch (err) {
       res.status(502).json({ error: (err as Error).message });
     }

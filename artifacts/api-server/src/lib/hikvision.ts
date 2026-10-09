@@ -17,6 +17,14 @@ export interface HikvisionResponse {
   raw: string;
 }
 
+export interface FacePictureReadback {
+  status?: number;
+  contentType?: string;
+  byteLength?: number;
+  reason: string;
+  photo?: Buffer;
+}
+
 function describePayloadShape(value: unknown): unknown {
   if (Array.isArray(value)) {
     return {
@@ -888,12 +896,13 @@ export class HikvisionClient {
   }
 
   /**
-   * Try to download the face picture for a given employee from the device.
-   * DS-K1T terminals expose face images via the FDLib picture endpoint.
-   * Returns a JPEG Buffer on success, or undefined if the device doesn't
-   * support it or has no face stored for this employee.
+   * Read the stored face image, retaining safe response metadata for a
+   * read-only diagnostic when the terminal cannot return a JPEG.
    */
-  async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+  async readFacePictureDiagnostic(
+    employeeNo: string,
+    FDID = "1",
+  ): Promise<FacePictureReadback> {
     // DS-K1T face picture endpoint uses FPID (not EmployeeNo) as the query param.
     // The response is multipart/form-data — first part is JSON metadata, second part
     // is the raw JPEG binary. We extract the JPEG from the multipart body.
@@ -902,41 +911,76 @@ export class HikvisionClient {
         "GET",
         `/ISAPI/Intelligent/FDLib/${FDID}/picture?FPID=${encodeURIComponent(employeeNo)}&format=json`,
       );
-      if (r.status !== 200 || r.buffer.length < 200) return undefined;
+      const result: FacePictureReadback = {
+        status: r.status,
+        contentType: r.contentType,
+        byteLength: r.buffer.length,
+        reason: "",
+      };
+      if (r.status !== 200) {
+        result.reason = `terminal returned HTTP ${r.status}`;
+        return result;
+      }
+      if (r.buffer.length < 200) {
+        result.reason = `response body was too small (${r.buffer.length} bytes)`;
+        return result;
+      }
 
       if (r.contentType.includes("multipart")) {
         // Extract the boundary from Content-Type header, e.g. multipart/form-data; boundary=<bnd>
         const boundaryMatch = r.contentType.match(/boundary=([^;]+)/i);
         const boundary = boundaryMatch ? boundaryMatch[1].trim() : null;
-        if (boundary) {
-          // Split on the boundary and find the part with an image content-type
-          const raw = r.buffer.toString("binary");
-          const parts = raw.split(`--${boundary}`);
-          for (const part of parts) {
-            if (part.includes("image/") || part.includes("application/octet")) {
-              // Find the blank line separating headers from body
-              const bodyStart = part.indexOf("\r\n\r\n");
-              if (bodyStart !== -1) {
-                const jpegStr = part.slice(bodyStart + 4).replace(/\r\n--$/, "");
-                const buf = Buffer.from(jpegStr, "binary");
-                // JPEG starts with FF D8
-                if (buf[0] === 0xff && buf[1] === 0xd8 && buf.length > 200) return buf;
+        if (!boundary) {
+          result.reason = "multipart response did not include a boundary";
+          return result;
+        }
+        // Split on the boundary and find the part with an image content-type.
+        const raw = r.buffer.toString("binary");
+        const parts = raw.split(`--${boundary}`);
+        for (const part of parts) {
+          if (part.includes("image/") || part.includes("application/octet")) {
+            // Find the blank line separating headers from body.
+            const bodyStart = part.indexOf("\r\n\r\n");
+            if (bodyStart !== -1) {
+              const partBody = part.slice(bodyStart + 4);
+              const jpegStr = partBody.endsWith("\r\n")
+                ? partBody.slice(0, -2)
+                : partBody;
+              const buf = Buffer.from(jpegStr, "binary");
+              // JPEG starts with FF D8.
+              if (buf[0] === 0xff && buf[1] === 0xd8 && buf.length > 200) {
+                return { ...result, reason: "face image read successfully", photo: buf };
               }
             }
           }
         }
-        // No image part found in multipart
-        return undefined;
+        result.reason = "multipart response did not contain a valid JPEG image part";
+        return result;
       }
 
       // Plain binary response (some firmware versions)
       if (r.contentType.includes("image") || r.contentType.includes("octet")) {
-        if (r.buffer[0] === 0xff && r.buffer[1] === 0xd8) return r.buffer;
+        if (r.buffer[0] === 0xff && r.buffer[1] === 0xd8) {
+          return { ...result, reason: "face image read successfully", photo: r.buffer };
+        }
+        result.reason = "binary response did not start with a JPEG signature";
+        return result;
       }
-      return undefined;
-    } catch {
-      return undefined;
+      result.reason = `unsupported content type "${r.contentType || "(missing)"}"`;
+      return result;
+    } catch (error) {
+      return {
+        reason: `request failed: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
+  }
+
+  /**
+   * Backward-compatible image-only helper for existing callers.
+   */
+  async downloadFacePicture(employeeNo: string, FDID = "1"): Promise<Buffer | undefined> {
+    const result = await this.readFacePictureDiagnostic(employeeNo, FDID);
+    return result.photo;
   }
 
   async ping(): Promise<boolean> {
