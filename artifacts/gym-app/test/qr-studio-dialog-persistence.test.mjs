@@ -55,6 +55,7 @@ test("QR Studio sends its member push only through the staff-PC local sync API",
       "fetch(localSyncUrl(`/hik/members/${encodeURIComponent(newMember.id)}/sync-to-devices`)",
     ),
   );
+  assert.match(approveDialogSource, /body:\s*JSON\.stringify\(\{\s*facePhotoSource:\s*"member-profile"\s*\}\)/);
   assert.match(approveDialogSource, /localPushAvailability !== "available"/);
   assert.doesNotMatch(approveDialogSource, /fetch\(`\/api\/hik\/members\/.*sync-to-devices/);
   assert.match(localSyncClientSource, /http:\/\/127\.0\.0\.1:18081/);

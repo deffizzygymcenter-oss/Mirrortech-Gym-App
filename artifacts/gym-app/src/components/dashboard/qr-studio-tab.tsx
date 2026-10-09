@@ -382,7 +382,7 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
       const res = await fetch(localSyncUrl(`/hik/members/${encodeURIComponent(newMember.id)}/sync-to-devices`), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...localSyncAuthHeaders(token) },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ facePhotoSource: "member-profile" }),
       });
       const data = await res.json();
       setPushResults(data.results ?? []);

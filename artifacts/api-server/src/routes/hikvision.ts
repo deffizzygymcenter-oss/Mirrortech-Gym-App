@@ -3,7 +3,13 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { HikvisionClient, type FacePictureReadback, type HikvisionResponse } from "../lib/hikvision.js";
+import {
+  HikvisionClient,
+  isHikvisionResponseSuccessful,
+  type FacePictureReadback,
+  type HikvisionResponse,
+} from "../lib/hikvision.js";
+import { selectMemberFacePhoto } from "../lib/member-face-photo-source.js";
 import { uploadToCloudinary, isCloudinaryConfigured } from "../lib/cloudinary.js";
 import { decodeToken, isLocalSyncRole, type TokenPayload } from "../lib/auth.js";
 import { requireStaff, requireAdmin as requireAdminGuard, validateNetworkUrl } from "../lib/security.js";
@@ -1272,10 +1278,15 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
     return void res.status(404).json({ error: "Member not found" });
   }
 
-  const { photoBase64: bodyPhoto, cardType } = req.body as {
+  const { photoBase64: bodyPhoto, cardType, facePhotoSource } = req.body as {
     photoBase64?: string;
     cardType?: string;
+    facePhotoSource?: string;
   };
+  if (facePhotoSource !== undefined && facePhotoSource !== "member-profile") {
+    res.status(400).json({ error: "Unsupported face photo source" });
+    return;
+  }
   // Use card from request body OR from stored member credential
   const cardNo: string | undefined = (req.body as { cardNo?: string }).cardNo ?? (member.cardNo as string | undefined);
 
@@ -1283,13 +1294,38 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
   // OR the member's Cloudinary photo (captured during onboarding, QR
   // registration, or Face ID enrollment).
   const faceFilePath = path.join(FACES_DIR, `${member.employeeNo}.jpg`);
-  let photoBase64 = bodyPhoto;
-  if (!photoBase64 && fs.existsSync(faceFilePath)) {
-    photoBase64 = fs.readFileSync(faceFilePath).toString("base64");
+  const preferMemberProfile = facePhotoSource === "member-profile";
+  let cachedPhoto: string | undefined;
+  let profilePhoto: string | undefined;
+  if (preferMemberProfile) {
+    if (typeof member.photoUrl !== "string" || !member.photoUrl.trim()) {
+      res.status(422).json({
+        error: "The approved member has no profile photo; no terminal changes were made.",
+      });
+      return;
+    }
+    profilePhoto = await fetchPhotoAsBase64(member.photoUrl);
+    if (!profilePhoto) {
+      res.status(502).json({
+        error: "Could not load the approved member profile photo; no terminal changes were made.",
+      });
+      return;
+    }
+  } else {
+    if (!bodyPhoto && fs.existsSync(faceFilePath)) {
+      cachedPhoto = fs.readFileSync(faceFilePath).toString("base64");
+    }
+    if (!bodyPhoto && !cachedPhoto && member.photoUrl) {
+      profilePhoto = await fetchPhotoAsBase64(member.photoUrl);
+    }
   }
-  if (!photoBase64 && member.photoUrl) {
-    photoBase64 = await fetchPhotoAsBase64(member.photoUrl);
-  }
+  const selectedPhoto = selectMemberFacePhoto({
+    requestPhoto: bodyPhoto,
+    cachedPhoto,
+    profilePhoto,
+    ...(preferMemberProfile ? { preferredSource: "member-profile" as const } : {}),
+  });
+  const photoBase64 = selectedPhoto?.photoBase64;
 
   const results: { deviceId: string; deviceName: string; userPush: boolean; cardPush?: boolean; facePush?: boolean; error?: string }[] = [];
 
@@ -1330,8 +1366,17 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
       if (photoBase64 && r.userPush) {
         await new Promise((res) => setTimeout(res, 800));
         const faceRes = await client.uploadFaceBase64(member.employeeNo, photoBase64, "1", member.name);
-        r.facePush = faceRes.status === 200;
-        if (!r.facePush) r.error = describeHikError(faceRes);
+        r.facePush = isHikvisionResponseSuccessful(faceRes);
+        if (!r.facePush) {
+          const body = faceRes.data?.ResponseStatus;
+          const status = body && typeof body === "object"
+            ? body as Record<string, unknown>
+            : faceRes.data;
+          const detail = status?.errorMsg ?? status?.subStatusCode ?? status?.statusString;
+          r.error = faceRes.status >= 200 && faceRes.status < 300 && detail
+            ? `Face upload was not accepted: ${String(detail)}`
+            : describeHikError(faceRes);
+        }
       }
     } catch (err) {
       r.error = (err as Error).message;
