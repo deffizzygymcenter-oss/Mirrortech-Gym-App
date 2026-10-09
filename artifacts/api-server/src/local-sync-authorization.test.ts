@@ -94,6 +94,8 @@ describe("local sync authorization boundary", () => {
     expect(isLocalSyncPathAllowed("/members/device-1/transactions", "GET")).toBe(true);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "POST")).toBe(true);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/sync-to-devices", "GET")).toBe(false);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/devices/device-1/face-photo", "GET")).toBe(true);
+    expect(isLocalSyncPathAllowed("/hik/members/member-1/devices/device-1/face-photo", "POST")).toBe(false);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/fingerprint-to-devices", "POST")).toBe(true);
     expect(isLocalSyncPathAllowed("/hik/members/member-1/fingerprint-to-devices", "GET")).toBe(false);
     expect(isLocalSyncPathAllowed("/members", "POST")).toBe(false);
@@ -130,6 +132,41 @@ describe("local sync authorization boundary", () => {
     expect(response.status).not.toBe(401);
     expect(response.status).not.toBe(403);
   });
+
+  it("lets cashier staff reach the read-only local terminal face preview", async () => {
+    process.env.LOCAL_SYNC_ONLY = "true";
+    const token = signToken({
+      userId: "cashier-1",
+      username: "cashier",
+      name: "Cashier",
+      role: "cashier",
+    });
+
+    const response = await request(app)
+      .get("/api/hik/members/member-1/devices/device-1/face-photo")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).not.toBe(401);
+    expect(response.status).not.toBe(403);
+  });
+
+  it("keeps terminal face readback unavailable outside the local sync service", async () => {
+    delete process.env.LOCAL_SYNC_ONLY;
+    const token = signToken({
+      userId: "admin-1",
+      username: "admin",
+      name: "Admin",
+      role: "admin",
+    });
+
+    const response = await request(app)
+      .get("/api/hik/members/member-1/devices/device-1/face-photo")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(response.status).toBe(404);
+    expect(response.body.error).toBe("Local sync mode is not enabled");
+  });
+
   it("allows only read-only member data and phone-update routes", () => {
     expect(isLocalSyncMemberPathAllowed("/members", "GET")).toBe(true);
     expect(isLocalSyncMemberPathAllowed("/members/stats", "GET")).toBe(true);

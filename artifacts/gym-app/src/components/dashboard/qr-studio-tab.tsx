@@ -308,9 +308,22 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
   const [pushState, setPushState] = useState<"idle" | "pushing" | "done" | "error">("idle");
   const [pushResults, setPushResults] = useState<PushResult[]>([]);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [terminalFaceLoadingId, setTerminalFaceLoadingId] = useState<string | null>(null);
+  const [terminalFaceError, setTerminalFaceError] = useState<string | null>(null);
+  const [terminalFacePreview, setTerminalFacePreview] = useState<{
+    deviceId: string;
+    deviceName: string;
+    url: string;
+  } | null>(null);
   const [localPushAvailability, setLocalPushAvailability] = useState<"checking" | "available" | "unavailable">("checking");
   const [localPushAvailabilityError, setLocalPushAvailabilityError] = useState<string | null>(null);
   const [localPushCheckAttempt, setLocalPushCheckAttempt] = useState(0);
+
+  useEffect(() => {
+    const previewUrl = terminalFacePreview?.url;
+    if (!previewUrl) return;
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [terminalFacePreview?.url]);
 
   useEffect(() => {
     const memberId = newMember?.id;
@@ -362,6 +375,8 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
     if (!newMember || localPushAvailability !== "available") return;
     setPushState("pushing");
     setPushError(null);
+    setTerminalFacePreview(null);
+    setTerminalFaceError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
       const res = await fetch(localSyncUrl(`/hik/members/${encodeURIComponent(newMember.id)}/sync-to-devices`), {
@@ -380,6 +395,43 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
     } catch (e) {
       setPushState("error");
       setPushError((e as Error).message);
+    }
+  };
+
+  const handlePreviewTerminalFace = async (result: PushResult) => {
+    if (!newMember) return;
+    setTerminalFaceLoadingId(result.deviceId);
+    setTerminalFaceError(null);
+    setTerminalFacePreview(null);
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const response = await fetch(
+        localSyncUrl(
+          `/hik/members/${encodeURIComponent(newMember.id)}/devices/${encodeURIComponent(result.deviceId)}/face-photo`,
+        ),
+        {
+          headers: localSyncAuthHeaders(token),
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `Terminal photo readback failed (${response.status}).`);
+      }
+      if (!(response.headers.get("content-type") || "").toLowerCase().startsWith("image/")) {
+        throw new Error("The terminal returned an unexpected response instead of a face image.");
+      }
+
+      const url = URL.createObjectURL(await response.blob());
+      setTerminalFacePreview({
+        deviceId: result.deviceId,
+        deviceName: result.deviceName,
+        url,
+      });
+    } catch (err) {
+      setTerminalFaceError((err as Error).message);
+    } finally {
+      setTerminalFaceLoadingId(null);
     }
   };
 
@@ -539,11 +591,59 @@ function ApproveDialog({ app, isActive, onClose, onApproved }: ApproveDialogProp
                             </span>
                           )}
                         </div>
+                        {r.facePush && (
+                          <button
+                            type="button"
+                            data-testid={`button-preview-terminal-face-${r.deviceId}`}
+                            onClick={() => void handlePreviewTerminalFace(r)}
+                            disabled={terminalFaceLoadingId === r.deviceId}
+                            className="rounded border border-primary/30 px-2 py-1 text-primary hover:bg-primary/10 disabled:opacity-50"
+                          >
+                            {terminalFaceLoadingId === r.deviceId ? "Reading…" : "View terminal face"}
+                          </button>
+                        )}
                         {r.error && (
                           <span className="text-destructive/70 truncate max-w-[120px]" title={r.error}>⚠ {r.error}</span>
                         )}
                       </div>
                     ))}
+                  </div>
+                )}
+                {terminalFaceError && (
+                  <div
+                    role="alert"
+                    data-testid="status-terminal-face-preview-error"
+                    className="border-t border-destructive/20 px-3 py-2 text-[10px] font-mono text-destructive"
+                  >
+                    Could not read the terminal face: {terminalFaceError}
+                  </div>
+                )}
+                {terminalFacePreview && (
+                  <div
+                    data-testid={`preview-terminal-face-${terminalFacePreview.deviceId}`}
+                    className="border-t border-primary/10 bg-black/20 px-3 py-3 flex items-center gap-3"
+                  >
+                    <img
+                      src={terminalFacePreview.url}
+                      alt={`Face photo currently stored on ${terminalFacePreview.deviceName}`}
+                      data-testid={`img-terminal-face-${terminalFacePreview.deviceId}`}
+                      className="h-20 w-20 rounded border border-primary/20 bg-black object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium">Read back from {terminalFacePreview.deviceName}</p>
+                      <p className="text-[10px] font-mono text-muted-foreground">
+                        Compare this image with {newMember?.name ?? "the member"}’s profile photo. This check does not change the terminal.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      data-testid="button-close-terminal-face-preview"
+                      onClick={() => setTerminalFacePreview(null)}
+                    >
+                      Close
+                    </Button>
                   </div>
                 )}
 
