@@ -5,6 +5,7 @@ import http from "node:http";
 
 import app from "../app.js";
 import {
+  applicationsTable,
   attendanceTable,
   db,
   eq,
@@ -17,6 +18,8 @@ const memberId = crypto.randomUUID();
 const employeeNo = `EGRESS-${crypto.randomUUID().slice(0, 8)}`;
 const attendanceIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
 const notificationId = crypto.randomUUID();
+const pendingApplicationId = crypto.randomUUID();
+const approvedApplicationId = crypto.randomUUID();
 process.env.SESSION_SECRET ??= "egress-projection-tests-use-a-long-secret-2026";
 
 function adminAuth(): string {
@@ -30,6 +33,18 @@ function adminAuth(): string {
 
 async function seedFixtures() {
   const now = new Date();
+  await db.insert(applicationsTable).values([
+    {
+      id: pendingApplicationId,
+      status: "pending",
+      name: "Egress Pending Application",
+    },
+    {
+      id: approvedApplicationId,
+      status: "approved",
+      name: "Egress Approved Application",
+    },
+  ]);
   await db.insert(membersTable).values({
     id: memberId,
     employeeNo,
@@ -133,6 +148,8 @@ async function seedFixtures() {
 }
 
 async function removeFixtures() {
+  await db.delete(applicationsTable).where(eq(applicationsTable.id, pendingApplicationId));
+  await db.delete(applicationsTable).where(eq(applicationsTable.id, approvedApplicationId));
   await db.delete(notificationLogsTable).where(eq(notificationLogsTable.memberId, memberId));
   for (const id of attendanceIds) {
     await db.delete(attendanceTable).where(eq(attendanceTable.id, id));
@@ -195,6 +212,33 @@ afterAll(async () => {
 });
 
 describe("egress-sensitive response projections", () => {
+  it("filters applications in the database when a status is requested", async () => {
+    const [pendingResponse, allResponse] = await Promise.all([
+      request(app)
+        .get("/api/applications")
+        .set("Authorization", adminAuth())
+        .query({ status: "pending" }),
+      request(app)
+        .get("/api/applications")
+        .set("Authorization", adminAuth()),
+    ]);
+
+    expect(pendingResponse.status).toBe(200);
+    expect(pendingResponse.body.applications).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: pendingApplicationId, status: "pending" }),
+    ]));
+    expect(pendingResponse.body.applications).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: approvedApplicationId }),
+    ]));
+    expect(pendingResponse.body.total).toBe(pendingResponse.body.applications.length);
+
+    expect(allResponse.status).toBe(200);
+    expect(allResponse.body.applications).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: pendingApplicationId, status: "pending" }),
+      expect.objectContaining({ id: approvedApplicationId, status: "approved" }),
+    ]));
+  });
+
   it("keeps the member list contract while excluding wide profile fields", async () => {
     const response = await request(app)
       .get("/api/members")

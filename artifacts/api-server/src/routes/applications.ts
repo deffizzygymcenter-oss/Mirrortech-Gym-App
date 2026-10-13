@@ -284,11 +284,13 @@ router.get("/applications/next-member-no", requireStaff, async (_req: Request, r
 
 /* ── GET /applications (staff) ───────────────────────────────────────────── */
 router.get("/applications", requireStaff, async (req: Request, res: Response) => {
-  const rows = await db.select().from(applicationsTable);
-  const apps = rows.map(serialize);
   const status = req.query.status as string | undefined;
-  const filtered = status ? apps.filter((a) => a.status === status) : apps;
-  res.json({ applications: filtered, total: filtered.length });
+  const rows = status
+    ? await db.select().from(applicationsTable)
+      .where(eq(applicationsTable.status, status as Application["status"]))
+    : await db.select().from(applicationsTable);
+  const applications = rows.map(serialize);
+  res.json({ applications, total: applications.length });
 });
 
 /* ── POST /applications/:id/approve (staff) ──────────────────────────────── */
