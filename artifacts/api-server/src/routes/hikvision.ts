@@ -79,6 +79,16 @@ async function readAllMembers(): Promise<Record<string, unknown>[]> {
   } catch { return []; }
 }
 
+async function readMember(idOrEmployeeNo: string) {
+  const [member] = await db.select().from(membersTable)
+    .where(or(
+      eq(membersTable.id, idOrEmployeeNo),
+      eq(membersTable.employeeNo, idOrEmployeeNo),
+    ))
+    .limit(1);
+  return member ?? null;
+}
+
 async function patchMember(employeeNo: string, fields: Record<string, unknown>): Promise<void> {
   try {
     const patch: Record<string, unknown> = {};
@@ -1157,10 +1167,7 @@ router.post("/hik/devices/:id/faces", async (req: Request, res: Response, next) 
     if (!employeeNo || !photoBase64) {
       return void res.status(400).json({ error: "employeeNo and photo (base64 or file) are required" });
     }
-    const members = await readAllMembers();
-    const member = members.find((m) => m.employeeNo === employeeNo) as
-      | Record<string, string>
-      | undefined;
+    const member = await readMember(employeeNo);
     const result = await client.uploadFaceBase64(employeeNo, photoBase64, fdid, member?.name);
     res.json({ success: result.status === 200, result: result.data, raw: result.raw });
   } catch (err) {
@@ -1176,10 +1183,7 @@ router.get(
     try {
       const memberId = paramStr(req.params.memberId);
       const deviceId = paramStr(req.params.deviceId);
-      const members = await readAllMembers();
-      const member = members.find(
-        (candidate) => candidate.id === memberId || candidate.employeeNo === memberId,
-      );
+      const member = await readMember(memberId);
 
       if (!member) {
         res.status(404).json({ error: "Member not found" });
@@ -1277,10 +1281,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
       error: "No Hikvision devices configured — add a device in Access Control first",
     });
   }
-  const members = await readAllMembers();
-  const member = members.find(
-    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
-  ) as Record<string, string> | undefined;
+  const member = await readMember(String(req.params.memberId));
   if (!member) {
     return void res.status(404).json({ error: "Member not found" });
   }
@@ -1471,10 +1472,7 @@ router.post("/hik/members/:memberId/sync-to-devices", async (req: Request, res: 
 router.get("/hik/members/:memberId/sync-status", async (req: Request, res: Response) => {
   if (!requireStaffUser(req, res)) return;
   const devices = await loadDevices();
-  const members = await readAllMembers();
-  const member = members.find(
-    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
-  ) as Record<string, string> | undefined;
+  const member = await readMember(String(req.params.memberId));
   if (!member) return void res.status(404).json({ error: "Member not found" });
 
   const statuses: { deviceId: string; deviceName: string; online: boolean; hasCard: boolean; hasFace: boolean; hasFingerprint: boolean; error?: string }[] = [];
@@ -1953,10 +1951,7 @@ router.post("/hik/members/:memberId/fingerprint-to-devices", async (req: Request
   if (!devices.length) {
     return void res.json({ results: [], message: "No devices configured" });
   }
-  const members = await readAllMembers();
-  const member = members.find(
-    (m) => m.id === req.params.memberId || m.employeeNo === req.params.memberId,
-  ) as Record<string, string> | undefined;
+  const member = await readMember(String(req.params.memberId));
   if (!member) return void res.status(404).json({ error: "Member not found" });
 
   const { templateBase64, fingerNo, fingerType } = req.body as {

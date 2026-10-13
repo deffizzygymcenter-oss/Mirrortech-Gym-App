@@ -8,7 +8,7 @@
  */
 
 import { Router, type Request, type Response } from "express";
-import { db, membersTable } from "@workspace/db";
+import { db, membersTable, eq, or, inArray } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember, getGymName } from "../lib/notifications.js";
 import { isSmsConfigured } from "../lib/sms.js";
 import { isEmailConfigured } from "../lib/email.js";
@@ -61,7 +61,22 @@ router.post("/marketing/send-renewals", async (req: Request, res: Response) => {
     gymName,
   };
 
-  const allRows = await db.select().from(membersTable);
+  const requestedMemberIds = [...new Set(memberIds.filter((id) => typeof id === "string" && id.trim()))];
+  const allRows = requestedMemberIds.length
+    ? await db.select({
+      id: membersTable.id,
+      employeeNo: membersTable.employeeNo,
+      name: membersTable.name,
+      phone: membersTable.phone,
+      email: membersTable.email,
+      packageName: membersTable.packageName,
+      startDate: membersTable.startDate,
+      endDate: membersTable.endDate,
+    }).from(membersTable).where(or(
+      inArray(membersTable.id, requestedMemberIds),
+      inArray(membersTable.employeeNo, requestedMemberIds),
+    ))
+    : [];
 
   const results: {
     memberId: string;
