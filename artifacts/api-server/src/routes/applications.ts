@@ -285,11 +285,31 @@ router.get("/applications/next-member-no", requireStaff, async (_req: Request, r
 /* ── GET /applications (staff) ───────────────────────────────────────────── */
 router.get("/applications", requireStaff, async (req: Request, res: Response) => {
   const status = req.query.status as string | undefined;
+  const listSelection = {
+    id: applicationsTable.id,
+    status: applicationsTable.status,
+    submittedAt: applicationsTable.submittedAt,
+    name: applicationsTable.name,
+    phone: applicationsTable.phone,
+    email: applicationsTable.email,
+    packagePreference: applicationsTable.packagePreference,
+    preferredStartDate: applicationsTable.preferredStartDate,
+    emergencyName: applicationsTable.emergencyName,
+    emergencyPhone: applicationsTable.emergencyPhone,
+    facePhotoUrl: applicationsTable.facePhotoUrl,
+    primaryPayerRole: applicationsTable.primaryPayerRole,
+    primaryPayerRef: applicationsTable.primaryPayerRef,
+    renewalMemberId: applicationsTable.renewalMemberId,
+  } as const;
   const rows = status
-    ? await db.select().from(applicationsTable)
+    ? await db.select(listSelection).from(applicationsTable)
       .where(eq(applicationsTable.status, status as Application["status"]))
-    : await db.select().from(applicationsTable);
-  const applications = rows.map(serialize);
+    : await db.select(listSelection).from(applicationsTable);
+  const applications = rows.map((row) => ({
+    ...row,
+    submittedAt: row.submittedAt instanceof Date ? row.submittedAt.toISOString() : String(row.submittedAt),
+    facePhotoUrl: row.facePhotoUrl ?? undefined,
+  }));
   res.json({ applications, total: applications.length });
 });
 

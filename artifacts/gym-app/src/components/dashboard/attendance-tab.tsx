@@ -68,7 +68,7 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const { data: membersData } = useListMembers();
+  const { data: membersData } = useListMembers({ query: { staleTime: 60_000 } });
   const members: MemberSuggestion[] = (membersData?.members ?? []) as MemberSuggestion[];
 
   const filtered =

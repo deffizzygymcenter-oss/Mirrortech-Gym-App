@@ -231,6 +231,13 @@ describe("egress-sensitive response projections", () => {
       expect.objectContaining({ id: approvedApplicationId }),
     ]));
     expect(pendingResponse.body.total).toBe(pendingResponse.body.applications.length);
+    const pending = pendingResponse.body.applications.find(
+      (application: { id: string }) => application.id === pendingApplicationId,
+    );
+    expect(pending).toHaveProperty("facePhotoUrl");
+    expect(pending).not.toHaveProperty("medicalConditions");
+    expect(pending).not.toHaveProperty("currentMedication");
+    expect(pending).not.toHaveProperty("termsPdfUrl");
 
     expect(allResponse.status).toBe(200);
     expect(allResponse.body.applications).toEqual(expect.arrayContaining([

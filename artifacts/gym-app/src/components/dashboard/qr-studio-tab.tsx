@@ -1167,7 +1167,10 @@ export default function QrStudioTab({ isActive = true }: { isActive?: boolean })
       if (!res.ok) throw new Error("fetch failed");
       return res.json();
     },
-    refetchInterval: isActive ? 15_000 : false,
+    // Approval changes remain visible quickly, while halving the previous
+    // background read rate for a screen that can stay mounted while hidden.
+    staleTime: 60_000,
+    refetchInterval: isActive && !showAll ? 60_000 : false,
     refetchIntervalInBackground: false,
   });
 

@@ -134,7 +134,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
 
   const { data: attendanceStats } = useGetAttendanceStats();
   const { data: memberStats } = useGetMemberStats();
-  const { data: membersData } = useListMembers();
+  const { data: membersData } = useListMembers({ query: { staleTime: 60_000 } });
   const expiring7  = useExpiringMembers(7);
   const expiring14 = useExpiringMembers(14);
   const expiring30 = useExpiringMembers(30);
