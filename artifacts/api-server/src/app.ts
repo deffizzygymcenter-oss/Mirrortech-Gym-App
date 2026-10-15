@@ -8,6 +8,7 @@ import router from "./routes";
 import { logger } from "./lib/logger";
 import { decodeToken, isLocalSyncRole } from "./lib/auth";
 import { requireApiAuth, rateLimit } from "./lib/security.js";
+import { createResponseEgressMetricsMiddleware } from "./lib/response-egress-metrics.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -92,6 +93,9 @@ app.use(
     },
   }),
 );
+// Narrow, data-free response measurements for the list endpoints identified
+// as likely contributors to Supabase pooler egress. req.path excludes queries.
+app.use(createResponseEgressMetricsMiddleware());
 const corsOrigins = new Set(
   (process.env.CORS_ORIGINS ??
     "https://deffizzygym.com,https://www.deffizzygym.com,https://mirrortech-gym-app.vercel.app,https://gym-app.vercel.app,http://localhost:3000,http://localhost:5173")
