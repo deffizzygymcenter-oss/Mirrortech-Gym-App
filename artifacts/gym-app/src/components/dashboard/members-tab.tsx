@@ -692,7 +692,7 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
     isError: membersLoadFailed,
     error: membersLoadError,
     refetch: refetchMembers,
-  } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 60_000 } });
+  } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 5 * 60_000 } });
   const deleteMember = useDeleteMember();
 
   const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];

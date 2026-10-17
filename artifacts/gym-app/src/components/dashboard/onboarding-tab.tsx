@@ -736,7 +736,7 @@ export default function OnboardingTab() {
   const [enrollOpen, setEnrollOpen] = useState(false);
 
   const queryClient = useQueryClient();
-  const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 60_000 } });
+  const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 5 * 60_000 } });
   const upsert = useUpsertMember();
   const { data: settings } = useGetSettings();
 

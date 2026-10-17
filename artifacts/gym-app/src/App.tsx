@@ -22,10 +22,9 @@ import { useTheme } from "@/contexts/theme-context";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Dashboard summaries and member lists do not need a network request
-      // every time a tab remounts or the browser regains focus. Mutations and
-      // explicit refetches still invalidate this window immediately.
-      staleTime: 30_000,
+      // Avoid reloading dashboard data on frequent tab changes. Mutations and
+      // explicit refreshes still invalidate this window immediately.
+      staleTime: 5 * 60_000,
       refetchOnWindowFocus: false,
     },
   },
