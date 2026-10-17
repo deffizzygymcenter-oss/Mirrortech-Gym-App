@@ -19,7 +19,13 @@ function urgencyColor(days: number) {
 
 export function useExpiringMembers(withinDays = 7) {
   const { data } = useListMembers({
-    query: { queryKey: getListMembersQueryKey(), refetchInterval: 60000 },
+    // Expiry summaries are reviewed after closing; refresh a few times per day
+    // rather than downloading the full roster every minute.
+    query: {
+      queryKey: getListMembersQueryKey(),
+      staleTime: 4 * 60 * 60 * 1000,
+      refetchInterval: 4 * 60 * 60 * 1000,
+    },
   });
   const members = (data as { members?: { id: string; name: string; employeeNo: string; packageName?: string; endDate?: string; computedStatus?: string }[] } | undefined)?.members ?? [];
 

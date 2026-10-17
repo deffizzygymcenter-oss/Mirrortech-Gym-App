@@ -247,25 +247,23 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
   const [showFilters, setShowFilters] = useState(false);
 
   const { data: membersData, isLoading: membersLoading, refetch: refetchMembers } = useListMembers({
-    query: { queryKey: getListMembersQueryKey(), refetchInterval: 30000 },
+    query: {
+      queryKey: getListMembersQueryKey(),
+      staleTime: 30 * 60 * 1000,
+      refetchInterval: 24 * 60 * 60 * 1000,
+    },
   });
   const { data: statsData, refetch: refetchStats } = useGetAttendanceStats({
-    query: { queryKey: getGetAttendanceStatsQueryKey(), refetchInterval: 30000 },
+    query: {
+      queryKey: getGetAttendanceStatsQueryKey(),
+      staleTime: 30 * 60 * 1000,
+      refetchInterval: 24 * 60 * 60 * 1000,
+    },
   });
 
-  // Paystack ledger orders
-  const { data: paystackData, isLoading: paystackLoading, refetch: refetchPaystack } = useQuery<{ orders: PaystackLedgerOrder[]; total: number }>({
-    queryKey: ["paystack-ledger"],
-    queryFn: async () => {
-      const token = localStorage.getItem("deffizzy_token");
-      const res = await fetch("/api/paystack/orders/ledger", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) return { orders: [], total: 0 };
-      return res.json() as Promise<{ orders: PaystackLedgerOrder[]; total: number }>;
-    },
-    refetchInterval: 30000,
-  });
+  // Paystack is not in use. Keep any existing member payment records, but do
+  // not fetch the Paystack order ledger or include it in Financials totals.
+  const allPaystackOrders: PaystackLedgerOrder[] = [];
 
   // Billing alerts — all alerts including dismissed (for audit history)
   const [alertsFilter, setAlertsFilter] = useState<"active" | "all">("active");
@@ -280,7 +278,8 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
       const d = await res.json() as { alerts: StaffAlert[] };
       return d.alerts;
     },
-    refetchInterval: 60_000,
+    staleTime: 30 * 60 * 1000,
+    refetchInterval: 24 * 60 * 60 * 1000,
     retry: false,
   });
 
@@ -308,7 +307,6 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
 
   const allMembers: Member[] = (membersData as { members?: Member[] } | undefined)?.members ?? [];
   const attendanceStats = statsData as { checkInsToday?: number; byHour?: Record<string, number>; totalAllTime?: number } | undefined;
-  const allPaystackOrders: PaystackLedgerOrder[] = paystackData?.orders ?? [];
 
   // Resolve active date range
   const activeDateRange = useMemo(() => {
@@ -504,8 +502,8 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
     );
   }, [members, filteredPaystackOrders]);
 
-  const isLoading = membersLoading || paystackLoading;
-  const handleRefresh = () => { refetchMembers(); refetchStats(); refetchPaystack(); };
+  const isLoading = membersLoading;
+  const handleRefresh = () => { refetchMembers(); refetchStats(); };
 
   function fmtEnrolledAt(iso: string): string {
     if (!iso) return "—";
@@ -881,7 +879,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
               </Button>
               <div>
                 <h1 className="text-2xl font-display font-bold text-foreground tracking-wide">Transaction Ledger</h1>
-                <p className="text-muted-foreground mt-1 font-mono text-sm">Full transaction history — cash & Paystack records</p>
+                <p className="text-muted-foreground mt-1 font-mono text-sm">Full transaction history — recorded member payments</p>
               </div>
             </div>
             <div className="flex gap-2">
@@ -916,7 +914,7 @@ export default function FinancialsTab({ transactionsOnly = false }: { transactio
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Financials & Ledger</h2>
-          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking — cash & Paystack transactions</p>
+          <p className="text-muted-foreground mt-1 font-mono text-sm">Revenue tracking — recorded member payments</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={() => exportCsv(transactions)}

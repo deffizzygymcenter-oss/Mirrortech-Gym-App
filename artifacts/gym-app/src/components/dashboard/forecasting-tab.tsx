@@ -93,7 +93,11 @@ export default function ForecastingTab() {
 
   const queryClient = useQueryClient();
   const { data, isLoading, refetch } = useListMembers({
-    query: { queryKey: getListMembersQueryKey(), refetchInterval: 60000 },
+    query: {
+      queryKey: getListMembersQueryKey(),
+      staleTime: 30 * 60 * 1000,
+      refetchInterval: 24 * 60 * 60 * 1000,
+    },
   });
   const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
 

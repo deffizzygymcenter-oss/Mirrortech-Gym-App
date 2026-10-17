@@ -22,3 +22,4 @@
 - [Hikvision ngrok protocol](hikvision-ngrok-https.md) — production uses HTTPS/443 through ngrok; LAN sync remains HTTP/80.
 - [Drizzle migration generation](drizzle-migration-generation.md) — when schema snapshots are out of sync, generated migrations may include the whole baseline; review and reduce them before applying.
 - [Express router guard boundaries](express-router-guard-boundaries.md) — scope router-wide authorization to that router’s URL namespace when routers are composed flat.
+- [Gym review cadence and payments](gym-review-cadence.md) — the gym runs 5am–9pm; financial and expiry checks happen after close, and Paystack is not in use.
