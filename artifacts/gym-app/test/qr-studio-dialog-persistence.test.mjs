@@ -85,7 +85,7 @@ test("QR Studio remains mounted while another dashboard tab is active", () => {
 });
 
 test("hidden QR Studio pauses its polling and refreshes when staff return", () => {
-  assert.match(source, /refetchInterval: isActive && !showAll \? 60_000 : false/);
+  assert.match(source, /refetchInterval: isActive && !showAll \? applicationRefreshMs : false/);
   assert.match(source, /if \(isActive && hasBeenActive\.current\) refetch\(\)/);
   assert.match(source, /if \(isActive\) hasBeenActive\.current = true/);
 });

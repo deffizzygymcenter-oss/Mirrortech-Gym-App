@@ -26,7 +26,7 @@ type Filter = "all" | "enrolled" | "missing";
 
 export default function FingerprintTab() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 60_000 } });
+  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 5 * 60_000 } });
   const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
 
   const [search, setSearch] = useState("");

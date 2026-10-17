@@ -42,7 +42,8 @@ export default function DuplicateSubscriptionAlertBanner() {
   const { data: alerts = [] } = useQuery<StaffAlert[]>({
     queryKey: ["staff-alerts"],
     queryFn: fetchAlerts,
-    refetchInterval: 60_000,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
     retry: false,
   });
 

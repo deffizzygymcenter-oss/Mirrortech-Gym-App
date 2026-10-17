@@ -1149,6 +1149,7 @@ function AppCard({
 // ─── Main Tab ─────────────────────────────────────────────────────────────────
 
 export default function QrStudioTab({ isActive = true }: { isActive?: boolean }) {
+  const applicationRefreshMs = 5 * 60_000;
   usePackages();
   const [registrationUrl, setRegistrationUrl] = useState(() => {
     return `${window.location.origin}${import.meta.env.BASE_URL?.replace(/\/$/, "") || ""}/join`;
@@ -1167,10 +1168,10 @@ export default function QrStudioTab({ isActive = true }: { isActive?: boolean })
       if (!res.ok) throw new Error("fetch failed");
       return res.json();
     },
-    // Approval changes remain visible quickly, while halving the previous
-    // background read rate for a screen that can stay mounted while hidden.
-    staleTime: 60_000,
-    refetchInterval: isActive && !showAll ? 60_000 : false,
+    // Pending approvals remain fresh within a few minutes, with manual refresh
+    // available; hidden QR Studio does not poll.
+    staleTime: applicationRefreshMs,
+    refetchInterval: isActive && !showAll ? applicationRefreshMs : false,
     refetchIntervalInBackground: false,
   });
 
