@@ -3,9 +3,9 @@ import {
   useListAttendance,
   useClearAllAttendance,
   getListAttendanceQueryKey,
-  useListMembers,
   getBaseUrl,
 } from "@workspace/api-client-react";
+import { useMemberSummaries } from "@/hooks/use-member-summaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -68,7 +68,7 @@ function ManualCheckInForm({ onSuccess }: { onSuccess: () => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const { data: membersData } = useListMembers({ query: { staleTime: 5 * 60_000 } });
+  const { data: membersData } = useMemberSummaries();
   const members: MemberSuggestion[] = (membersData?.members ?? []) as MemberSuggestion[];
 
   const filtered =

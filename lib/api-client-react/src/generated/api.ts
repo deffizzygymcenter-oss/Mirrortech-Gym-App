@@ -58,6 +58,7 @@ import type {
   MemberList,
   MemberResult,
   MemberStats,
+  MemberSummaryList,
   MemberSyncStatus,
   RenewMemberInput,
   SuccessResult,
@@ -1011,6 +1012,107 @@ export function useGetMemberStats<TData = Awaited<ReturnType<typeof getMemberSta
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetMemberStatsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getListMemberSummariesUrl = () => {
+
+
+
+
+  return `/api/members/summary`
+}
+
+/**
+ * @summary List compact member summaries for dashboard and enrollment screens
+ */
+export const listMemberSummaries = async ( options?: Parameters<typeof customFetch>[1]): Promise<MemberSummaryList> => {
+
+  return customFetch<MemberSummaryList>(getListMemberSummariesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListMemberSummariesQueryKey = () => {
+    return [
+    `/api/members/summary`
+    ] as const;
+    }
+
+
+export const getListMemberSummariesQueryOptions = <TData = Awaited<ReturnType<typeof listMemberSummaries>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListMemberSummariesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listMemberSummaries>>> = ({ signal }) => listMemberSummaries({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListMemberSummariesQueryResult = NonNullable<Awaited<ReturnType<typeof listMemberSummaries>>>
+export type ListMemberSummariesQueryError = ErrorType<unknown>
+
+
+export function useListMemberSummaries<TData = Awaited<ReturnType<typeof listMemberSummaries>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMemberSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof listMemberSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListMemberSummaries<TData = Awaited<ReturnType<typeof listMemberSummaries>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listMemberSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof listMemberSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListMemberSummaries<TData = Awaited<ReturnType<typeof listMemberSummaries>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List compact member summaries for dashboard and enrollment screens
+ */
+
+export function useListMemberSummaries<TData = Awaited<ReturnType<typeof listMemberSummaries>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listMemberSummaries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListMemberSummariesQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

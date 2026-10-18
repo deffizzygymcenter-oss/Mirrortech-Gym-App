@@ -10,9 +10,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  useUpsertMember, useListMembers, getListMembersQueryKey,
+  useUpsertMember, getListMembersQueryKey,
   useGetSettings,
 } from "@workspace/api-client-react";
+import { useMemberSummaries } from "@/hooks/use-member-summaries";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePaystackCheckout } from "@/hooks/use-paystack-checkout";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
@@ -736,11 +737,11 @@ export default function OnboardingTab() {
   const [enrollOpen, setEnrollOpen] = useState(false);
 
   const queryClient = useQueryClient();
-  const { data } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 5 * 60_000 } });
+  const { data } = useMemberSummaries();
   const upsert = useUpsertMember();
   const { data: settings } = useGetSettings();
 
-  const members = (data as { members?: { id: string; employeeNo: string; startDate?: string }[] } | undefined)?.members ?? [];
+  const members = data?.members ?? [];
   const existingNos = useMemo(() => members.map((m) => m.employeeNo), [members]);
   const today = new Date().toISOString().slice(0, 10);
   const completedToday = members.filter((m) => m.startDate?.startsWith(today)).length;

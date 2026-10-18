@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, useGetDeviceAlerts, getListDevicesQueryKey } from "@workspace/api-client-react";
+import { useListDevices, useAddDevice, useRemoveDevice, useGetDeviceStatus, useGetDeviceAlerts, getListDevicesQueryKey, getListMembersQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -757,7 +757,7 @@ function DeviceCard({
         description: `${data.imported} member${data.imported === 1 ? "" : "s"} imported, ${data.skipped} skipped (already exist)${data.failed ? `, ${data.failed} failed` : ""}. Fill in package, payment, and contact details for imported members.`,
       });
       if (data.imported > 0) {
-        queryClient.invalidateQueries({ queryKey: ["members"] });
+        queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
       }
     } catch (err) {
       toast({
