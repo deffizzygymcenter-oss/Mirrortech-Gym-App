@@ -180,6 +180,19 @@ paths:
               schema:
                 $ref: "#/components/schemas/MemberStats"
 
+  /members/summary:
+    get:
+      operationId: listMemberSummaries
+      tags: [members]
+      summary: List compact member summaries for dashboard and enrollment screens
+      responses:
+        "200":
+          description: Compact member summaries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberSummaryList"
+
   /members/expired:
     get:
       operationId: listExpiredMembers
@@ -924,6 +937,45 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Member"
+        total:
+          type: integer
+      required: [members, total]
+
+    MemberSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        employeeNo:
+          type: string
+        name:
+          type: string
+        packageName:
+          type: string
+        startDate:
+          type: string
+        endDate:
+          type: string
+        computedStatus:
+          type: string
+          enum: [active, expired]
+        hasFaceEnrolled:
+          type: ["boolean", "null"]
+        hasFingerprintEnrolled:
+          type: ["boolean", "null"]
+        lastSyncedAt:
+          type: ["string", "null"]
+        photoUrl:
+          type: ["string", "null"]
+      required: [id, employeeNo, name, computedStatus]
+
+    MemberSummaryList:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemberSummary"
         total:
           type: integer
       required: [members, total]

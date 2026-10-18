@@ -13,6 +13,7 @@ import { sendSms, isSmsConfigured } from "../lib/sms.js";
 import { logger } from "../lib/logger.js";
 import { fetchSubscription, cancelSubscription, isPaystackConfigured } from "../lib/paystack.js";
 import { activateMembership } from "../lib/membership-activation.js";
+import { ListMemberSummariesResponse } from "@workspace/api-zod";
 
 /* ── Cancel an existing Paystack subscription when a package changes ────── */
 /**
@@ -191,6 +192,19 @@ const memberListSelection = {
   updatedAt: membersTable.updatedAt,
 } as const;
 
+const memberSummarySelection = {
+  id: membersTable.id,
+  employeeNo: membersTable.employeeNo,
+  name: membersTable.name,
+  packageName: membersTable.packageName,
+  startDate: membersTable.startDate,
+  endDate: membersTable.endDate,
+  hasFaceEnrolled: membersTable.hasFaceEnrolled,
+  hasFingerprintEnrolled: membersTable.hasFingerprintEnrolled,
+  lastSyncedAt: membersTable.lastSyncedAt,
+  photoUrl: membersTable.photoUrl,
+} as const;
+
 interface RenewalEntry {
   date: string; oldEndDate: string; newEndDate: string;
   packageName: string; paymentAmount: number; paymentMethod: string; paymentRef: string;
@@ -297,6 +311,17 @@ router.get("/members/expired", async (_req: Request, res: Response) => {
     .map((m) => ({ ...m, computedStatus: computeStatus(m) }))
     .filter((m) => m.computedStatus === "expired");
   res.json({ members, total: members.length });
+});
+
+/* ── Compact list for dashboard and enrollment screens ──────────────────── */
+router.get("/members/summary", async (_req: Request, res: Response): Promise<void> => {
+  const rows = await db.select(memberSummarySelection).from(membersTable);
+  const now = new Date();
+  const members = rows.map((row) => ({
+    ...row,
+    computedStatus: !row.endDate || new Date(row.endDate) >= now ? "active" as const : "expired" as const,
+  }));
+  res.json(ListMemberSummariesResponse.parse({ members, total: members.length }));
 });
 
 /* ── List all ───────────────────────────────────────────────────────────── */
