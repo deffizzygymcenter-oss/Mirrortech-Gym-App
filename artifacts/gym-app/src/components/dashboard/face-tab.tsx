@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
-import { useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
+import { getListMembersQueryKey } from "@workspace/api-client-react";
+import { useMemberSummaries } from "@/hooks/use-member-summaries";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,8 +92,8 @@ async function removeFaceFromDevices(employeeNo: string): Promise<void> {
 
 export default function FaceTab() {
   const queryClient = useQueryClient();
-  const { data, isLoading } = useListMembers({ query: { queryKey: getListMembersQueryKey(), staleTime: 5 * 60_000 } });
-  const members: Member[] = (data as { members?: Member[] } | undefined)?.members ?? [];
+  const { data, isLoading } = useMemberSummaries();
+  const members: Member[] = (data?.members ?? []) as Member[];
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "enrolled" | "missing">("all");

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { useListMembers, getListMembersQueryKey } from "@workspace/api-client-react";
 import { AlertTriangle, X, ChevronDown, ChevronUp, Clock } from "lucide-react";
+import { useMemberSummaries } from "@/hooks/use-member-summaries";
 
 interface ExpiringMember {
   id: string;
@@ -18,16 +18,12 @@ function urgencyColor(days: number) {
 }
 
 export function useExpiringMembers(withinDays = 7) {
-  const { data } = useListMembers({
-    // Expiry summaries are reviewed after closing; refresh a few times per day
-    // rather than downloading the full roster every minute.
-    query: {
-      queryKey: getListMembersQueryKey(),
-      staleTime: 4 * 60 * 60 * 1000,
-      refetchInterval: 4 * 60 * 60 * 1000,
-    },
+  const { data } = useMemberSummaries({
+    // Staff review expiry after closing, so refresh a few times per day.
+    staleTime: 4 * 60 * 60 * 1000,
+    refetchInterval: 4 * 60 * 60 * 1000,
   });
-  const members = (data as { members?: { id: string; name: string; employeeNo: string; packageName?: string; endDate?: string; computedStatus?: string }[] } | undefined)?.members ?? [];
+  const members = data?.members ?? [];
 
   return useMemo<ExpiringMember[]>(() => {
     const now = Date.now();

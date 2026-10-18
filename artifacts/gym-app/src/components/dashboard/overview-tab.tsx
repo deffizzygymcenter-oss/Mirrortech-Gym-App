@@ -1,4 +1,4 @@
-import { useGetAttendanceStats, useGetMemberStats, useListMembers } from "@workspace/api-client-react";
+import { useGetAttendanceStats, useGetMemberStats } from "@workspace/api-client-react";
 import {
   Activity, Users, UserCheck, AlertTriangle, Clock, ShieldAlert,
   ArrowRight, Banknote, TrendingUp, TrendingDown, Megaphone,
@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useExpiringMembers } from "./expiry-alert-banner";
 import { useMemo } from "react";
+import { useMemberSummaries } from "@/hooks/use-member-summaries";
 
 /* ── helpers ── */
 const PACKAGE_PRICES: Record<string, number> = {
@@ -134,7 +135,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate?: (tab: string)
 
   const { data: attendanceStats } = useGetAttendanceStats();
   const { data: memberStats } = useGetMemberStats();
-  const { data: membersData } = useListMembers({ query: { staleTime: 5 * 60_000 } });
+  const { data: membersData } = useMemberSummaries();
   const expiring7  = useExpiringMembers(7);
   const expiring14 = useExpiringMembers(14);
   const expiring30 = useExpiringMembers(30);

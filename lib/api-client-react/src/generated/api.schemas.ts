@@ -77,6 +77,37 @@ export interface MemberList {
   total: number;
 }
 
+export type MemberSummaryComputedStatus = typeof MemberSummaryComputedStatus[keyof typeof MemberSummaryComputedStatus];
+
+
+export const MemberSummaryComputedStatus = {
+  active: 'active',
+  expired: 'expired',
+} as const;
+
+export interface MemberSummary {
+  id: string;
+  employeeNo: string;
+  name: string;
+  packageName?: string;
+  startDate?: string;
+  endDate?: string;
+  computedStatus: MemberSummaryComputedStatus;
+  /** @nullable */
+  hasFaceEnrolled?: boolean | null;
+  /** @nullable */
+  hasFingerprintEnrolled?: boolean | null;
+  /** @nullable */
+  lastSyncedAt?: string | null;
+  /** @nullable */
+  photoUrl?: string | null;
+}
+
+export interface MemberSummaryList {
+  members: MemberSummary[];
+  total: number;
+}
+
 export interface MemberResult {
   member: Member;
 }
