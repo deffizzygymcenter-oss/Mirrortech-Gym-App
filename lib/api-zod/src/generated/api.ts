@@ -269,6 +269,27 @@ export const GetMemberStatsResponse = zod.object({
 
 
 /**
+ * @summary List compact member summaries for dashboard and enrollment screens
+ */
+export const ListMemberSummariesResponse = zod.object({
+  "members": zod.array(zod.object({
+  "id": zod.string(),
+  "employeeNo": zod.string(),
+  "name": zod.string(),
+  "packageName": zod.string().optional(),
+  "startDate": zod.string().optional(),
+  "endDate": zod.string().optional(),
+  "computedStatus": zod.enum(['active', 'expired']),
+  "hasFaceEnrolled": zod.boolean().nullish(),
+  "hasFingerprintEnrolled": zod.boolean().nullish(),
+  "lastSyncedAt": zod.string().nullish(),
+  "photoUrl": zod.string().nullish()
+})),
+  "total": zod.number().int()
+})
+
+
+/**
  * @summary List expired members
  */
 export const ListExpiredMembersResponse = zod.object({

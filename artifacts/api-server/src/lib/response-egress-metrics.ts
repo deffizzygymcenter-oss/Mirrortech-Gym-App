@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { logger } from "./logger.js";
 
-type MeasuredRoute = "members.list" | "applications.list" | "attendance.list";
+type MeasuredRoute = "members.list" | "members.summary" | "applications.list" | "attendance.list";
 
 export interface ApiResponseMetric {
   metric: "api_response_size";
@@ -15,6 +15,7 @@ export interface ApiResponseMetric {
 
 const measuredRoutes: Record<string, MeasuredRoute> = {
   "GET /api/members": "members.list",
+  "GET /api/members/summary": "members.summary",
   "GET /api/applications": "applications.list",
   "GET /api/attendance": "attendance.list",
 };
