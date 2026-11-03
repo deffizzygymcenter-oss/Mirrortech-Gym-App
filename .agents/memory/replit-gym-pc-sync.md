@@ -58,3 +58,10 @@ The gym PC's `ishield-web` pm2 process runs `node artifacts/gym-app/serve-local.
 - Free alternative without buying a domain: ngrok's free static domain (`*.ngrok-free.app` / `*.ngrok-free.dev`), claimed once from the ngrok dashboard, then used with `ngrok http --domain=<domain> <port>`.
 - `pm2`-spawned processes on Windows run with a different environment/profile context than the interactive shell (confirmed via `pm2 show`'s "Divergent env variables" section) — a `ngrok config add-authtoken` saved from a manual shell run may not be visible to the pm2-spawned process. Fix: `export NGROK_AUTHTOKEN=<token>` in the same shell right before `pm2 start`, so the token is passed via env var instead of relying on the config file location.
 - The ngrok version available via `winget install ngrok.ngrok` can be old and pinned (`winget upgrade` reports "no upgrade found", `ngrok update` refuses in-place upgrades). If ngrok reports an "agent version too old" auth error, download the current build directly from ngrok.com and point `pm2 start` at that binary's full path instead of relying on PATH resolution.
+
+## Member face pushes must use the staff-PC local helper
+For a member-specific push to the gym's local Hikvision terminal, call the member sync endpoint through `localSyncUrl` so the request reaches the front-desk PC helper. The helper's `HIKVISION_LOCAL_MODE` switches configured devices to their LAN `localIp`. Do not send a local-push action to the hosted API, where it may target the cloud/ngrok host instead.
+
+**Why:** The gym PC is the only machine with direct LAN access to the terminal. The hosted API and the front-desk helper share the route shape but target different device addresses.
+
+**How to apply:** Local-push UI actions should use the loopback/same-origin local-sync client, select the saved profile photo explicitly when face enrollment is required, and report when the staff-PC helper cannot be reached.

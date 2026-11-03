@@ -33,18 +33,15 @@ test("terminal face readback uses only the local staff-PC API and does not write
   assert.doesNotMatch(readbackSource, /sync-to-devices|method:\s*"(POST|PUT|DELETE)"/);
 });
 
-test("John’s profile-face push uses only the dedicated staff-PC endpoint", () => {
+test("profile-face push uses the shared staff-PC member-sync endpoint", () => {
   const pushStart = source.indexOf("const handlePushJohnLocalFace = async");
   const pushEnd = source.indexOf("const handleUpload = async", pushStart);
-  assert.notEqual(pushStart, -1, "John-only local face push handler should exist");
+  assert.notEqual(pushStart, -1, "local face push handler should exist");
   assert.notEqual(pushEnd, -1, "local face push handler section should be bounded");
   const pushSource = source.slice(pushStart, pushEnd);
 
-  assert.match(pushSource, /member\.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO/);
-  assert.match(pushSource, /localSyncUrl\("\/local-sync\/john-face\/push"\)/);
-  assert.match(pushSource, /method:\s*"POST"/);
-  assert.match(pushSource, /expectedProfilePhotoUrl:\s*member\.photoUrl/);
-  assert.doesNotMatch(pushSource, /sync-to-devices|\/hik\/devices|\/hik\/members/);
-  assert.match(source, /data-testid="button-push-john-local-face"/);
-  assert.match(source, /192\.168\.0\.118/);
+  assert.match(pushSource, /pushMemberToLocalTerminal\(member\.id,\s*token\)/);
+  assert.match(source, /m\.photoUrl\?\.trim\(\)/);
+  assert.match(source, /data-testid=\{`button-push-local-face-\$\{m\.id\}`\}/);
+  assert.doesNotMatch(pushSource, /JOHN_FACE_READBACK_EMPLOYEE_NO|john-face\/push/);
 });
