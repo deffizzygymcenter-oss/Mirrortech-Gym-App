@@ -10,15 +10,17 @@ const [membersSource, clientSource] = await Promise.all([
   readFile(resolve(here, "../src/lib/local-sync-client.ts"), "utf8"),
 ]);
 
-test("each member card has a local push action with photo-aware availability", () => {
+test("each member card can sync available details with or without a profile photo", () => {
   assert.match(membersSource, /data-testid=\{`button-local-push-\$\{m\.id\}`\}/);
-  assert.match(membersSource, /disabled=\{!m\.photoUrl\?\.trim\(\)/);
-  assert.match(membersSource, /pushMemberToLocalTerminal\(member\.id,\s*token\)/);
+  assert.match(membersSource, /disabled=\{localPushingId === m\.id\}/);
+  assert.match(membersSource, /pushMemberToLocalTerminal\(\s*member\.id,\s*token,\s*Boolean\(member\.photoUrl\?\.trim\(\)\)/);
+  assert.doesNotMatch(membersSource, /if \(!localPushMember\?\.photoUrl\?\.trim\(\)/);
+  assert.match(membersSource, /If no face photo is available,\s*the member details and saved card are still synced/);
   assert.match(membersSource, /Confirm local push/);
 });
 
-test("local member push targets the gym-PC helper and selects the saved profile photo", () => {
+test("local member push targets the gym-PC helper and only forces the saved profile photo when present", () => {
   assert.match(clientSource, /localSyncUrl\(`\/hik\/members\/\$\{encodeURIComponent\(memberId\)\}\/sync-to-devices`\)/);
-  assert.match(clientSource, /facePhotoSource:\s*"member-profile"/);
+  assert.match(clientSource, /useMemberProfilePhoto\s*\?\s*\{\s*facePhotoSource:\s*"member-profile"\s*\}\s*:\s*\{\}/);
   assert.match(clientSource, /result\.success !== true/);
 });

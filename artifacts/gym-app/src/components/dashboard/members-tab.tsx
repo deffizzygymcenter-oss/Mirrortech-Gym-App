@@ -728,17 +728,26 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
     setLocalPushMember(member);
   };
   const handleLocalPush = async () => {
-    if (!localPushMember?.photoUrl?.trim() || localPushingId) return;
+    if (!localPushMember || localPushingId) return;
     const member = localPushMember;
     setLocalPushingId(member.id);
     setLocalPushError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
-      const result = await pushMemberToLocalTerminal(member.id, token);
-      const facePushes = result.results.filter((device) => device.facePush).length;
-      toast.success(
-        `${member.name} synced locally; face pushed to ${facePushes} terminal${facePushes === 1 ? "" : "s"}.`,
+      const result = await pushMemberToLocalTerminal(
+        member.id,
+        token,
+        Boolean(member.photoUrl?.trim()),
       );
+      const userPushes = result.results.filter((device) => device.userPush).length;
+      const cardPushes = result.results.filter((device) => device.cardPush).length;
+      const facePushes = result.results.filter((device) => device.facePush).length;
+      const syncedDetails = [
+        `${userPushes} member record${userPushes === 1 ? "" : "s"}`,
+        ...(cardPushes ? [`${cardPushes} card${cardPushes === 1 ? "" : "s"}`] : []),
+        ...(facePushes ? [`${facePushes} face photo${facePushes === 1 ? "" : "s"}`] : []),
+      ];
+      toast.success(`${member.name} synced locally: ${syncedDetails.join(", ")}.`);
       setLocalPushMember(null);
       refresh();
     } catch (error) {
@@ -1173,13 +1182,13 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
                 variant="outline"
                 className="mt-3 w-full rounded-none border-primary/30 text-primary hover:bg-primary/10 font-mono text-[10px]"
                 onClick={() => confirmLocalPush(m)}
-                disabled={!m.photoUrl?.trim() || localPushingId === m.id}
-                title={m.photoUrl?.trim() ? "Push this member to the configured local terminal" : "A saved profile photo is required"}
+                disabled={localPushingId === m.id}
+                title="Push the available details for this member to the configured local terminal"
                 data-testid={`button-local-push-${m.id}`}
               >
                 {localPushingId === m.id
                   ? <><Loader2 className="mr-1.5 h-3 w-3 animate-spin" />Pushing locally…</>
-                  : <><Wifi className="mr-1.5 h-3 w-3" />Push member and face locally</>}
+                  : <><Wifi className="mr-1.5 h-3 w-3" />{m.photoUrl?.trim() ? "Push member and face locally" : "Push member locally"}</>}
               </Button>
             </div>
           ))}
@@ -1242,7 +1251,8 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
           <div className="space-y-3">
             <p className="font-mono text-xs text-muted-foreground">
               This action requires the gym staff PC and its local sync helper. It updates the member on the configured
-              LAN terminal, sends the saved card if present, and pushes the saved profile photo. It does not use cloud terminals.
+              LAN terminal, sends the saved card if present, and pushes an available face photo. If no face photo is available,
+              the member details and saved card are still synced. It does not use cloud terminals.
             </p>
             {localPushMember?.photoUrl && (
               <img
@@ -1268,7 +1278,7 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
             </Button>
             <Button
               onClick={() => void handleLocalPush()}
-              disabled={!localPushMember?.photoUrl?.trim() || !!localPushingId}
+              disabled={!localPushMember || !!localPushingId}
               className="font-mono text-xs"
               data-testid="button-confirm-member-local-push"
             >

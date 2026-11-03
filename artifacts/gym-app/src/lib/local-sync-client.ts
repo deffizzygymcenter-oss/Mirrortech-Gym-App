@@ -27,6 +27,7 @@ export interface LocalMemberSyncResult {
 export async function pushMemberToLocalTerminal(
   memberId: string,
   token: string | null,
+  useMemberProfilePhoto: boolean,
 ): Promise<LocalMemberSyncResult> {
   let response: Response;
   try {
@@ -38,7 +39,9 @@ export async function pushMemberToLocalTerminal(
         "Content-Type": "application/json",
         ...localSyncAuthHeaders(token),
       },
-      body: JSON.stringify({ facePhotoSource: "member-profile" }),
+      body: JSON.stringify(
+        useMemberProfilePhoto ? { facePhotoSource: "member-profile" } : {},
+      ),
       },
     );
   } catch (error) {

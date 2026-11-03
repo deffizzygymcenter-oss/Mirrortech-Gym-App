@@ -239,7 +239,7 @@ export default function FaceTab() {
     setJohnLocalFacePushError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
-      const result = await pushMemberToLocalTerminal(member.id, token);
+      const result = await pushMemberToLocalTerminal(member.id, token, true);
       const facePushes = result.results.filter((device) => device.facePush).length;
       toast.success(
         `${member.name} synced locally; face pushed to ${facePushes} terminal${facePushes === 1 ? "" : "s"}.`,
