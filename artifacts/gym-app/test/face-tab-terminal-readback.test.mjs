@@ -40,7 +40,7 @@ test("profile-face push uses the shared staff-PC member-sync endpoint", () => {
   assert.notEqual(pushEnd, -1, "local face push handler section should be bounded");
   const pushSource = source.slice(pushStart, pushEnd);
 
-  assert.match(pushSource, /pushMemberToLocalTerminal\(member\.id,\s*token\)/);
+  assert.match(pushSource, /pushMemberToLocalTerminal\(member\.id,\s*token,\s*true\)/);
   assert.match(source, /m\.photoUrl\?\.trim\(\)/);
   assert.match(source, /data-testid=\{`button-push-local-face-\$\{m\.id\}`\}/);
   assert.doesNotMatch(pushSource, /JOHN_FACE_READBACK_EMPLOYEE_NO|john-face\/push/);

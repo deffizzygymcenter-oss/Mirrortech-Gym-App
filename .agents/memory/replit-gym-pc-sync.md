@@ -65,3 +65,10 @@ For a member-specific push to the gym's local Hikvision terminal, call the membe
 **Why:** The gym PC is the only machine with direct LAN access to the terminal. The hosted API and the front-desk helper share the route shape but target different device addresses.
 
 **How to apply:** Local-push UI actions should use the loopback/same-origin local-sync client, select the saved profile photo explicitly when face enrollment is required, and report when the staff-PC helper cannot be reached.
+
+## Member sync with optional face data
+Member local sync must send whatever terminal-supported member details are available, including a saved card, even when no profile photo exists. Face upload is optional and should only be requested when a saved profile photo is available; the server may still use a cached face image if one exists.
+
+**Why:** Staff need to provision members at the terminal before or without taking a profile photo. Blocking the whole member sync because face data is missing prevents access setup unnecessarily.
+
+**How to apply:** Keep member/card sync independent of photo availability. Do not mark a face push as requested when there is no member profile photo, and report only details that were actually pushed.
