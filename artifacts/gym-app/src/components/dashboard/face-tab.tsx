@@ -16,7 +16,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import WebcamCapture from "./webcam-capture";
-import { localSyncAuthHeaders, localSyncUrl } from "@/lib/local-sync-client";
+import {
+  localSyncAuthHeaders,
+  localSyncUrl,
+  pushMemberToLocalTerminal,
+} from "@/lib/local-sync-client";
 
 const JOHN_FACE_READBACK_EMPLOYEE_NO = "MBR15769";
 
@@ -213,7 +217,7 @@ export default function FaceTab() {
   };
 
   const handleOpenJohnLocalFacePush = (member: Member) => {
-    if (member.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO) return;
+    if (!member.photoUrl?.trim()) return;
     setJohnLocalFaceMember(member);
     setJohnLocalFacePreviewLoaded(false);
     setJohnLocalFacePreviewError(null);
@@ -224,7 +228,6 @@ export default function FaceTab() {
     const member = johnLocalFaceMember;
     if (
       !member ||
-      member.employeeNo !== JOHN_FACE_READBACK_EMPLOYEE_NO ||
       !member.photoUrl?.trim() ||
       !johnLocalFacePreviewLoaded ||
       johnLocalFacePushing
@@ -236,25 +239,13 @@ export default function FaceTab() {
     setJohnLocalFacePushError(null);
     try {
       const token = localStorage.getItem("deffizzy_token");
-      const response = await fetch(localSyncUrl("/local-sync/john-face/push"), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...localSyncAuthHeaders(token),
-        },
-        body: JSON.stringify({ expectedProfilePhotoUrl: member.photoUrl }),
-      });
-      const data = (await response.json().catch(() => ({}))) as {
-        success?: boolean;
-        error?: string;
-        terminalHost?: string;
-      };
-      if (!response.ok || data.success !== true) {
-        throw new Error(data.error || `Local face push failed (${response.status}).`);
-      }
-
-      toast.success(`John’s profile face was pushed to ${data.terminalHost || "the local terminal"}.`);
+      const result = await pushMemberToLocalTerminal(member.id, token);
+      const facePushes = result.results.filter((device) => device.facePush).length;
+      toast.success(
+        `${member.name} synced locally; face pushed to ${facePushes} terminal${facePushes === 1 ? "" : "s"}.`,
+      );
       setJohnLocalFaceMember(null);
+      refresh();
     } catch (error) {
       const message = (error as Error).message;
       setJohnLocalFacePushError(message);
@@ -518,17 +509,19 @@ export default function FaceTab() {
                   )}
                 </div>
 
-                {m.employeeNo === JOHN_FACE_READBACK_EMPLOYEE_NO && (
-                  <div className="space-y-2">
+                <div className="space-y-2">
+                  {m.photoUrl?.trim() && (
                     <Button
                       size="sm"
                       onClick={() => handleOpenJohnLocalFacePush(m)}
                       className="w-full h-8 rounded-sm font-mono text-[10px] bg-primary/10 border border-primary/40 text-primary hover:bg-primary/20 gap-1.5"
-                      data-testid="button-push-john-local-face"
+                      data-testid={`button-push-local-face-${m.id}`}
                     >
                       <Send className="h-3.5 w-3.5" />
-                      Push profile face to staff terminal
+                      Push member and face locally
                     </Button>
+                  )}
+                  {m.employeeNo === JOHN_FACE_READBACK_EMPLOYEE_NO && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -539,8 +532,8 @@ export default function FaceTab() {
                       <Eye className="h-3.5 w-3.5" />
                       View terminal face (read-only)
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             );
           })}
@@ -693,15 +686,14 @@ export default function FaceTab() {
           <DialogHeader>
             <DialogTitle className="font-display font-bold text-lg tracking-wider text-primary flex items-center gap-2">
               <Send className="h-4 w-4" />
-              Push John’s profile face
+              Push {johnLocalFaceMember?.name ?? "member"} locally
             </DialogTitle>
           </DialogHeader>
 
           <div className="space-y-4">
             <p className="font-mono text-xs text-muted-foreground">
-              Review the saved profile photo below. Confirming sends only John’s face photo from this staff PC
-              to the local terminal at 192.168.0.118. It does not change the member record, create or update
-              his terminal user/card, or push any other member.
+              Confirming uses this staff PC’s local sync helper to update this member on the configured LAN terminal.
+              It also sends the saved card, if present, and pushes the saved profile photo. It does not use cloud terminals.
             </p>
 
             {johnLocalFaceMember?.photoUrl?.trim() ? (
@@ -722,7 +714,7 @@ export default function FaceTab() {
               </div>
             ) : (
               <div className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive">
-                No saved profile photo is available for John. No face was pushed.
+                No saved profile photo is available. No face was pushed.
               </div>
             )}
 
@@ -759,12 +751,12 @@ export default function FaceTab() {
                 !!johnLocalFacePreviewError
               }
               className="font-mono text-xs"
-              data-testid="button-confirm-push-john-local-face"
+              data-testid="button-confirm-push-local-face"
             >
               {johnLocalFacePushing ? (
                 <><RefreshCw className="mr-2 h-3.5 w-3.5 animate-spin" />Pushing…</>
               ) : (
-                "Push face to local terminal"
+                "Push member and face locally"
               )}
             </Button>
           </DialogFooter>

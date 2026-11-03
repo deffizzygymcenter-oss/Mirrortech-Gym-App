@@ -47,6 +47,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MemberHistorySheet, type HistoryTarget } from "@/components/dashboard/member-history-sheet";
 import CredentialEnrollmentDialog from "@/components/dashboard/credential-enrollment-dialog";
 import { RenewDialog } from "@/components/dashboard/renewal-dialog";
+import { pushMemberToLocalTerminal } from "@/lib/local-sync-client";
+import { toast } from "sonner";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -684,6 +686,9 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
   const [renewOpen, setRenewOpen] = useState(false);
   const [deleteAllOpen, setDeleteAllOpen] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
+  const [localPushMember, setLocalPushMember] = useState<Member | null>(null);
+  const [localPushError, setLocalPushError] = useState<string | null>(null);
+  const [localPushingId, setLocalPushingId] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
   const {
@@ -718,6 +723,30 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: getListMembersQueryKey() });
+  const confirmLocalPush = (member: Member) => {
+    setLocalPushError(null);
+    setLocalPushMember(member);
+  };
+  const handleLocalPush = async () => {
+    if (!localPushMember?.photoUrl?.trim() || localPushingId) return;
+    const member = localPushMember;
+    setLocalPushingId(member.id);
+    setLocalPushError(null);
+    try {
+      const token = localStorage.getItem("deffizzy_token");
+      const result = await pushMemberToLocalTerminal(member.id, token);
+      const facePushes = result.results.filter((device) => device.facePush).length;
+      toast.success(
+        `${member.name} synced locally; face pushed to ${facePushes} terminal${facePushes === 1 ? "" : "s"}.`,
+      );
+      setLocalPushMember(null);
+      refresh();
+    } catch (error) {
+      setLocalPushError((error as Error).message);
+    } finally {
+      setLocalPushingId(null);
+    }
+  };
   const retryMembers = () => { void refetchMembers(); };
   const membersLoadErrorMessage =
     membersLoadError instanceof Error && membersLoadError.message
@@ -1138,6 +1167,20 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
                   )}
                 </div>
               </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-3 w-full rounded-none border-primary/30 text-primary hover:bg-primary/10 font-mono text-[10px]"
+                onClick={() => confirmLocalPush(m)}
+                disabled={!m.photoUrl?.trim() || localPushingId === m.id}
+                title={m.photoUrl?.trim() ? "Push this member to the configured local terminal" : "A saved profile photo is required"}
+                data-testid={`button-local-push-${m.id}`}
+              >
+                {localPushingId === m.id
+                  ? <><Loader2 className="mr-1.5 h-3 w-3 animate-spin" />Pushing locally…</>
+                  : <><Wifi className="mr-1.5 h-3 w-3" />Push member and face locally</>}
+              </Button>
             </div>
           ))}
         </div>
@@ -1179,6 +1222,63 @@ export default function MembersTab({ readOnly = false, phoneOnlyEdit = false }: 
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
       />
+
+      <Dialog
+        open={!!localPushMember}
+        onOpenChange={(open) => {
+          if (!open && !localPushingId) {
+            setLocalPushMember(null);
+            setLocalPushError(null);
+          }
+        }}
+      >
+        <DialogContent className="bg-card border border-primary/40 text-foreground max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display font-bold text-lg tracking-wider text-primary flex items-center gap-2">
+              <Wifi className="h-4 w-4" />
+              Push {localPushMember?.name ?? "member"} locally?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="font-mono text-xs text-muted-foreground">
+              This action requires the gym staff PC and its local sync helper. It updates the member on the configured
+              LAN terminal, sends the saved card if present, and pushes the saved profile photo. It does not use cloud terminals.
+            </p>
+            {localPushMember?.photoUrl && (
+              <img
+                src={localPushMember.photoUrl}
+                alt={`Saved profile photo for ${localPushMember.name}`}
+                className="mx-auto max-h-48 rounded-sm object-contain"
+              />
+            )}
+            {localPushError && (
+              <p role="alert" className="rounded-sm border border-destructive/30 bg-destructive/5 p-3 font-mono text-xs text-destructive">
+                {localPushError}
+              </p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setLocalPushMember(null)}
+              disabled={!!localPushingId}
+              className="font-mono text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void handleLocalPush()}
+              disabled={!localPushMember?.photoUrl?.trim() || !!localPushingId}
+              className="font-mono text-xs"
+              data-testid="button-confirm-member-local-push"
+            >
+              {localPushingId
+                ? <><Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />Pushing…</>
+                : "Confirm local push"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
