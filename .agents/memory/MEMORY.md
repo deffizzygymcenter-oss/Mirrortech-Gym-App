@@ -1,6 +1,6 @@
 - [Hikvision tunnel config](hikvision-tunnel-config.md) — device must use ngrok domain (not local IP); tunnel-config.json on gym PC forwards ngrok → 192.168.0.118:80.
 - [Production PostgreSQL provider](neon-db-migration.md) — production fully moved from Neon to Supabase; code still uses provider-neutral Drizzle and DATABASE_URL.
-- [Email & notifications](email-notifications.md) — nodemailer + Brevo SMTP for email; Arkesel SMS (ARKESEL_API_KEY) replaces WhatsApp entirely; smsSenderId stored in whatsapp_template_name DB column; birthday + payment configs in JSON files.
+- [Email & notifications](email-notifications.md) — Resend email and Arkesel SMS; a successful test SMS does not rule out recipient-specific failures in bulk sends.
 - [Replit workspace vs. gym PC sync](replit-gym-pc-sync.md) — gym PC (C:\ishield) is unreachable from this sandbox; changes must be handed off as PowerShell patch scripts.
 - [Gym PC local setup constraints](gym-pc-local-setup.md) — PM2 service; start-api-win.mjs must read from .env.gym; frontend built locally with VITE_API_URL=http://localhost:8080; ngrok → 192.168.0.118:80.
 - [Cloudinary raw/PDF delivery](cloudinary-raw-pdf-delivery.md) — plain secure_url for raw-resource uploads (PDFs) 401s/404s; must generate a signed private_download_url instead.

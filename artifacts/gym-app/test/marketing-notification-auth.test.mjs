@@ -31,4 +31,6 @@ test("Marketing notification reads use staff auth and reject unauthorized respon
   assert.match(source, /Bulk send returned a non-JSON response/);
   assert.match(source, /memberCount === null \|\| memberCount === 0/);
   assert.match(source, /Could not load audience count/);
+  assert.match(source, /entry\.error \|\| entry\.waError/);
+  assert.match(source, /Reason:/);
 });
