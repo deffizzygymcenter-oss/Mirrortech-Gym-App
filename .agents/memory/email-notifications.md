@@ -1,6 +1,6 @@
 ---
 name: Email & notifications
-description: How email sending and WhatsApp notifications work in iSHIELD
+description: Email, Arkesel SMS, and delivery-log behavior in iSHIELD
 ---
 
 ## Email: Resend SDK (not SMTP/nodemailer)
@@ -13,20 +13,19 @@ description: How email sending and WhatsApp notifications work in iSHIELD
 
 **Why:** Resend has a cleaner SDK, better deliverability, and 3,000 free emails/month vs SMTP setup friction.
 
-## WhatsApp: wa.me links (zero cost, zero API)
-- Built into MarketingTab `WhatsAppPanel` component — frontend only, no backend involvement
-- Ghana phone normalisation: numbers starting with `0` → prefixed with `233`
-- Link format: `https://wa.me/<number>?text=<encoded message>`
-- Per-member "Edit Msg" textarea lets staff customise before clicking
+## SMS: Arkesel
+- Sent through Arkesel API v2 using `ARKESEL_API_KEY`.
+- Ghana local numbers beginning with `0` are normalized to the `233` country prefix.
+- A successful test SMS verifies one request/recipient; it does not guarantee bulk recipients are valid or accepted.
+- Bulk results are recorded per recipient. A `failed` status must be investigated using the provider error, not the channel's configured/connected indicator.
 
-**Why:** Free, no API registration, works immediately. Staff clicks "Open WA" and just hits send in WhatsApp Web/App.
+**Why:** Provider configuration and recipient delivery are separate checks; always expose and inspect per-recipient errors before retrying a bulk send.
 
 ## Notification logs
-- Table: `notification_logs` in Neon (lib/db/src/schema/notification_logs.ts)
-- Written by `appendLog()` in scheduler.ts (async, non-fatal on failure)
-- Read by GET /api/notifications/log (desc sentAt, limit 500)
+- Stored in the provider-neutral `notification_logs` table.
+- Marketing sends append a per-recipient entry including status and provider error.
+- Read by GET `/api/notifications/log` (newest first, max 500).
+- Legacy `waError` is also used to store SMS error text.
 
 ## Scheduler
-- Config stored in data/schedule-config.json (intentionally stays as file — singleton)
-- Sends email only (WhatsApp removed from scheduler; handled manually via links)
-- Channels default changed from ["email","whatsapp"] to ["email"]
+- Birthday and payment notification configurations are file-backed; marketing logs are persisted in the database.

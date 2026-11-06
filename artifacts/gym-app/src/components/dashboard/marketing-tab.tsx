@@ -2279,9 +2279,16 @@ export default function MarketingTab() {
                   <div key={entry.id} className="flex items-start gap-3 px-4 py-2.5">
                     <div className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${entry.status === "ok" ? "bg-primary" : entry.status === "partial" ? "bg-amber-400" : "bg-destructive"}`} />
                     <div className="flex-1 min-w-0">
-                      <span className="font-mono text-xs text-foreground">{entry.memberName}</span>
-                      <span className="font-mono text-[10px] text-muted-foreground ml-2">via {entry.channels.join(" + ")}</span>
-                      {entry.notificationType && <span className="font-mono text-[9px] text-muted-foreground/60 ml-2">[{entry.notificationType}]</span>}
+                      <div className="flex flex-wrap items-center gap-x-2">
+                        <span className="font-mono text-xs text-foreground">{entry.memberName}</span>
+                        <span className="font-mono text-[10px] text-muted-foreground">via {entry.channels.join(" + ")}</span>
+                        {entry.notificationType && <span className="font-mono text-[9px] text-muted-foreground/60">[{entry.notificationType}]</span>}
+                      </div>
+                      {(entry.status === "failed" || entry.status === "partial") && (entry.error || entry.waError) && (
+                        <p className="mt-1 font-mono text-[10px] text-destructive break-words" title={entry.error || entry.waError}>
+                          {`Reason: ${(entry.error || entry.waError || "").slice(0, 240)}`}
+                        </p>
+                      )}
                     </div>
                     <span className="font-mono text-[10px] text-muted-foreground flex-shrink-0">
                       {new Date(entry.sentAt).toLocaleString("en-GH", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
