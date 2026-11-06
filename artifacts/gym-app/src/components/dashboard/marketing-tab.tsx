@@ -240,6 +240,13 @@ function authHeader(): Record<string, string> {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
+function staffGet(url: string): Promise<Response> {
+  return fetch(url, { headers: authHeader() }).then((response) => {
+    if (!response.ok) throw new Error(`Request failed (${response.status})`);
+    return response;
+  });
+}
+
 /* ── Channel toggle pill ─────────────────────────────────────────────────── */
 
 function ChannelPills({
@@ -514,7 +521,7 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
   const [showBdPreview, setShowBdPreview] = useState(false);;
 
   function fetchConfig() {
-    fetch("/api/notifications/birthday/schedule")
+    staffGet("/api/notifications/birthday/schedule")
       .then((r) => r.json())
       .then((d: { config: BirthdayConfig; nextRun: string | null }) => { setBdConfig(d.config); setNextRun(d.nextRun); })
       .catch(() => {});
@@ -522,7 +529,7 @@ function BirthdaySection({ config: sysConfig }: { config: Config | null }) {
 
   function fetchBirthdays() {
     setLoadingBd(true);
-    fetch("/api/notifications/birthdays?days=30")
+    staffGet("/api/notifications/birthdays?days=30")
       .then((r) => r.json())
       .then((d: { birthdays: BirthdayMember[] }) => setBirthdays(d.birthdays ?? []))
       .catch(() => {})
@@ -811,7 +818,7 @@ function PaymentSection({ config: sysConfig }: { config: Config | null }) {
   const [showPayPreview, setShowPayPreview] = useState(false);
 
   useEffect(() => {
-    fetch("/api/notifications/payment/config")
+    staffGet("/api/notifications/payment/config")
       .then((r) => r.json())
       .then((d: { config: PaymentConfig }) => setPayConfig(d.config))
       .catch(() => {});
@@ -924,6 +931,7 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
   const [tab, setTab] = useState<"expiring" | "expired">("expiring");
   const [members, setMembers] = useState<ExpiringMember[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState(DEFAULT_EXPIRY_MSG);
   const [subject, setSubject] = useState(DEFAULT_EXPIRY_SUBJECT);
@@ -943,17 +951,22 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
 
   function fetchMembers() {
     setLoading(true);
+    setLoadError(null);
     const url = tab === "expiring" ? `/api/notifications/expiring?days=${days}` : `/api/notifications/expired`;
-    fetch(url)
+    staffGet(url)
       .then((r) => r.json())
       .then((d: { expiring?: ExpiringMember[]; expired?: ExpiringMember[] }) => {
         setMembers(d.expiring ?? d.expired ?? []); setSelectedIds(new Set()); setResults(null);
       })
-      .catch(() => {}).finally(() => setLoading(false));
+      .catch((error) => {
+        setMembers([]);
+        setLoadError(error instanceof Error ? error.message : "Unknown request error");
+      })
+      .finally(() => setLoading(false));
   }
 
   function fetchSchedule() {
-    fetch("/api/notifications/schedule")
+    staffGet("/api/notifications/schedule")
       .then((r) => r.json())
       .then((d: { config: ScheduleConfig; nextRun: string | null }) => {
         setSchedule(d.config);
@@ -1088,6 +1101,10 @@ function ExpirySection({ config: sysConfig }: { config: Config | null }) {
             <ScrollArea className="h-64 border border-border rounded-sm bg-background">
               {loading ? (
                 <div className="flex items-center justify-center h-full"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
+              ) : loadError ? (
+                <div role="alert" className="flex flex-col items-center justify-center h-full gap-2 p-6 text-center">
+                  <span className="text-xs font-mono text-destructive">Could not load memberships ({loadError}). Refresh and try again.</span>
+                </div>
               ) : members.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full gap-3 p-6 text-center">
                   <Users className="h-8 w-8 text-muted-foreground/20" />
@@ -1332,7 +1349,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
 
   // Load saved template from schedule config on mount
   useEffect(() => {
-    fetch("/api/notifications/schedule")
+    staffGet("/api/notifications/schedule")
       .then((r) => r.json())
       .then((d: { config: ScheduleConfig }) => {
         if (!scheduleInitialized.current) {
@@ -1349,7 +1366,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
     setSaving(true);
     try {
       // Fetch current config, merge updates, push back
-      const r = await fetch("/api/notifications/schedule");
+      const r = await staffGet("/api/notifications/schedule");
       const d = (await r.json()) as { config: ScheduleConfig };
       const merged = { ...d.config, ...updates };
       await fetch("/api/notifications/schedule", {
@@ -1362,7 +1379,7 @@ function ReminderSection({ config: sysConfig }: { config: Config | null }) {
 
   function fetchExpiring() {
     setLoading(true);
-    fetch(`/api/notifications/expiring?days=${days}`)
+    staffGet(`/api/notifications/expiring?days=${days}`)
       .then((r) => r.json())
       .then((d: { expiring?: ExpiringMember[] }) => { setMembers(d.expiring ?? []); setSelectedIds(new Set()); setResults(null); })
       .catch(() => {}).finally(() => setLoading(false));
@@ -2136,11 +2153,8 @@ export default function MarketingTab() {
   const [bulkAudience, setBulkAudience]     = useState<BulkAudience>("active");
 
   function fetchConfig() {
-    fetch("/api/notifications/config", { headers: authHeader() })
-      .then((r) => {
-        if (!r.ok) throw new Error(`Request failed (${r.status})`);
-        return r.json();
-      })
+    staffGet("/api/notifications/config")
+      .then((r) => r.json())
       .then((d: Config) => {
         setConfig(d);
         setConfigError(null);
@@ -2152,11 +2166,8 @@ export default function MarketingTab() {
   }
 
   function fetchLog() {
-    fetch("/api/notifications/log", { headers: authHeader() })
-      .then((r) => {
-        if (!r.ok) throw new Error(`Request failed (${r.status})`);
-        return r.json();
-      })
+    staffGet("/api/notifications/log")
+      .then((r) => r.json())
       .then((d: { log?: NotifLog[] }) => setLog(d.log ?? []))
       .catch(() => setLog([]));
   }

@@ -7,15 +7,22 @@ const source = readFileSync(
   "utf8",
 );
 
-test("Marketing config and send-log reads use staff authentication", () => {
-  assert.match(
-    source,
-    /fetch\("\/api\/notifications\/config", \{ headers: authHeader\(\) \}\)/,
-  );
-  assert.match(
-    source,
-    /fetch\("\/api\/notifications\/log", \{ headers: authHeader\(\) \}\)/,
-  );
-  assert.match(source, /Could not load messaging configuration/);
-  assert.match(source, /if \(!r\.ok\) throw new Error\(`Request failed \(\$\{r\.status\}\)`\)/);
+test("Marketing notification reads use staff auth and reject unauthorized responses", () => {
+  assert.match(source, /function staffGet\(url: string\): Promise<Response>/);
+  assert.match(source, /fetch\(url, \{ headers: authHeader\(\) \}\)/);
+  assert.match(source, /if \(!response\.ok\) throw new Error\(`Request failed \(\$\{response\.status\}\)`\)/);
+
+  for (const endpoint of [
+    "/api/notifications/birthday/schedule",
+    "/api/notifications/birthdays?days=30",
+    "/api/notifications/payment/config",
+    "/api/notifications/schedule",
+    "/api/notifications/config",
+    "/api/notifications/log",
+  ]) {
+    assert.ok(source.includes(`staffGet("${endpoint}")`), `${endpoint} should use staffGet`);
+  }
+  assert.match(source, /staffGet\(url\)/);
+  assert.match(source, /staffGet\(`\/api\/notifications\/expiring\?days=\$\{days\}`\)/);
+  assert.match(source, /Could not load memberships/);
 });
