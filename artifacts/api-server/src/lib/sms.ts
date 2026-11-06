@@ -1,3 +1,8 @@
+import {
+  ARKESEL_UNICODE_SMS_MAX_CHARACTERS,
+  isArkeselUnicodeSms,
+} from "@workspace/api-zod";
+
 /**
  * Arkesel Bulk SMS gateway — Ghana
  * Docs: https://developers.arkesel.com
@@ -53,6 +58,7 @@ export async function sendSms(
   sender = process.env.ARKESEL_SENDER_ID || "Deffizzy",
   idempotencyKey?: string,
 ): Promise<SmsResult> {
+  const smsText = message.trim();
   if (!outboundMessagesEnabled()) {
     return { ok: false, error: "Outbound SMS is disabled in this environment" };
   }
@@ -65,6 +71,15 @@ export async function sendSms(
   if (!recipient) {
     return { ok: false, error: "No phone number provided" };
   }
+  if (
+    isArkeselUnicodeSms(smsText) &&
+    smsText.length > ARKESEL_UNICODE_SMS_MAX_CHARACTERS
+  ) {
+    return {
+      ok: false,
+      error: `Unicode message length is ${smsText.length}; Arkesel allows up to ${ARKESEL_UNICODE_SMS_MAX_CHARACTERS} characters.`,
+    };
+  }
 
   try {
     const res = await fetch(ARKESEL_API, {
@@ -76,7 +91,7 @@ export async function sendSms(
       },
       body: JSON.stringify({
         sender,
-        message,
+        message: smsText,
         recipients: [recipient],
       }),
     });

@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
+import {
+  ARKESEL_UNICODE_SMS_MAX_CHARACTERS,
+  isArkeselUnicodeSms,
+} from "@workspace/api-zod";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
@@ -1719,10 +1723,19 @@ function BulkPromoSection({
       (s, [k, v]) => s.replace(new RegExp(k.replace(/[{}]/g, "\\$&"), "gi"), v),
       tpl,
     );
+  const sampleSmsLength = preview(message).trim().length;
+  const sampleSmsIsUnicode = isArkeselUnicodeSms(preview(message).trim());
+  const sampleSmsTooLong = channels.includes("sms") &&
+    sampleSmsIsUnicode &&
+    sampleSmsLength > ARKESEL_UNICODE_SMS_MAX_CHARACTERS;
 
   async function handleSend() {
     if (!channels.length) { setError("Select at least one channel."); return; }
     if (!message.trim())  { setError("Message body is required."); return; }
+    if (sampleSmsTooLong) {
+      setError(`The sample SMS is ${sampleSmsLength} characters. Shorten it to ${ARKESEL_UNICODE_SMS_MAX_CHARACTERS} or fewer before sending.`);
+      return;
+    }
     if (memberCount === null || memberCount === 0) {
       setError(memberCountError
         ? `Could not verify the audience size (${memberCountError}). Refresh before sending.`
@@ -1831,6 +1844,16 @@ function BulkPromoSection({
               placeholder="Write your message here…"
               className="bg-background border-border font-mono text-sm focus-visible:border-primary resize-none"
             />
+            {channels.includes("sms") && (
+              <p className={`text-[10px] font-mono ${sampleSmsTooLong ? "text-destructive" : "text-muted-foreground"}`}>
+                {sampleSmsIsUnicode
+                  ? `Unicode sample: ${sampleSmsLength}/${ARKESEL_UNICODE_SMS_MAX_CHARACTERS} characters.`
+                  : `GSM sample: ${sampleSmsLength} characters.`}
+                {sampleSmsTooLong
+                  ? " Shorten it before sending."
+                  : " Personalized names and package names may increase the final length."}
+              </p>
+            )}
             {/* Token pills */}
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               <span className="text-[10px] font-mono text-muted-foreground self-center">Insert:</span>
@@ -2058,7 +2081,7 @@ function BulkPromoSection({
         <div className="flex justify-end">
           <Button
             onClick={() => { setError(null); setConfirming(true); }}
-            disabled={sending || !channels.length || !message.trim() || memberCount === null || memberCount === 0}
+            disabled={sending || !channels.length || !message.trim() || memberCount === null || memberCount === 0 || sampleSmsTooLong}
             className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40 gap-2"
           >
             <Send className="h-3.5 w-3.5" />
@@ -2086,7 +2109,7 @@ function BulkPromoSection({
               className="rounded-none border-border font-mono text-xs text-muted-foreground">
               Cancel
             </Button>
-            <Button onClick={() => void handleSend()} disabled={sending}
+            <Button onClick={() => void handleSend()} disabled={sending || sampleSmsTooLong}
               className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs gap-2 disabled:opacity-40">
               {sending ? <><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Sending…</> : <><Send className="h-3.5 w-3.5" /> Confirm & Send</>}
             </Button>

@@ -33,4 +33,6 @@ test("Marketing notification reads use staff auth and reject unauthorized respon
   assert.match(source, /Could not load audience count/);
   assert.match(source, /entry\.error \|\| entry\.waError/);
   assert.match(source, /Reason:/);
+  assert.match(source, /ARKESEL_UNICODE_SMS_MAX_CHARACTERS/);
+  assert.match(source, /sampleSmsTooLong/);
 });
