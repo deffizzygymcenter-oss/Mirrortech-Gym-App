@@ -2124,6 +2124,7 @@ function SectionIcon({ name, className }: { name: string; className?: string }) 
 export default function MarketingTab() {
   const [section, setSection] = useState<Section>("expiry");
   const [config, setConfig] = useState<Config | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
   const [log, setLog] = useState<NotifLog[]>([]);
   const [showLog, setShowLog] = useState(false);
 
@@ -2135,13 +2136,29 @@ export default function MarketingTab() {
   const [bulkAudience, setBulkAudience]     = useState<BulkAudience>("active");
 
   function fetchConfig() {
-    fetch("/api/notifications/config")
-      .then((r) => r.json()).then((d: Config) => setConfig(d)).catch(() => {});
+    fetch("/api/notifications/config", { headers: authHeader() })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Request failed (${r.status})`);
+        return r.json();
+      })
+      .then((d: Config) => {
+        setConfig(d);
+        setConfigError(null);
+      })
+      .catch((error) => {
+        setConfig(null);
+        setConfigError(error instanceof Error ? error.message : "Unknown request error");
+      });
   }
 
   function fetchLog() {
-    fetch("/api/notifications/log")
-      .then((r) => r.json()).then((d: { log?: NotifLog[] }) => setLog(d.log ?? [])).catch(() => {});
+    fetch("/api/notifications/log", { headers: authHeader() })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Request failed (${r.status})`);
+        return r.json();
+      })
+      .then((d: { log?: NotifLog[] }) => setLog(d.log ?? []))
+      .catch(() => setLog([]));
   }
 
   useEffect(() => { fetchConfig(); fetchLog(); }, []);
@@ -2166,6 +2183,11 @@ export default function MarketingTab() {
 
       {/* Channel status */}
       <ConfigBar config={config} onRefresh={fetchConfig} />
+      {configError && (
+        <div role="alert" className="border border-destructive/40 bg-destructive/5 px-3 py-2 font-mono text-xs text-destructive">
+          Could not load messaging configuration: {configError}. Refresh the page and sign in again if this continues.
+        </div>
+      )}
 
       {/* Section nav */}
       <div className="flex gap-2 flex-wrap">
