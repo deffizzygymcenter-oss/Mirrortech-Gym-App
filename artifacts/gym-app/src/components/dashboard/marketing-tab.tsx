@@ -1601,6 +1601,7 @@ function BulkPromoSection({
   audience: BulkAudience; setAudience: (v: BulkAudience) => void;
 }) {
   const [memberCount, setMemberCount] = useState<number | null>(null);
+  const [memberCountError, setMemberCountError] = useState<string | null>(null);
   const [sending, setSending]         = useState(false);
   const [results, setResults]         = useState<BulkResult[] | null>(null);
   const [error, setError]             = useState<string | null>(null);
@@ -1616,7 +1617,7 @@ function BulkPromoSection({
   const [schedRunResult, setSchedRunResult] = useState<{ sent: number; failed: number } | null>(null);
 
   function fetchPromoSchedule() {
-    fetch("/api/marketing/promo-schedule")
+    staffGet("/api/marketing/promo-schedule")
       .then((r) => r.json())
       .then((d: { config: PromoScheduleConfig; nextRun: string | null }) => {
         setPromoSchedule(d.config);
@@ -1657,19 +1658,23 @@ function BulkPromoSection({
   // Fetch audience count whenever audience filter changes
   useEffect(() => {
     setMemberCount(null);
-    fetch(`/api/members`)
+    setMemberCountError(null);
+    staffGet("/api/members/summary")
       .then((r) => r.json())
-      .then((data: { members?: { endDate?: string | null }[] } | { endDate?: string | null }[]) => {
-        const list: { endDate?: string | null }[] = Array.isArray(data) ? data : (data.members ?? []);
+      .then((data: { members?: { endDate?: string | null }[]; total?: number }) => {
+        const list = data.members ?? [];
         const today = new Date().toISOString().slice(0, 10);
         const filtered = list.filter((m) => {
           if (audience === "active")  return m.endDate ? m.endDate >= today : true;
           if (audience === "expired") return m.endDate ? m.endDate < today : false;
           return true;
         });
-        setMemberCount(filtered.length);
+        setMemberCount(audience === "all" ? data.total ?? list.length : filtered.length);
       })
-      .catch(() => {});
+      .catch((requestError) => {
+        setMemberCount(null);
+        setMemberCountError(requestError instanceof Error ? requestError.message : "Unknown request error");
+      });
   }, [audience]);
 
   function applyTemplate(id: string) {
@@ -1718,6 +1723,12 @@ function BulkPromoSection({
   async function handleSend() {
     if (!channels.length) { setError("Select at least one channel."); return; }
     if (!message.trim())  { setError("Message body is required."); return; }
+    if (memberCount === null || memberCount === 0) {
+      setError(memberCountError
+        ? `Could not verify the audience size (${memberCountError}). Refresh before sending.`
+        : "There are no verified recipients. Refresh the audience count before sending.");
+      return;
+    }
     setConfirming(false);
     setSending(true);
     setError(null);
@@ -1728,7 +1739,16 @@ function BulkPromoSection({
         headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ subject, message, channels, audience }),
       });
-      const data = await res.json() as { results?: BulkResult[]; error?: string };
+      const responseText = await res.text();
+      let data: { results?: BulkResult[]; error?: string };
+      try {
+        data = JSON.parse(responseText) as { results?: BulkResult[]; error?: string };
+      } catch {
+        const detail = responseText.trim().slice(0, 160);
+        throw new Error(
+          `Bulk send returned a non-JSON response (${res.status})${detail ? `: ${detail}` : ""}. Check Send Log before retrying.`,
+        );
+      }
       if (!res.ok) throw new Error(data.error || "Send failed");
       setResults(data.results ?? []);
     } catch (e) {
@@ -1883,7 +1903,11 @@ function BulkPromoSection({
                 </button>
               ))}
             </div>
-            {memberCount !== null && (
+            {memberCountError ? (
+              <p role="alert" className="text-[10px] font-mono text-destructive">
+                Could not load audience count: {memberCountError}. Refresh and try again.
+              </p>
+            ) : memberCount !== null && (
               <p className="text-[10px] font-mono text-muted-foreground">
                 {memberCount} member{memberCount !== 1 ? "s" : ""} will receive this message
               </p>
@@ -2034,7 +2058,7 @@ function BulkPromoSection({
         <div className="flex justify-end">
           <Button
             onClick={() => { setError(null); setConfirming(true); }}
-            disabled={sending || !channels.length || !message.trim()}
+            disabled={sending || !channels.length || !message.trim() || memberCount === null || memberCount === 0}
             className="rounded-none bg-primary text-black hover:bg-primary/90 font-mono text-xs disabled:opacity-40 gap-2"
           >
             <Send className="h-3.5 w-3.5" />

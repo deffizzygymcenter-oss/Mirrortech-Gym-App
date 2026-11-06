@@ -25,4 +25,10 @@ test("Marketing notification reads use staff auth and reject unauthorized respon
   assert.match(source, /staffGet\(url\)/);
   assert.match(source, /staffGet\(`\/api\/notifications\/expiring\?days=\$\{days\}`\)/);
   assert.match(source, /Could not load memberships/);
+  assert.match(source, /staffGet\("\/api\/members\/summary"\)/);
+  assert.doesNotMatch(source, /fetch\(`\/api\/members`\)/);
+  assert.match(source, /staffGet\("\/api\/marketing\/promo-schedule"\)/);
+  assert.match(source, /Bulk send returned a non-JSON response/);
+  assert.match(source, /memberCount === null \|\| memberCount === 0/);
+  assert.match(source, /Could not load audience count/);
 });
