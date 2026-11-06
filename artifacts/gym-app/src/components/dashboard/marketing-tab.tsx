@@ -378,15 +378,24 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
           {/* ── Channel setup docs ── */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[10px] font-mono text-muted-foreground pt-3 border-t border-border">
             <div className="space-y-1">
-              <div className="text-foreground font-bold mb-1">Email (Brevo SMTP)</div>
-              {["SMTP_HOST → smtp-relay.brevo.com", "SMTP_PORT → 587", "SMTP_USER → your Brevo email", "SMTP_PASS → Brevo SMTP key"].map((s) => <div key={s}>{s}</div>)}
+              <div className="text-foreground font-bold mb-1">Email (Brevo API)</div>
+              {[
+                "BREVO_API_KEY → Brevo API key (starts with xkeysib-)",
+                "SMTP_FROM → verified sender email (optional)",
+                "SMTP_FROM_NAME → sender display name (optional)",
+              ].map((s) => <div key={s}>{s}</div>)}
             </div>
             <div className="space-y-1">
               <div className="text-amber-400 font-bold mb-1">SMS — Arkesel</div>
-              <div>Set <span className="text-foreground">ARKESEL_API_KEY</span> in Replit Secrets</div>
+              <div><span className="text-foreground">ARKESEL_API_KEY</span> → Arkesel API key</div>
               <div className="text-muted-foreground/70 mt-1">Get your API key from the Arkesel dashboard at arkesel.com</div>
               <div className="mt-1">Sender ID above must be registered &amp; approved by Arkesel before it appears on messages.</div>
               <div className="text-muted-foreground/60 mt-1">Numbers are auto-formatted: 0241234567 → 233241234567</div>
+            </div>
+            <div className="sm:col-span-2 border-t border-border pt-2">
+              Add these variables to the <span className="text-foreground">Render API service</span> environment, not Vercel or Replit.
+              Leave <span className="text-foreground">OUTBOUND_MESSAGES_ENABLED</span> unset or set it to anything except <span className="text-foreground">false</span>.
+              Restart the API service after changing its environment.
             </div>
           </div>
         </div>
