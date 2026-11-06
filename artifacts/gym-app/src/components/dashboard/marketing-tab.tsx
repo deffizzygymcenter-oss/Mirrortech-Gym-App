@@ -31,6 +31,15 @@ interface Config {
   gymName: string;
 }
 
+interface SmsTestResponse {
+  smsConfigured: boolean;
+  smsOk?: boolean;
+  smsError?: string;
+  smsMessageId?: string;
+  phoneRaw?: string;
+  phoneE164?: string;
+}
+
 interface SendResult {
   memberId: string; name: string;
   emailOk?: boolean; emailError?: string;
@@ -273,6 +282,10 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
   const [smsSenderId, setSmsSenderId] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [smsTestPhone, setSmsTestPhone] = useState("");
+  const [smsTesting, setSmsTesting] = useState(false);
+  const [smsTestResult, setSmsTestResult] = useState<SmsTestResponse | null>(null);
+  const [smsTestError, setSmsTestError] = useState<string | null>(null);
 
   // Seed local state whenever config loads/refreshes
   useEffect(() => {
@@ -298,6 +311,35 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
       setTimeout(() => setSaved(false), 2000);
       onRefresh();
     } catch { /**/ } finally { setSaving(false); }
+  }
+
+  async function sendTestSms() {
+    const phone = smsTestPhone.trim();
+    if (!phone) {
+      setSmsTestError("Enter a phone number.");
+      setSmsTestResult(null);
+      return;
+    }
+
+    setSmsTesting(true);
+    setSmsTestError(null);
+    setSmsTestResult(null);
+    try {
+      const response = await fetch("/api/notifications/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await response.json() as SmsTestResponse & { error?: string };
+      if (!response.ok) {
+        throw new Error(data.error || `SMS test failed (${response.status})`);
+      }
+      setSmsTestResult(data);
+    } catch (error) {
+      setSmsTestError(error instanceof Error ? error.message : "SMS test failed.");
+    } finally {
+      setSmsTesting(false);
+    }
   }
 
   return (
@@ -373,6 +415,53 @@ function ConfigBar({ config, onRefresh }: { config: Config | null; onRefresh: ()
               </Button>
               {saved && <span className="font-mono text-[10px] text-primary">Saved ✓</span>}
             </div>
+          </div>
+
+          <div className="border border-border rounded-sm p-3 space-y-2">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-foreground font-bold">
+              Test SMS delivery
+            </div>
+            <p className="font-mono text-[9px] text-muted-foreground">
+              Sends one real SMS to this number. It does not send to members.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <Input
+                type="tel"
+                value={smsTestPhone}
+                onChange={(e) => {
+                  setSmsTestPhone(e.target.value);
+                  setSmsTestResult(null);
+                  setSmsTestError(null);
+                }}
+                aria-label="Test SMS phone number"
+                placeholder="0241234567"
+                className="bg-background border-border font-mono text-xs h-8"
+              />
+              <Button
+                onClick={() => void sendTestSms()}
+                disabled={smsTesting || !smsTestPhone.trim() || (smsTestResult?.smsOk === true && smsTestResult.phoneRaw === smsTestPhone.trim())}
+                variant="outline"
+                className="font-mono text-[10px] uppercase tracking-wider h-8 border-amber-400/40 text-amber-400 hover:bg-amber-400/10 whitespace-nowrap"
+              >
+                {smsTesting
+                  ? <><Loader2 className="h-3 w-3 mr-1.5 animate-spin" />Sending…</>
+                  : <><MessageSquare className="h-3 w-3 mr-1.5" />Send test SMS</>}
+              </Button>
+            </div>
+            {smsTestResult && (
+              <div role="status" aria-live="polite" className={`font-mono text-[10px] ${smsTestResult.smsOk ? "text-primary" : "text-destructive"}`}>
+                {!smsTestResult.smsConfigured
+                  ? "SMS is not configured on the API service. Add ARKESEL_API_KEY in Render."
+                  : smsTestResult.smsOk
+                    ? `Arkesel accepted the SMS to ${smsTestResult.phoneE164 || smsTestPhone}. Confirm that it arrived.`
+                    : `SMS test failed: ${smsTestResult.smsError || "No provider error was returned."}`}
+              </div>
+            )}
+            {smsTestError && (
+              <div role="alert" className="font-mono text-[10px] text-destructive">
+                SMS test could not run: {smsTestError}
+              </div>
+            )}
           </div>
 
           {/* ── Channel setup docs ── */}
