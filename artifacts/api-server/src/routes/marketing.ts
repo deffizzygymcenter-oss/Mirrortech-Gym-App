@@ -8,6 +8,10 @@
  */
 
 import { Router, type Request, type Response } from "express";
+import {
+  ARKESEL_UNICODE_SMS_MAX_CHARACTERS,
+  isArkeselUnicodeSms,
+} from "@workspace/api-zod";
 import { db, membersTable, eq, or, inArray } from "@workspace/db";
 import { sendRenewalReminder, type RenewalMember, getGymName } from "../lib/notifications.js";
 import { isSmsConfigured } from "../lib/sms.js";
@@ -211,17 +215,7 @@ router.post("/marketing/send-bulk", async (req: Request, res: Response) => {
   };
 
   const rows = await loadPromoAudience(audience);
-
-  const results: {
-    memberId: string;
-    name: string;
-    emailOk?: boolean;
-    emailError?: string;
-    smsOk?: boolean;
-    smsError?: string;
-  }[] = [];
-
-  for (const row of rows) {
+  const preparedRecipients = rows.map((row) => {
     const member: RenewalMember = {
       id: row.id,
       employeeNo: row.employeeNo,
@@ -240,9 +234,39 @@ router.post("/marketing/send-bulk", async (req: Request, res: Response) => {
         .replace(/\{employee_no\}/gi, member.employeeNo || "")
         .replace(/\{gym_name\}/gi,    gymName);
 
-    const renderedSubject = rendered(subject);
-    const renderedBody    = rendered(message);
+    return {
+      member,
+      renderedSubject: rendered(subject),
+      renderedBody: rendered(message),
+    };
+  });
 
+  // Preflight the fully personalized messages before sending anything. This
+  // prevents a long Unicode SMS from partially delivering to earlier members.
+  if (channels.includes("sms")) {
+    const oversized = preparedRecipients.find(
+      ({ renderedBody }) =>
+        isArkeselUnicodeSms(renderedBody.trim()) &&
+        renderedBody.trim().length > ARKESEL_UNICODE_SMS_MAX_CHARACTERS,
+    );
+    if (oversized) {
+      const length = oversized.renderedBody.trim().length;
+      return void res.status(400).json({
+        error: `Unicode SMS for ${oversized.member.name} is ${length} characters; Arkesel's limit is ${ARKESEL_UNICODE_SMS_MAX_CHARACTERS}. Shorten the message. No messages were sent.`,
+      });
+    }
+  }
+
+  const results: {
+    memberId: string;
+    name: string;
+    emailOk?: boolean;
+    emailError?: string;
+    smsOk?: boolean;
+    smsError?: string;
+  }[] = [];
+
+  for (const { member, renderedSubject, renderedBody } of preparedRecipients) {
     const result = await sendRenewalReminder(member, channels, renderedSubject, renderedBody);
 
     const oks = [
