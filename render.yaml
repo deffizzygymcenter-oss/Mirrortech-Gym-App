@@ -9,7 +9,7 @@ services:
     name: deffizzy-api
     runtime: node
     # Free services may sleep when idle. While asleep, SSE disconnects and the
-    # Hikvision poller plus renewal/birthday/promotion schedulers do not run.
+    # Hikvision poller plus renewal/birthday/promotion/admin-summary schedulers do not run.
     # Upgrade to an always-on plan if those jobs must run continuously.
     plan: free
     region: oregon
@@ -56,6 +56,12 @@ services:
         sync: false
       - key: ARKESEL_SENDER_ID
         sync: false
+      - key: ADMIN_SMS_PHONE
+        sync: false
+      - key: ADMIN_DAILY_SUMMARY_HOUR
+        value: "21"
+      - key: ADMIN_DAILY_SUMMARY_MINUTE
+        value: "0"
       - key: PAYSTACK_SECRET_KEY
         sync: false
       - key: PAYSTACK_PUBLIC_KEY
