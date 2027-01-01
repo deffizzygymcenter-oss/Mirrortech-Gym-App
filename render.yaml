@@ -59,7 +59,7 @@ services:
       - key: ADMIN_SMS_PHONE
         sync: false
       - key: ADMIN_DAILY_SUMMARY_HOUR
-        value: "21"
+        value: "22"
       - key: ADMIN_DAILY_SUMMARY_MINUTE
         value: "0"
       - key: PAYSTACK_SECRET_KEY

@@ -15,7 +15,7 @@ import {
   splitDailySummarySms,
 } from "./daily-membership-summary.js";
 
-const DEFAULT_HOUR = 21;
+const DEFAULT_HOUR = 22;
 const DEFAULT_MINUTE = 0;
 
 let dailySummaryTask: ScheduledTask | null = null;
