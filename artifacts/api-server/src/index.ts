@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { initAdminDailySummaryScheduler } from "./lib/admin-daily-summary.js";
 import { initScheduler, initBirthdayScheduler, initPromoScheduler } from "./scheduler.js";
 import { seedDefaultAdmin } from "./lib/users.js";
 import { db, eq, membersTable, runMigrations } from "@workspace/db";
@@ -34,6 +35,7 @@ async function start() {
       initScheduler().catch((err) => logger.error({ err }, "initScheduler failed"));
       initBirthdayScheduler().catch((err) => logger.error({ err }, "initBirthdayScheduler failed"));
       initPromoScheduler().catch((err) => logger.error({ err }, "initPromoScheduler failed"));
+      initAdminDailySummaryScheduler();
       startEventPoller(30_000); // poll every 30 s
     } else {
       logger.warn(
