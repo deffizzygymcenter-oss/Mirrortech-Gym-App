@@ -14,6 +14,7 @@ import {
   ToggleLeft, ToggleRight, AlertTriangle, Cake, CreditCard, Bell, Megaphone,
   Sparkles, PartyPopper, Tag, FileText, ChevronRight,
 } from "lucide-react";
+import AdminDailySummaryPreview from "./admin-daily-summary-preview";
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
 
@@ -2166,11 +2167,12 @@ function BulkPromoSection({
    MAIN TAB
    ══════════════════════════════════════════════════════════════════════════ */
 
-type Section = "birthday" | "payment" | "expiry" | "reminder" | "bulk";
+type Section = "birthday" | "payment" | "admin-summary" | "expiry" | "reminder" | "bulk";
 
 const SECTIONS: { id: Section; label: string; iconName: string; color: string }[] = [
   { id: "birthday",  label: "Birthday Alerts",        iconName: "cake",       color: "text-pink-400 border-pink-400/40 bg-pink-400/10" },
   { id: "payment",   label: "Payment Confirmations",  iconName: "credit-card",color: "text-primary border-primary/40 bg-primary/10" },
+  { id: "admin-summary", label: "Admin Daily Summary", iconName: "message-square", color: "text-sky-400 border-sky-400/40 bg-sky-400/10" },
   { id: "expiry",    label: "Expiry Alerts",           iconName: "clock",      color: "text-destructive border-destructive/40 bg-destructive/10" },
   { id: "reminder",  label: "Reminder Blast",         iconName: "bell",       color: "text-amber-400 border-amber-400/40 bg-amber-400/10" },
   { id: "bulk",      label: "Promos & Events",        iconName: "megaphone",  color: "text-violet-400 border-violet-400/40 bg-violet-400/10" },
@@ -2179,6 +2181,7 @@ const SECTIONS: { id: Section; label: string; iconName: string; color: string }[
 function SectionIcon({ name, className }: { name: string; className?: string }) {
   if (name === "cake")        return <Cake className={className} />;
   if (name === "credit-card") return <CreditCard className={className} />;
+  if (name === "message-square") return <MessageSquare className={className} />;
   if (name === "clock")       return <Clock className={className} />;
   if (name === "bell")        return <Bell className={className} />;
   if (name === "megaphone")   return <Megaphone className={className} />;
@@ -2229,7 +2232,7 @@ export default function MarketingTab() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-2xl font-display font-bold text-foreground tracking-wide">Marketing & Alerts</h2>
-          <p className="text-muted-foreground font-mono text-sm">Birthday greetings, payment receipts, expiry alerts & reminders</p>
+          <p className="text-muted-foreground font-mono text-sm">Member messages, daily admin summaries, expiry alerts & reminders</p>
         </div>
         <button
           onClick={() => { setShowLog((v) => !v); if (!showLog) fetchLog(); }}
@@ -2271,6 +2274,7 @@ export default function MarketingTab() {
       {/* Section content */}
       {section === "birthday"  && <BirthdaySection  config={config} />}
       {section === "payment"   && <PaymentSection   config={config} />}
+      {section === "admin-summary" && <AdminDailySummaryPreview />}
       {section === "expiry"    && <ExpirySection    config={config} />}
       {section === "reminder"  && <ReminderSection  config={config} />}
       {section === "bulk"      && (
